@@ -26,6 +26,11 @@ import {
   rgb,
 } from "pdf-lib";
 import { PDF_SAVE_OPTIONS } from "@/lib/pdf-save-options";
+import { drawSheetScanCode } from "@/lib/drill-sheet-pdf-scan-code";
+import {
+  SCAN_CODE_MARKER_FIELD,
+  type SheetScanCodePrint,
+} from "@/lib/drill-sheet-scan-code";
 import type { RectSheetPreviewMeta } from "@/components/drill-sheets/rect-sheet-preview";
 import {
   planOpeningSpanFraction,
@@ -3142,6 +3147,8 @@ export async function fillRectSheetTemplatePdf(
   templateBytes: Uint8Array,
   fieldMap: Record<string, string>,
   result: RectStructureResult,
+  /** The saved sheet's scan code; null for a preview of rows not created yet. */
+  scanCode: SheetScanCodePrint | null = null,
 ): Promise<Uint8Array> {
   const doc = await PDFDocument.load(templateBytes);
   const form = doc.getForm();
@@ -3236,6 +3243,16 @@ export async function fillRectSheetTemplatePdf(
   if (result.pipeErrors.length > 0) {
     const boldFont = await doc.embedFont(StandardFonts.HelveticaBold);
     drawPipeErrors(doc.getPage(0), result.pipeErrors, boldFont, calcEndY);
+  }
+
+  // Read even when no code prints, so the marker's box never shows.
+  const scanCodeMarker = await consumeMarkerField(
+    form,
+    doc,
+    SCAN_CODE_MARKER_FIELD,
+  );
+  if (scanCode) {
+    await drawSheetScanCode(doc, scanCode, "rect", scanCodeMarker);
   }
 
   return doc.save(PDF_SAVE_OPTIONS);
