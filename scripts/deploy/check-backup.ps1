@@ -66,24 +66,31 @@ function Check-Folder([string] $dir, [string] $label) {
 Check-Folder $backupDir "Local"
 if ($copyDir) { Check-Folder $copyDir "Copy" }
 
-# --- Signed tickets (copied file by file into a signed-tickets folder, not zipped) ---
-$signedDir = Join-Path $repoRoot "storage\signed-tickets"
-$signedDue = 0
-if (Test-Path $signedDir) {
-    # Tickets filed since the last backup are not copied yet, so count only the older ones.
-    $cutoff = (Get-Date).AddHours(-$MaxAgeHours)
-    $signedDue = @(Get-ChildItem $signedDir -File -Recurse |
-        Where-Object { $_.Extension -ne ".part" -and $_.LastWriteTime -lt $cutoff }).Count
+# --- Signed tickets and approved drawings (each copied file by file into a folder of its own, not zipped) ---
+$keptFolders = @(
+    [pscustomobject] @{ Name = "signed-tickets"; Label = "signed ticket"; Due = 0 },
+    [pscustomobject] @{ Name = "approved-drawings"; Label = "approved drawing"; Due = 0 }
+)
+# Files filed since the last backup are not copied yet, so count only the older ones.
+$cutoff = (Get-Date).AddHours(-$MaxAgeHours)
+foreach ($kept in $keptFolders) {
+    $keptDir = Join-Path (Join-Path $repoRoot "storage") $kept.Name
+    if (Test-Path $keptDir) {
+        $kept.Due = @(Get-ChildItem $keptDir -File -Recurse |
+            Where-Object { $_.Extension -ne ".part" -and $_.LastWriteTime -lt $cutoff }).Count
+    }
 }
-function Check-SignedTickets([string] $dir, [string] $label) {
-    $mirror = Join-Path $dir "signed-tickets"
+function Check-KeptFolder($kept, [string] $dir, [string] $label) {
+    $mirror = Join-Path $dir $kept.Name
     $have = 0
     if (Test-Path $mirror) { $have = @(Get-ChildItem $mirror -File -Recurse).Count }
-    Report ($have -ge $signedDue) "$label has $have signed ticket file(s); the app holds $signedDue filed more than $MaxAgeHours h ago"
+    Report ($have -ge $kept.Due) "$label has $have $($kept.Label) file(s); the app holds $($kept.Due) filed more than $MaxAgeHours h ago"
 }
-if ($signedDue -gt 0) {
-    if (Test-Path $backupDir) { Check-SignedTickets $backupDir "Local" }
-    if ($copyDir -and (Test-Path $copyDir)) { Check-SignedTickets $copyDir "Copy" }
+foreach ($kept in $keptFolders) {
+    if ($kept.Due -gt 0) {
+        if (Test-Path $backupDir) { Check-KeptFolder $kept $backupDir "Local" }
+        if ($copyDir -and (Test-Path $copyDir)) { Check-KeptFolder $kept $copyDir "Copy" }
+    }
 }
 
 # --- Cloud (Backblaze B2) ---
@@ -93,16 +100,18 @@ if ($b2Bucket) {
         $b2 = Connect-B2 (Get-EnvValue "BACKUP_B2_KEY_ID") (Get-EnvValue "BACKUP_B2_KEY") $b2Bucket
         $cloud = "Cloud bucket $b2Bucket/$b2Prefix"
         # The nightly files sit straight in that folder; the delimiter keeps
-        # the signed tickets folder out of this listing.
+        # the signed tickets and approved drawings folders out of this listing.
         $since = [DateTimeOffset]::UtcNow.AddHours(-$MaxAgeHours).ToUnixTimeMilliseconds()
         $recent = @(Get-B2Files $b2 $b2Prefix "/" | Where-Object { $_.action -ne "folder" -and ([int64] $_.uploadTimestamp) -ge $since })
         $dumps = @($recent | Where-Object { $_.fileName -like "*.dump" })
         $zips = @($recent | Where-Object { $_.fileName -like "*-storage_*.zip" })
         Report ($dumps.Count -gt 0) "$cloud has $($dumps.Count) .dump file(s) from the last $MaxAgeHours h"
         Report ($zips.Count -gt 0) "$cloud has $($zips.Count) storage .zip file(s) from the last $MaxAgeHours h"
-        if ($signedDue -gt 0) {
-            $signedCloud = @(Get-B2Files $b2 ($b2Prefix + "signed-tickets/"))
-            Report ($signedCloud.Count -ge $signedDue) "$cloud has $($signedCloud.Count) signed ticket file(s); the app holds $signedDue filed more than $MaxAgeHours h ago"
+        foreach ($kept in $keptFolders) {
+            if ($kept.Due -gt 0) {
+                $keptCloud = @(Get-B2Files $b2 ($b2Prefix + $kept.Name + "/"))
+                Report ($keptCloud.Count -ge $kept.Due) "$cloud has $($keptCloud.Count) $($kept.Label) file(s); the app holds $($kept.Due) filed more than $MaxAgeHours h ago"
+            }
         }
     } catch {
         Report $false "Cannot check Backblaze bucket ${b2Bucket}: $($_.Exception.Message)"

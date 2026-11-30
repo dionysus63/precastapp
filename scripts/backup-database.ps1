@@ -1,6 +1,6 @@
 # Nightly backup for precastapp: the PostgreSQL database plus the storage/
-# folder (uploaded sheet PDFs and signed delivery tickets, which live outside
-# the database).
+# folder (uploaded sheet PDFs, signed delivery tickets and approved drawings,
+# which live outside the database).
 #
 # - Reads the connection string from .env (DATABASE_URL) so there is a single
 #   source of truth for credentials.
@@ -13,14 +13,18 @@
 #   plain folder that only ever grows and is never pruned. Uploaded scans
 #   (storage\ticket-scans) are deleted as soon as their pages are filed and
 #   are not backed up.
+# - Approved drawings (storage\approved-drawings, the signed drill sheets
+#   filed on Production > Approve Drawing, kept for good) go the same way:
+#   into <BackupDir>\approved-drawings, only what is new. The PDFs dropped
+#   there and not approved yet (storage\drawing-scans) are not backed up.
 # - Optionally copies both files to a second location (e.g. a UNC share on
 #   another machine) and/or uploads them to a Backblaze B2 bucket, so a dead
 #   disk does not take the backups with it. The upload is plain PowerShell
 #   (backup-b2.ps1): there is no extra program to install or for antivirus
 #   to block. Old files in the cloud are removed by the bucket's lifecycle
 #   rule, not by this script, so the upload key does not need delete rights.
-#   The signed tickets folder goes to both places the same way: only what is
-#   new.
+#   The signed tickets and approved drawings folders go to both places the
+#   same way: only what is new.
 # - Keeps the most recent 30 days of backups in each location and prunes
 #   older ones.
 # - Appends one line per run (OK / WARN / FAIL) to backup.log in the backup
@@ -36,14 +40,16 @@
 #                    BACKUP_B2_KEY          the application key itself
 #                    BACKUP_B2_PREFIX       precastapp/  (folder inside the bucket)
 #
-# Exit codes: 0 OK, 1 backup failed (or the signed tickets could not be
-# copied), 2 local backup OK but the second copy or cloud upload failed.
+# Exit codes: 0 OK, 1 backup failed (or the signed tickets or approved
+# drawings could not be copied), 2 local backup OK but the second copy or
+# cloud upload failed.
 #
 # Restore (see COMMANDS.md):
 #   & "C:\Program Files\PostgreSQL\18\bin\pg_restore.exe" -U postgres -h localhost `
 #       -d precastapp --clean --if-exists "C:\Backups\precastapp\<file>.dump"
 #   Expand-Archive "C:\Backups\precastapp\<db>-storage_<stamp>.zip" -DestinationPath C:\Apps\precastapp\storage
 #   robocopy "C:\Backups\precastapp\signed-tickets" "C:\Apps\precastapp\storage\signed-tickets" /E
+#   robocopy "C:\Backups\precastapp\approved-drawings" "C:\Apps\precastapp\storage\approved-drawings" /E
 #
 # Scheduled via Windows Task Scheduler (task name: "PrecastApp DB Backup"),
 # registered by scripts\deploy\install-backup-task.ps1.
@@ -62,9 +68,15 @@ $RepoRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
 $EnvFile = Join-Path $RepoRoot ".env"
 $StorageDir = Join-Path $RepoRoot "storage"
 $DefaultBackupDir = "C:\Backups\precastapp"
+# Folders in storage\ that are kept for good: each is copied file by file
+# (only what is new) instead of going into the nightly zip. Label is what the
+# log line calls the folder.
+$KeptFolders = @(
+    [pscustomobject] @{ Name = "signed-tickets"; Label = "signed tickets" },
+    [pscustomobject] @{ Name = "approved-drawings"; Label = "approved drawings" }
+)
 # Folders in storage\ that stay out of the nightly zip (see the notes above).
-$SignedTicketsFolder = "signed-tickets"
-$StorageZipSkips = @($SignedTicketsFolder, "ticket-scans")
+$StorageZipSkips = @("signed-tickets", "approved-drawings", "ticket-scans", "drawing-scans")
 
 function Get-EnvValue([string[]] $lines, [string] $name) {
     $line = $lines | Where-Object { $_ -match "^\s*$name\s*=" } | Select-Object -First 1
@@ -234,7 +246,7 @@ try {
     }
     $made = @($dumpFile)
 
-    # --- storage/ (uploaded sheet PDFs; signed tickets are handled below) ---
+    # --- storage/ (uploaded sheet PDFs; the kept folders are handled below) ---
     $storageNote = "no storage/ folder"
     if (Test-Path $StorageDir) {
         Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
@@ -253,17 +265,18 @@ try {
     $localErrors = @()
     $offsiteErrors = @()
 
-    # --- Signed tickets: copy only the new or changed ones ---
+    # --- Signed tickets and approved drawings: copy only the new or changed ones ---
     # A problem here is reported at the end, after the database backup has
     # been sent off the server, so it never holds that up.
-    $signedDir = Join-Path $StorageDir $SignedTicketsFolder
-    $hasSignedTickets = Test-Path -LiteralPath $signedDir -PathType Container
-    if ($hasSignedTickets) {
+    $keptHere = @($KeptFolders | Where-Object {
+            Test-Path -LiteralPath (Join-Path $StorageDir $_.Name) -PathType Container
+        })
+    foreach ($kept in $keptHere) {
         try {
-            $signed = Copy-NewFiles $signedDir (Join-Path $BackupDir $SignedTicketsFolder)
-            $summary += ", signed tickets $($signed.Total) files ($($signed.Copied) new)"
+            $keptLocal = Copy-NewFiles (Join-Path $StorageDir $kept.Name) (Join-Path $BackupDir $kept.Name)
+            $summary += ", $($kept.Label) $($keptLocal.Total) files ($($keptLocal.Copied) new)"
         } catch {
-            $localErrors += "signed tickets not copied to ${BackupDir}: $($_.Exception.Message)"
+            $localErrors += "$($kept.Label) not copied to ${BackupDir}: $($_.Exception.Message)"
         }
     }
 
@@ -282,9 +295,9 @@ try {
             }
             $copyPruned = Remove-OldBackups $CopyDir $DbName
             $summary += "; copied to $CopyDir (pruned $copyPruned)"
-            if ($hasSignedTickets) {
-                $signedCopy = Copy-NewFiles $signedDir (Join-Path $CopyDir $SignedTicketsFolder)
-                $summary += ", $($signedCopy.Copied) new signed tickets"
+            foreach ($kept in $keptHere) {
+                $keptCopy = Copy-NewFiles (Join-Path $StorageDir $kept.Name) (Join-Path $CopyDir $kept.Name)
+                $summary += ", $($keptCopy.Copied) new $($kept.Label)"
             }
         } catch {
             $offsiteErrors += "copy to $CopyDir failed: $($_.Exception.Message)"
@@ -300,14 +313,14 @@ try {
                 Send-B2File $b2 $file ($B2Prefix + [System.IO.Path]::GetFileName($file)) | Out-Null
             }
             $summary += "; uploaded to Backblaze bucket $B2Bucket"
-            if ($hasSignedTickets) {
+            foreach ($kept in $keptHere) {
                 # Only files that are new or changed are sent, and nothing is
                 # ever deleted at the far end.
                 try {
-                    $signedCloud = Send-B2NewFiles $b2 $signedDir ($B2Prefix + "$SignedTicketsFolder/")
-                    $summary += ", $($signedCloud.Sent) new signed tickets"
+                    $keptCloud = Send-B2NewFiles $b2 (Join-Path $StorageDir $kept.Name) ($B2Prefix + "$($kept.Name)/")
+                    $summary += ", $($keptCloud.Sent) new $($kept.Label)"
                 } catch {
-                    $offsiteErrors += "signed tickets not uploaded to Backblaze bucket ${B2Bucket}: $($_.Exception.Message)"
+                    $offsiteErrors += "$($kept.Label) not uploaded to Backblaze bucket ${B2Bucket}: $($_.Exception.Message)"
                 }
             }
         } catch {

@@ -6,7 +6,8 @@
 #   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\deploy\test-backup-script.ps1
 #
 # It checks that the backup scripts parse, runs the backup script's own file
-# functions (the storage zip and the signed-ticket copy) against made-up
+# functions (the storage zip and the file-by-file copy of the signed tickets
+# and approved drawings) against made-up
 # files, and runs the Backblaze upload against a stand-in for Backblaze's API
 # that it starts on this PC with Node.js (test-backup-b2-mock.mjs, 127.0.0.1
 # only). Exit code 0 = every check passed.
@@ -87,10 +88,18 @@ try {
     New-TestFile "signed-tickets\2026\T10002 (earlier version 1).pdf" "signed two, earlier"
     New-TestFile "signed-tickets\2026\T10003.pdf.1234.part" "half written"
     New-TestFile "ticket-scans\scan1\upload.pdf" "an upload"
+    New-TestFile "approved-drawings\26-014\MH-1 K7M3Q9X2.pdf" "approved one"
+    New-TestFile "drawing-scans\batch1\dropped.pdf" "a dropped pdf"
 
-    # --- 3. The storage zip leaves the two scan folders out ---
+    # --- 3. The storage zip leaves out the folders the backup script names ---
+    # The list is read from the backup script itself, so the two cannot drift.
+    $skipLine = @(Get-Content -LiteralPath $backupScript | Where-Object { $_ -match '^\$StorageZipSkips\s*=' })
+    Check ($skipLine.Count -eq 1) "found the backup script's list of folders kept out of the zip"
+    $StorageZipSkips = @()
+    if ($skipLine.Count -eq 1) { . ([scriptblock]::Create($skipLine[0])) }
+    Check (($StorageZipSkips -join "|") -eq "signed-tickets|approved-drawings|ticket-scans|drawing-scans") "the zip skips: $($StorageZipSkips -join ', ')"
     $zipPath = Join-Path $scratch "storage.zip"
-    New-FolderZip $storage $zipPath @("signed-tickets", "ticket-scans")
+    New-FolderZip $storage $zipPath $StorageZipSkips
     $zip = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
     try {
         $entries = @($zip.Entries | ForEach-Object { $_.FullName } | Sort-Object)
@@ -126,6 +135,13 @@ try {
     $fourth = Copy-NewFiles $signed $mirror
     Check ($fourth.Total -eq 2 -and $fourth.Copied -eq 0) "nothing to copy after a file is deleted at the source (copied $($fourth.Copied))"
     Check (Test-Path -LiteralPath (Join-Path $mirror "2026\T10002 (earlier version 1).pdf")) "the deleted file is still in the copy"
+
+    # --- 4b. Approved drawings are copied the same way, into a folder of their own ---
+    $drawings = Join-Path $storage "approved-drawings"
+    $drawingsMirror = Join-Path $scratch "backup\approved-drawings"
+    $drawingsFirst = Copy-NewFiles $drawings $drawingsMirror
+    Check ($drawingsFirst.Total -eq 1 -and $drawingsFirst.Copied -eq 1) "the approved drawing is copied (found $($drawingsFirst.Total), copied $($drawingsFirst.Copied))"
+    Check ((Read-TestFile (Join-Path $drawingsMirror "26-014\MH-1 K7M3Q9X2.pdf")) -eq "approved one") "it keeps its job folder and name"
 
     # --- 5. Backblaze upload, against a stand-in for Backblaze on this PC ---
     $node = Get-Command node -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1

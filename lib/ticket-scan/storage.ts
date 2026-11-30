@@ -113,7 +113,7 @@ export async function retryWhileFileBusy<T>(
 }
 
 /** Writes next to the target and renames, so a reader never sees half a file. */
-async function writeFileWhole(filePath: string, bytes: Uint8Array): Promise<void> {
+export async function writeFileWhole(filePath: string, bytes: Uint8Array): Promise<void> {
   await mkdir(path.dirname(filePath), { recursive: true });
   const partial = `${filePath}.${randomUUID()}.part`;
   try {

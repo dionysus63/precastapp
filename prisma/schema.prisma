@@ -988,6 +988,7 @@ model JobStructure {
   documents              JobStructureDocument[]
   pieces                 JobStructurePiece[]
   productionLogLines     DailyProductionStructureLine[]
+  approvedDrawings       ApprovedDrawingFile[]
 
   @@index([jobId])
   @@index([quoteId])
@@ -1633,6 +1634,57 @@ model SignedTicketFile {
 
   @@index([deliveryTicketId, isCurrent])
   @@index([batchId])
+}
+
+/// The signed drill sheets being worked on in Production -> Approve Drawing
+/// (lib/approve-drawing). There is at most one row: the pages that are not
+/// approved yet. The row and its uploads are removed once every page is
+/// approved or left out.
+model DrawingScanBatch {
+  id                 String    @id @default(cuid())
+  /// JSON: DrawingScanSource[] (lib/approve-drawing/types.ts), the dropped
+  /// PDFs. Their files sit in storage/drawing-scans/<id>/.
+  sourcesJson        Json
+  /// JSON: DrawingScanPage[].
+  pagesJson          Json
+  /// Next page number to hand out: the Pg column keeps counting across drops.
+  nextSeq            Int       @default(1)
+  /// Bumped on every save, so two people working the same pages cannot
+  /// overwrite each other's rows.
+  version            Int       @default(0)
+  /// Set while Approve runs, so a second click cannot approve the same pages twice.
+  approvingStartedAt DateTime?
+  uploadedBy         String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+}
+
+/// One signed (approved) drill sheet PDF in storage/approved-drawings.
+/// Approving a newer signed copy adds a row: the newest is the structure's
+/// approved drawing, and the ones before it stay as earlier versions.
+model ApprovedDrawingFile {
+  id                String    @id @default(cuid())
+  jobStructureId    String
+  /// Relative to storage/approved-drawings, "/" on every platform:
+  /// "26-014/MH-1 K7M3Q9X2.pdf".
+  filePath          String
+  pageCount         Int
+  fileSize          Int
+  /// Where the copy in the job's cut sheets folder went. Null for a structure
+  /// with no job folder, or when that copy could not be written.
+  jobFolderCopyPath String?
+  /// False once a newer approval replaced this copy (its file is kept, renamed).
+  isCurrent         Boolean   @default(true)
+  /// When the sheet that was signed was made, read from its scan code. Null
+  /// when the structure was picked by hand.
+  sheetMadeAt       DateTime?
+  approvedBy        String?
+  createdAt         DateTime  @default(now())
+
+  jobStructure JobStructure @relation(fields: [jobStructureId], references: [id], onDelete: Cascade)
+
+  @@index([jobStructureId, isCurrent])
+  @@index([createdAt])
 }
 
 enum ReceivingCategory {

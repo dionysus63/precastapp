@@ -113,6 +113,11 @@ describe("the problem a WARN or FAIL line reports", () => {
         "db.dump 0.5MB, storage 14MB (pruned 0), signed tickets 3 files (1 new); uploaded to Backblaze bucket office-backups; signed tickets not uploaded to Backblaze bucket office-backups: 1 of 3 file(s) not uploaded, first: precastapp/signed-tickets/2026/T20005.pdf (timeout)",
       ),
     ).toMatch(/^signed tickets not uploaded to Backblaze bucket office-backups: 1 of 3/);
+    expect(
+      problemFromLogMessage(
+        "db.dump 0.5MB, storage 14MB (pruned 0), signed tickets 3 files (0 new), approved drawings 2 files (1 new); uploaded to Backblaze bucket office-backups, 0 new signed tickets; approved drawings not uploaded to Backblaze bucket office-backups: 1 of 2 file(s) not uploaded, first: precastapp/approved-drawings/26-014/MH-1 K7M3Q9X2.pdf (timeout)",
+      ),
+    ).toMatch(/^approved drawings not uploaded to Backblaze bucket office-backups: 1 of 2/);
   });
 
   it("keeps every problem when there are several", () => {

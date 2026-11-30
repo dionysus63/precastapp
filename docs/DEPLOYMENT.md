@@ -427,8 +427,13 @@ Summary:
   They are kept for good, so they are left out of the nightly zip (which would
   otherwise hold every signed ticket again each night). Each run copies only the
   new or changed files into the folder, and nothing in it is ever pruned.
+- the approved drawings filed on Production → Approve Drawing
+  (`storage\approved-drawings`, the signed drill sheets, one PDF per structure),
+  the same way: `approved-drawings\<job>\<structure>.pdf`, only the new or
+  changed files each run, never pruned. PDFs dropped on that screen and not
+  approved yet (`storage\drawing-scans`) are not backed up.
 
-All three go to `C:\Backups\precastapp`, which is on the same disk as the database. For
+All four go to `C:\Backups\precastapp`, which is on the same disk as the database. For
 real protection send them off the server too: upload to Backblaze B2 (see
 [Off-site copy to Backblaze B2](#off-site-copy-to-backblaze-b2)), copy to a NAS or
 another PC's share, or both. Settings live in `.env` on the server:
@@ -450,7 +455,7 @@ failed) or `FAIL` line to `C:\Backups\precastapp\backup.log`.
 ### Off-site copy to Backblaze B2
 
 The backup script uploads each night's `.dump` and `.zip`, and any new signed
-tickets, straight to Backblaze's API with plain PowerShell
+tickets and approved drawings, straight to Backblaze's API with plain PowerShell
 (`scripts\backup-b2.ps1`). There is nothing to install and nothing for antivirus
 to block (Sophos removes `rclone.exe`, which an earlier version used). Each
 upload is checked with a SHA-1 checksum. Old files in the bucket are removed by
@@ -466,7 +471,8 @@ can't wipe the cloud copies.
      **days till hide 90**, **days till delete 1**. This keeps about 90 days of
      nightly backups; storage cost for a few GB is cents a month. The prefix
      matches the nightly `.dump` and `.zip` only, so the signed tickets
-     (`precastapp/signed-tickets/...`) are kept for good. With a blank prefix
+     (`precastapp/signed-tickets/...`) and approved drawings
+     (`precastapp/approved-drawings/...`) are kept for good. With a blank prefix
      each signed ticket would be hidden after 90 days and uploaded again by the
      next backup.
 2. **Create an application key** (B2 → Application Keys → Add a New Application Key):
@@ -569,6 +575,7 @@ Stop the app first, then:
 Expand-Archive "C:\Backups\precastapp\precastapp-storage_<date>_<time>.zip" `
     -DestinationPath C:\Apps\precastapp\storage -Force
 robocopy "C:\Backups\precastapp\signed-tickets" "C:\Apps\precastapp\storage\signed-tickets" /E
+robocopy "C:\Backups\precastapp\approved-drawings" "C:\Apps\precastapp\storage\approved-drawings" /E
 ```
 
 Restore the `.dump` and `.zip` with the same timestamp so sheet PDF sets match the
