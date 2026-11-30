@@ -58,10 +58,12 @@ export function ticketPageScanCodeText(input: TicketScanCodeInput): string | nul
  * SVG path for the dark modules, one unit per module, y down from the top
  * row. Runs of dark modules in a row become one rectangle.
  */
-export function buildQrModulePath(text: string): { path: string; size: number } {
-  const { modules } = QRCode.create(text, {
-    errorCorrectionLevel: ERROR_CORRECTION_LEVEL,
-  });
+export function buildQrModulePath(
+  text: string,
+  /** Drill sheets print a smaller symbol and ask for the strongest level. */
+  errorCorrectionLevel: "L" | "M" | "Q" | "H" = ERROR_CORRECTION_LEVEL,
+): { path: string; size: number } {
+  const { modules } = QRCode.create(text, { errorCorrectionLevel });
   const size = modules.size;
   const parts: string[] = [];
   for (let row = 0; row < size; row += 1) {

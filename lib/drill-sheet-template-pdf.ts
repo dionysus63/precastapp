@@ -18,6 +18,11 @@ import {
   StandardFonts,
 } from "pdf-lib";
 import { PDF_SAVE_OPTIONS } from "@/lib/pdf-save-options";
+import { drawSheetScanCode } from "@/lib/drill-sheet-pdf-scan-code";
+import {
+  SCAN_CODE_MARKER_FIELD,
+  type SheetScanCodePrint,
+} from "@/lib/drill-sheet-scan-code";
 import type { DrillSheetPreviewMeta } from "@/components/drill-sheets/drill-sheet-preview";
 import { angleToClockPosition } from "@/lib/drill-sheet-diagram";
 import {
@@ -1065,6 +1070,8 @@ export async function fillDrillSheetTemplatePdf(
   fieldMap: Record<string, string>,
   openings: ComputedOpening[] = [],
   result: DrillSheetResult | null = null,
+  /** The saved sheet's scan code; null for a preview of rows not created yet. */
+  scanCode: SheetScanCodePrint | null = null,
 ): Promise<Uint8Array> {
   const doc = await PDFDocument.load(bytes);
   const form = doc.getForm();
@@ -1082,6 +1089,12 @@ export async function fillDrillSheetTemplatePdf(
     form,
     doc,
     SECTION_STACK_MARKER_FIELD,
+  );
+  // Read even when no code prints, so the marker's box never shows.
+  const scanCodeMarker = await consumeMarkerField(
+    form,
+    doc,
+    SCAN_CODE_MARKER_FIELD,
   );
 
   const filledFields: PDFTextField[] = [];
@@ -1144,6 +1157,10 @@ export async function fillDrillSheetTemplatePdf(
       drawSectionStack(sectionStack, result, font);
     }
     drawNoKeyNote(riserCircle, planCircle, result, font);
+  }
+
+  if (scanCode) {
+    await drawSheetScanCode(doc, scanCode, "round", scanCodeMarker);
   }
 
   return doc.save(PDF_SAVE_OPTIONS);

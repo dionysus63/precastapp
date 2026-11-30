@@ -1,3 +1,5 @@
+import { SCAN_CODE_MARKER_FIELD } from "@/lib/drill-sheet-scan-code";
+
 // The NYSDOT PIN / contract number on drill sheets. Constants and a pure
 // helper only (no pdf-lib, no Prisma import) so client screens can use them.
 //
@@ -12,11 +14,13 @@
 export const PIN_CONTRACT_FIELD = "pin/project";
 
 /**
- * Fields a Sheet PDF may carry but does not have to: filled when the drawing
- * has them, never reported as missing when it does not.
+ * Fields a Sheet PDF may carry but does not have to: used when the drawing
+ * has them, never reported as missing when it does not. `scan_code` is the
+ * box that says where the scan code prints.
  */
 export const SHEET_OPTIONAL_FIELD_NAMES: readonly string[] = [
   PIN_CONTRACT_FIELD,
+  SCAN_CODE_MARKER_FIELD,
 ];
 
 export const NYSDOT_CONTRACT_NUMBER_MAX_LENGTH = 60;

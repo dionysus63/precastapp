@@ -10,6 +10,11 @@ import type { MoldSheetSettings } from "@/lib/mold-sheet-settings";
 import { loadMoldSheetSettings } from "@/lib/mold-sheet-settings-load";
 import { buildDrillSheetPdfHtml } from "@/lib/drill-sheet-pdf-html";
 import { appendDrillSheetFillablePage } from "@/lib/drill-sheet-pdf-fillable";
+import { stampSheetScanCode } from "@/lib/drill-sheet-pdf-scan-code";
+import {
+  sheetScanCodePrint,
+  type SheetScanCodePrint,
+} from "@/lib/drill-sheet-scan-code";
 import {
   buildDrillSheetFieldMap,
   fillDrillSheetTemplatePdf,
@@ -84,6 +89,7 @@ export async function buildDrillSheetPdfBytes(
   return buildDrillSheetPdfFromDetail(
     detail,
     sheet.structureTemplate?.sheetPdf ?? null,
+    sheetScanCodePrint(sheet.id),
   );
 }
 
@@ -91,11 +97,12 @@ export async function buildDrillSheetPdfBytes(
  * Fills the drill sheet PDF from an already-computed sheet: the template's
  * Sheet PDF when it has one, else the generated HTML sheet plus the fillable
  * form page. Shared by saved sheets and the Quick Build live preview, which
- * renders rows that don't exist yet.
+ * renders rows that don't exist yet (those pass no scan code).
  */
 export async function buildDrillSheetPdfFromDetail(
   detail: DrillSheetDetail,
   sheetPdf: DrillSheetPdfFile | null,
+  scanCode: SheetScanCodePrint | null = null,
 ): Promise<DrillSheetPdfBuildResult> {
   const hasRiser = detail.result.sections.some(
     (section) => section.role === "RISER",
@@ -127,6 +134,7 @@ export async function buildDrillSheetPdfFromDetail(
       fieldMap,
       detail.result.openings,
       detail.result,
+      scanCode,
     );
     const bytes = await flattenPdfForms(filled);
 
@@ -145,7 +153,10 @@ export async function buildDrillSheetPdfFromDetail(
     detail.meta,
     detail.result,
   );
-  const bytes = await flattenPdfForms(withFormPage);
+  const flattened = await flattenPdfForms(withFormPage);
+  const bytes = scanCode
+    ? await stampSheetScanCode(flattened, scanCode, "round")
+    : flattened;
 
   return {
     bytes,
