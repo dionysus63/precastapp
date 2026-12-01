@@ -1,10 +1,11 @@
 import type { PrismaClient } from "@/app/generated/prisma/client";
 import { structureStatusOptions } from "@/components/structures/structure-utils";
-import type { DrawingStructureFacts } from "@/lib/approve-drawing/plan";
+import { drawingDateLabel, type DrawingStructureFacts } from "@/lib/approve-drawing/plan";
 import { isApprovingNow, loadOpenDrawingPlan } from "@/lib/approve-drawing/service";
 import { approvedDrawingJobCopyName } from "@/lib/approve-drawing/storage";
 import { buildDrawingPgLabels } from "@/lib/approve-drawing/types";
 import type {
+  ApproveDrawingJobApproved,
   ApproveDrawingJobOption,
   ApproveDrawingOpen,
   ApproveDrawingRecent,
@@ -156,6 +157,76 @@ async function listRecent(client: PrismaClient): Promise<ApproveDrawingRecent[]>
     downloadUrl: approvedDrawingDownloadUrl(file.id),
     fileName: approvedDrawingJobCopyName(file.jobStructure),
   }));
+}
+
+/** Statuses a structure has once its drawing is approved. */
+const APPROVED_STATUSES = ["APPROVED", "IN_PRODUCTION", "MADE", "SHIPPED"] as const;
+
+/**
+ * The structures already approved on one job, by structure number: for the
+ * screen opened from that job's Production tab. Null when the job is gone.
+ */
+export async function loadJobApproved(
+  client: PrismaClient,
+  jobId: string,
+): Promise<ApproveDrawingJobApproved | null> {
+  const job = await client.job.findUnique({
+    where: { id: jobId },
+    select: {
+      id: true,
+      jobNumber: true,
+      _count: { select: { jobStructures: true } },
+      jobStructures: {
+        where: {
+          OR: [
+            { status: { in: [...APPROVED_STATUSES] } },
+            { approvedDrawings: { some: { isCurrent: true } } },
+          ],
+        },
+        select: {
+          id: true,
+          structureNumber: true,
+          description: true,
+          status: true,
+          approvedDate: true,
+          approvedDrawings: {
+            where: { isCurrent: true },
+            orderBy: { createdAt: "desc" },
+            take: 1,
+            select: { id: true, pageCount: true, createdAt: true },
+          },
+        },
+      },
+    },
+  });
+  if (!job) {
+    return null;
+  }
+  const structures = [...job.jobStructures].sort((a, b) =>
+    compareNumbers(a.structureNumber, b.structureNumber),
+  );
+  return {
+    jobId: job.id,
+    jobNumber: job.jobNumber,
+    structureCount: job._count.jobStructures,
+    rows: structures.map((structure) => {
+      const file = structure.approvedDrawings[0] ?? null;
+      const approvedAt = structure.approvedDate ?? file?.createdAt ?? null;
+      return {
+        structureId: structure.id,
+        structureNumber: structure.structureNumber,
+        description: structure.description,
+        statusLabel: structureStatusText(structure.status),
+        approvedLabel: approvedAt ? drawingDateLabel(approvedAt.toISOString()) : "",
+        drawing: file
+          ? {
+              downloadUrl: approvedDrawingDownloadUrl(file.id),
+              pageCount: file.pageCount,
+            }
+          : null,
+      };
+    }),
+  };
 }
 
 /** The job most of the matched pages belong to. */

@@ -22,10 +22,12 @@ import {
   approvedDrawingDownloadUrl,
   listJobStructureOptions,
   loadApproveDrawingView,
+  loadJobApproved,
 } from "@/lib/approve-drawing/view";
 import type {
   ApproveDrawingActionResult,
   ApproveDrawingDone,
+  ApproveDrawingJobApproved,
   ApproveDrawingStructureOption,
   ApproveDrawingView,
 } from "@/lib/approve-drawing/view-types";
@@ -267,6 +269,27 @@ export async function loadApproveDrawingJobStructures(
       listJobStructureOptions(client, [jobId]),
     );
     return { structures: byJob[jobId] ?? [] };
+  } catch (error) {
+    if (isNextRedirectError(error)) {
+      throw error;
+    }
+    return { error: translatePrismaError(error).message };
+  }
+}
+
+/**
+ * The structures already approved on the job the screen was opened from,
+ * asked for again after Approve so the table shows what was just done.
+ */
+export async function loadApproveDrawingJobApproved(
+  jobId: string,
+): Promise<{ jobApproved: ApproveDrawingJobApproved | null } | { error: string }> {
+  try {
+    await requirePermission(AppPermission.PRODUCTION_VIEW);
+    const jobApproved = await withDatabaseRetry((client) =>
+      loadJobApproved(client, jobId),
+    );
+    return { jobApproved };
   } catch (error) {
     if (isNextRedirectError(error)) {
       throw error;

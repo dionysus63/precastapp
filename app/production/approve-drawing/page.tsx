@@ -1,7 +1,7 @@
 import { AppPermission } from "@/app/generated/prisma/client";
 import { DashboardShell } from "@/components/dashboard/dashboard-shell";
 import { ApproveDrawingScreen } from "@/components/production/approve-drawing/approve-drawing-screen";
-import { loadApproveDrawingView } from "@/lib/approve-drawing/view";
+import { loadApproveDrawingView, loadJobApproved } from "@/lib/approve-drawing/view";
 import { hasPermission } from "@/lib/auth/permissions";
 import { getCurrentUser } from "@/lib/auth/session";
 import { withDatabaseRetry } from "@/lib/prisma";
@@ -11,7 +11,8 @@ import { withDatabaseRetry } from "@/lib/prisma";
  * every page finds its structure by the code printed on the sheet.
  *
  * `?job=` is the job whose Production tab the person came from: a page with
- * no code starts on that job, and Back goes to it.
+ * no code starts on that job, Back goes to it, and the structures already
+ * approved on it are listed under the pages.
  */
 export default async function ApproveDrawingPage({
   searchParams,
@@ -26,12 +27,7 @@ export default async function ApproveDrawingPage({
   const [view, fromJob] = await Promise.all([
     withDatabaseRetry((client) => loadApproveDrawingView(client, { canApprove })),
     jobParam
-      ? withDatabaseRetry((client) =>
-          client.job.findUnique({
-            where: { id: jobParam },
-            select: { id: true, jobNumber: true },
-          }),
-        )
+      ? withDatabaseRetry((client) => loadJobApproved(client, jobParam))
       : Promise.resolve(null),
   ]);
 

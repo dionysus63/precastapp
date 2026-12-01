@@ -36,6 +36,7 @@ vi.mock("@/lib/app-settings", async (importOriginal) => ({
 import {
   approveDroppedDrawings,
   discardApprovedDrawings,
+  loadApproveDrawingJobApproved,
   loadApproveDrawingJobStructures,
   readApprovedDrawingPages,
   setApprovedDrawingPageLeftOut,
@@ -358,6 +359,22 @@ describe("Approve Drawing", () => {
     ).toBe(0);
   });
 
+  it("lists the structures already approved on a job", async () => {
+    const result = await loadApproveDrawingJobApproved(jobId);
+    const jobApproved = "jobApproved" in result ? result.jobApproved : null;
+    expect(jobApproved).toMatchObject({ jobId, jobNumber, structureCount: 5 });
+    // Approved the old way: no signed copy on file yet.
+    expect(
+      jobApproved?.rows.map((row) => [row.structureNumber, row.statusLabel, row.drawing]),
+    ).toEqual([
+      ["CB-1", "In Production", null],
+      ["MH-2", "Approved", null],
+    ]);
+
+    const gone = await loadApproveDrawingJobApproved("no-such-job");
+    expect("jobApproved" in gone ? gone.jobApproved : "error").toBeNull();
+  });
+
   it("approves: files the signed copies and marks the structures approved", async () => {
     const batch = await prisma.drawingScanBatch.findFirstOrThrow();
     const result = await approveDroppedDrawings(batch.id, batch.version);
@@ -435,6 +452,19 @@ describe("Approve Drawing", () => {
       "MH-1",
       "MH-2",
     ]);
+
+    // The job's own list now holds the three, each with its signed copy.
+    const after = await loadApproveDrawingJobApproved(jobId);
+    const rows = "jobApproved" in after ? (after.jobApproved?.rows ?? []) : [];
+    expect(
+      rows.map((row) => [row.structureNumber, row.statusLabel, row.drawing?.pageCount]),
+    ).toEqual([
+      ["CB-1", "In Production", 1],
+      ["MH-1", "Approved", 2],
+      ["MH-2", "Approved", 1],
+    ]);
+    expect(rows[1]!.approvedLabel).toMatch(/^\d{2}-\d{2}-\d{4}$/);
+    expect(rows[1]!.drawing?.downloadUrl).toMatch(/^\/api\/approved-drawings\//);
   });
 
   it("starts over without approving anything", async () => {

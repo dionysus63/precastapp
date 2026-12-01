@@ -92,6 +92,31 @@ export type ApproveDrawingRecent = {
   fileName: string;
 };
 
+/** One approved structure of the job the screen was opened from. */
+export type ApproveDrawingJobApprovedRow = {
+  structureId: string;
+  structureNumber: string | null;
+  description: string | null;
+  /** "Approved", "In Production" … */
+  statusLabel: string;
+  /** "11-30-2026"; empty when no date was kept. */
+  approvedLabel: string;
+  /** The signed copy on file; null when it was approved without one. */
+  drawing: { downloadUrl: string; pageCount: number } | null;
+};
+
+/**
+ * The structures already approved on the job whose Production tab opened the
+ * screen: what is done there, before the next PDF is dropped.
+ */
+export type ApproveDrawingJobApproved = {
+  jobId: string;
+  jobNumber: string;
+  /** Every structure of the job, approved or not. */
+  structureCount: number;
+  rows: ApproveDrawingJobApprovedRow[];
+};
+
 export type ApproveDrawingView = {
   /** When the server built this (ms), to spot a screen restored by Back. */
   loadedAt: number;

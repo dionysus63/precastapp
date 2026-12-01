@@ -7,6 +7,7 @@ import {
   approveDroppedDrawings,
   clearApprovedDrawingPagePick,
   discardApprovedDrawings,
+  loadApproveDrawingJobApproved,
   loadApproveDrawingJobStructures,
   readApprovedDrawingPages,
   refreshApproveDrawing,
@@ -35,6 +36,7 @@ import { describeActionFailure } from "@/lib/action-result";
 import type {
   ApproveDrawingActionResult,
   ApproveDrawingDone,
+  ApproveDrawingJobApproved,
   ApproveDrawingOpen,
   ApproveDrawingRecent,
   ApproveDrawingRow,
@@ -78,8 +80,11 @@ export function ApproveDrawingScreen({
   fromJob = null,
 }: {
   initialView: ApproveDrawingView;
-  /** The job whose Production tab opened this screen, if it was one. */
-  fromJob?: { id: string; jobNumber: string } | null;
+  /**
+   * The job whose Production tab opened this screen, if it was one, with the
+   * structures already approved on it.
+   */
+  fromJob?: ApproveDrawingJobApproved | null;
 }) {
   const confirm = useConfirm();
   const [view, setView] = useState(initialView);
@@ -95,6 +100,7 @@ export function ApproveDrawingScreen({
     Record<string, ApproveDrawingStructureOption[]>
   >({});
   const [lastJobId, setLastJobId] = useState<string | null>(null);
+  const [jobApproved, setJobApproved] = useState(fromJob);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const busy = pending > 0;
@@ -295,6 +301,22 @@ export function ApproveDrawingScreen({
     setDone(result.done ?? null);
     setSelectedSeq(null);
     window.scrollTo({ top: 0, behavior: "smooth" });
+    void reloadJobApproved();
+  }
+
+  /** The job's approved structures again, after something may have changed them. */
+  async function reloadJobApproved() {
+    if (!fromJob) {
+      return;
+    }
+    try {
+      const result = await loadApproveDrawingJobApproved(fromJob.jobId);
+      if (!("error" in result) && result.jobApproved) {
+        setJobApproved(result.jobApproved);
+      }
+    } catch {
+      // The table keeps what it showed; Refresh asks again.
+    }
   }
 
   async function refresh() {
@@ -303,6 +325,7 @@ export function ApproveDrawingScreen({
     if (result && !isError(result)) {
       setReadRound((round) => round + 1);
     }
+    void reloadJobApproved();
   }
 
   // ------------------------------------------------------------------------
@@ -390,7 +413,7 @@ export function ApproveDrawingScreen({
 
   const structuresByJob = { ...fetchedJobs, ...view.structuresByJob };
   // Opened from a job: a page with no code starts on that job.
-  const startJobId = lastJobId ?? fromJob?.id ?? view.defaultJobId;
+  const startJobId = lastJobId ?? fromJob?.jobId ?? view.defaultJobId;
   // The job a row starts on may be one no page points at yet.
   useEffect(() => {
     if (
@@ -511,7 +534,7 @@ export function ApproveDrawingScreen({
       <Link
         href={
           fromJob
-            ? `/jobs/${fromJob.id}?tab=production`
+            ? `/jobs/${fromJob.jobId}?tab=production`
             : "/production?tab=awaiting-approval"
         }
         className="inline-block text-xs font-medium text-sky-700 hover:text-sky-900"
@@ -589,6 +612,7 @@ export function ApproveDrawingScreen({
         </div>
       ) : null}
 
+      {jobApproved ? <JobApprovedStructures job={jobApproved} /> : null}
       {view.recent.length > 0 ? <RecentDrawings recent={view.recent} /> : null}
     </div>
   );
@@ -958,10 +982,81 @@ function DoneNotes({
   );
 }
 
-function RecentDrawings({ recent }: { recent: ApproveDrawingRecent[] }) {
+/** The structures already approved on the job the screen was opened from. */
+function JobApprovedStructures({ job }: { job: ApproveDrawingJobApproved }) {
+  const total = job.structureCount;
   return (
     <section className={scanCardClassName}>
-      <ScanCardHead title="Recently approved" />
+      <ScanCardHead
+        title={`Approved on job ${job.jobNumber}`}
+        hint={`${job.rows.length.toLocaleString()} of ${pluralize(total, "structure")}`}
+      />
+      {job.rows.length === 0 ? (
+        <p className="px-4 py-3 text-xs text-slate-500">
+          No structure on this job is approved yet.
+        </p>
+      ) : (
+        <div className={tableFlushWrapperClassName}>
+          <table className={tableCompactClassName}>
+            <thead>
+              <tr>
+                <th className={tableHeaderCellClassName}>Structure</th>
+                <th className={tableHeaderCellClassName}>Description</th>
+                <th className={tableHeaderCellClassName}>Status Now</th>
+                <th className={tableHeaderCellClassName}>Approved</th>
+                <th className={tableHeaderCellClassName}>Drawing</th>
+              </tr>
+            </thead>
+            <tbody className={tableBodyClassName}>
+              {job.rows.map((row) => (
+                <tr key={row.structureId} className={tableRowClassName}>
+                  <td className={`${tableCellClassName} whitespace-nowrap font-semibold`}>
+                    {row.structureNumber?.trim() || "No number"}
+                  </td>
+                  <td className={tableCellClassName}>{row.description ?? ""}</td>
+                  <td className={`${tableCellClassName} whitespace-nowrap`}>
+                    {row.statusLabel}
+                  </td>
+                  <td className={`${tableCellClassName} whitespace-nowrap tabular-nums`}>
+                    {row.approvedLabel}
+                  </td>
+                  <td className={`${tableCellClassName} whitespace-nowrap`}>
+                    {row.drawing ? (
+                      <a
+                        href={row.drawing.downloadUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-sky-700 underline hover:text-sky-900"
+                      >
+                        Approved Drawing
+                      </a>
+                    ) : (
+                      <span className="text-slate-500">No signed copy</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** Closed until its arrow is clicked: a look back, not part of the work. */
+function RecentDrawings({ recent }: { recent: ApproveDrawingRecent[] }) {
+  const [shown, setShown] = useState(false);
+  if (!shown) {
+    return (
+      <section className={scanCardClassName}>
+        <RecentDrawingsHead shown={false} onToggle={() => setShown(true)} />
+      </section>
+    );
+  }
+  return (
+    <section className={scanCardClassName}>
+      <RecentDrawingsHead shown onToggle={() => setShown(false)} />
       <div className={tableFlushWrapperClassName}>
         <table className={tableCompactClassName}>
           <thead>
@@ -1017,5 +1112,29 @@ function RecentDrawings({ recent }: { recent: ApproveDrawingRecent[] }) {
         </table>
       </div>
     </section>
+  );
+}
+
+function RecentDrawingsHead({
+  shown,
+  onToggle,
+}: {
+  shown: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-expanded={shown}
+      className={`flex w-full items-center gap-2 px-4 py-2.5 text-left hover:bg-slate-50 ${
+        shown ? "border-b border-slate-100" : ""
+      }`}
+    >
+      <span aria-hidden className="w-3 text-xs text-slate-500">
+        {shown ? "▾" : "▸"}
+      </span>
+      <span className="text-sm font-semibold text-slate-900">Recently approved</span>
+    </button>
   );
 }
