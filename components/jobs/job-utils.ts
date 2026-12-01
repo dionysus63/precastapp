@@ -1,4 +1,5 @@
 import type { QuoteStatus } from "@/components/quotes/quote-utils";
+import type { ApprovedDrawingInfo } from "@/lib/approve-drawing/current";
 import { toLocalDayInput } from "@/lib/date-only";
 
 /** Jobs still alive — the default view on the jobs list. */
@@ -203,6 +204,8 @@ export type JobRelatedStructure = {
   madeProgress?: string | null;
   /** Set when this structure is a drill sheet (has a structure template). */
   drillSheetId: string | null;
+  /** The signed copy filed by Approve Drawing, when there is one. */
+  approvedDrawing: ApprovedDrawingInfo | null;
   /** Quote-only structure whose cut sheet hasn't been created yet. */
   needsDrillSheet: boolean;
   createDrillSheetHref: string | null;

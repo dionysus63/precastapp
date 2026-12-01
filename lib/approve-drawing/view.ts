@@ -1,5 +1,6 @@
 import type { PrismaClient } from "@/app/generated/prisma/client";
 import { structureStatusOptions } from "@/components/structures/structure-utils";
+import { approvedDrawingDownloadUrl } from "@/lib/approve-drawing/current";
 import { drawingDateLabel, type DrawingStructureFacts } from "@/lib/approve-drawing/plan";
 import { isApprovingNow, loadOpenDrawingPlan } from "@/lib/approve-drawing/service";
 import { approvedDrawingJobCopyName } from "@/lib/approve-drawing/storage";
@@ -43,9 +44,7 @@ export function drawingPageImageUrl(
   return `/api/drawing-scans/${batchId}/pages/${seq}/image?turn=${rotation}`;
 }
 
-export function approvedDrawingDownloadUrl(fileId: string): string {
-  return `/api/approved-drawings/${fileId}/download`;
-}
+export { approvedDrawingDownloadUrl };
 
 function pad(value: number): string {
   return String(value).padStart(2, "0");

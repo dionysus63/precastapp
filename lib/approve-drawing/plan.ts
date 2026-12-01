@@ -108,7 +108,7 @@ export const ABOVE_IS_FIRST_NOTE =
   "There is no page above this one. Pick the structure";
 
 /** A minute is the grain of the code's stamp, so allow that much slack. */
-const SHEET_CHANGE_SLACK_MS = 60_000;
+export const SHEET_CHANGE_SLACK_MS = 60_000;
 
 /** "11-12-2026" from an ISO time, in the server's time zone. */
 export function drawingDateLabel(iso: string): string {

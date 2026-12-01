@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { StatusBadge } from "@/components/dashboard/status-badge";
-import { DrillSheetPdfLink } from "@/components/drill-sheets/drill-sheet-pdf-link";
+import { StructureDrawingLinks } from "@/components/drill-sheets/structure-drawing-links";
 import {
   overviewEmptyCellClassName,
   overviewTableWrapperClassName,
@@ -134,13 +134,14 @@ export function JobOverviewStructures({
                           Create Drill Sheet
                         </Link>
                       ) : null}
+                      <StructureDrawingLinks
+                        drillSheetId={structure.drillSheetId}
+                        approved={structure.approvedDrawing}
+                        sheetLabel="Sheet PDF"
+                        className={tableActionButtonClassName}
+                      />
                       {structure.drillSheetId ? (
                         <>
-                          <DrillSheetPdfLink
-                            drillSheetId={structure.drillSheetId}
-                            label="Sheet PDF"
-                            className={tableActionButtonClassName}
-                          />
                           <Link
                             href={`/drill-sheets/${structure.drillSheetId}`}
                             className={tableActionButtonClassName}

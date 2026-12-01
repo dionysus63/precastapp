@@ -4,7 +4,8 @@ import {
   approvedDrawingJobCopyName,
   readApprovedDrawing,
 } from "@/lib/approve-drawing/storage";
-import { requirePermission } from "@/lib/auth/session";
+import { hasPermission } from "@/lib/auth/permissions";
+import { requireAuth } from "@/lib/auth/session";
 import { contentDisposition, fileRouteErrorResponse } from "@/lib/http-responses";
 import { withDatabaseRetry } from "@/lib/prisma";
 
@@ -18,7 +19,15 @@ type RouteContext = {
  */
 export async function GET(request: Request, context: RouteContext) {
   try {
-    await requirePermission(AppPermission.PRODUCTION_VIEW);
+    // Offered wherever the drill sheet is: whoever may see Production or the
+    // drill sheets may open the signed copy.
+    const user = await requireAuth();
+    const allowed =
+      (await hasPermission(user, AppPermission.PRODUCTION_VIEW)) ||
+      (await hasPermission(user, AppPermission.STRUCTURES_VIEW));
+    if (!allowed) {
+      throw new Error("You don't have permission to do that.");
+    }
     const { id } = await context.params;
     const file = await withDatabaseRetry((prisma) =>
       prisma.approvedDrawingFile.findUnique({

@@ -37,6 +37,7 @@ import {
   deliveryTicketStatusLabels,
   type DeliveryTicketStatus,
 } from "@/components/delivery-tickets/delivery-ticket-utils";
+import type { ApprovedDrawingSource } from "@/lib/approve-drawing/current";
 import { mapStructureForJobList } from "@/lib/job-structure-detail-mapper";
 
 type DeliveryTicketLineItemSummary = Pick<
@@ -334,7 +335,8 @@ function mapDelivery(ticket: JobDeliveryTicketWithLineItems): JobRelatedDelivery
 }
 
 function mapStructure(
-  structure: JobStructure & { _count?: { documents: number } },
+  structure: JobStructure &
+    ApprovedDrawingSource & { _count?: { documents: number } },
 ): JobRelatedStructure {
   return mapStructureForJobList(structure);
 }
@@ -385,7 +387,8 @@ export function mapJobInvoiceableDeliveries(
 }
 
 export function mapJobStructures(
-  structures: (JobStructure & { _count?: { documents: number } })[],
+  structures: (JobStructure &
+    ApprovedDrawingSource & { _count?: { documents: number } })[],
 ): JobRelatedStructure[] {
   return structures.map(mapStructure);
 }

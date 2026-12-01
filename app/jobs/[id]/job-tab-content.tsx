@@ -36,6 +36,7 @@ import { parseRectStructureConfigJson } from "@/lib/quotes/rect-structure-workbo
 import { hasPermission, type AuthUser } from "@/lib/auth/permissions";
 import { AppPermission, type Prisma } from "@/app/generated/prisma/client";
 import { isDeliveryServiceLine } from "@/lib/quotes/money-rules";
+import { APPROVED_DRAWING_INCLUDE } from "@/lib/approve-drawing/current";
 import { withDatabaseRetry } from "@/lib/prisma";
 import { JobQuickBuildTab, type JobQuickBuildParams } from "./job-quick-build-tab";
 
@@ -225,6 +226,7 @@ export async function JobTabContent({
             select: { structureConfigJson: true },
             take: 1,
           },
+          ...APPROVED_DRAWING_INCLUDE,
         },
       }),
     );
