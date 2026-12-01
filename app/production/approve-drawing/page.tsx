@@ -9,15 +9,31 @@ import { withDatabaseRetry } from "@/lib/prisma";
 /**
  * Production → Approve Drawing: drop the PDF of the approved drill sheets;
  * every page finds its structure by the code printed on the sheet.
+ *
+ * `?job=` is the job whose Production tab the person came from: a page with
+ * no code starts on that job, and Back goes to it.
  */
-export default async function ApproveDrawingPage() {
+export default async function ApproveDrawingPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ job?: string }>;
+}) {
+  const { job: jobParam } = await searchParams;
   const user = await getCurrentUser();
   const canApprove = user
     ? await hasPermission(user, AppPermission.PRODUCTION_MANAGE)
     : false;
-  const view = await withDatabaseRetry((client) =>
-    loadApproveDrawingView(client, { canApprove }),
-  );
+  const [view, fromJob] = await Promise.all([
+    withDatabaseRetry((client) => loadApproveDrawingView(client, { canApprove })),
+    jobParam
+      ? withDatabaseRetry((client) =>
+          client.job.findUnique({
+            where: { id: jobParam },
+            select: { id: true, jobNumber: true },
+          }),
+        )
+      : Promise.resolve(null),
+  ]);
 
   return (
     <DashboardShell
@@ -25,7 +41,7 @@ export default async function ApproveDrawingPage() {
       // A sheet of paper sits beside the grid.
       width="full"
     >
-      <ApproveDrawingScreen initialView={view} />
+      <ApproveDrawingScreen initialView={view} fromJob={fromJob} />
     </DashboardShell>
   );
 }

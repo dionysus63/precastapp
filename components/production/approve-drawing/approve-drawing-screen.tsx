@@ -75,8 +75,11 @@ function isError(
  */
 export function ApproveDrawingScreen({
   initialView,
+  fromJob = null,
 }: {
   initialView: ApproveDrawingView;
+  /** The job whose Production tab opened this screen, if it was one. */
+  fromJob?: { id: string; jobNumber: string } | null;
 }) {
   const confirm = useConfirm();
   const [view, setView] = useState(initialView);
@@ -386,7 +389,8 @@ export function ApproveDrawingScreen({
   }
 
   const structuresByJob = { ...fetchedJobs, ...view.structuresByJob };
-  const startJobId = lastJobId ?? view.defaultJobId;
+  // Opened from a job: a page with no code starts on that job.
+  const startJobId = lastJobId ?? fromJob?.id ?? view.defaultJobId;
   // The job a row starts on may be one no page points at yet.
   useEffect(() => {
     if (
@@ -505,10 +509,14 @@ export function ApproveDrawingScreen({
       ) : null}
 
       <Link
-        href="/production?tab=awaiting-approval"
+        href={
+          fromJob
+            ? `/jobs/${fromJob.id}?tab=production`
+            : "/production?tab=awaiting-approval"
+        }
         className="inline-block text-xs font-medium text-sky-700 hover:text-sky-900"
       >
-        ← Back to Production
+        {fromJob ? `← Back to job ${fromJob.jobNumber}` : "← Back to Production"}
       </Link>
 
       {!canApprove ? (
