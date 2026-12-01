@@ -41,13 +41,16 @@ export const NOT_A_TICKET_CODE_NOTE =
   "A code was found, but it is not a ticket code";
 export const UNREADABLE_PAGE_NOTE = "This page could not be opened";
 
-export type ScanPageRead = {
+/** What was read off one page: `Code` is whatever the caller's parser returns. */
+export type CodedPageRead<Code> = {
   blank: boolean;
-  code: ScanPageCode | null;
+  code: Code | null;
   codeBox: ScanBox | null;
   rotation: ScanRotation;
   readNote: string | null;
 };
+
+export type ScanPageRead = CodedPageRead<ScanPageCode>;
 
 type PdfJsModule = typeof import("pdfjs-dist/legacy/build/pdf.mjs");
 type PdfDocument = Awaited<ReturnType<PdfJsModule["getDocument"]>["promise"]>;
@@ -262,15 +265,21 @@ function inkShare(data: Uint8ClampedArray, width: number, height: number): numbe
   return seen === 0 ? 0 : dark / seen;
 }
 
-type CodeHit = {
-  code: ScanPageCode;
+type CodeHit<Code> = {
+  code: Code;
   box: ScanBox;
   rotation: ScanRotation;
 };
 
-type CodeSearch = { hit: CodeHit | null; sawOtherCode: boolean };
+type CodeSearch<Code> = { hit: CodeHit<Code> | null; sawOtherCode: boolean };
 
-async function findTicketCode(rendered: RenderedPage): Promise<CodeSearch> {
+/** Reads a QR code's text into the caller's code, or null when it is not one. */
+type CodeParser<Code> = (text: string) => Code | null;
+
+async function findCode<Code>(
+  rendered: RenderedPage,
+  parse: CodeParser<Code>,
+): Promise<CodeSearch<Code>> {
   const zxing = await loadZxing();
   const { canvas, width, height } = rendered;
   const image = canvas.getContext("2d").getImageData(0, 0, width, height);
@@ -286,7 +295,7 @@ async function findTicketCode(rendered: RenderedPage): Promise<CodeSearch> {
     if (!result.isValid) {
       continue;
     }
-    const code = parseTicketScanCode(result.text);
+    const code = parse(result.text);
     if (!code) {
       sawOtherCode = true;
       continue;
@@ -312,7 +321,7 @@ async function findTicketCode(rendered: RenderedPage): Promise<CodeSearch> {
           width: (maxX - minX) / width,
           height: (maxY - minY) / height,
         },
-        // The code prints upright on the ticket, so however far the reader
+        // The code prints upright on the page, so however far the reader
         // found it turned is how far the page is turned: turn it back.
         rotation: normalizeScanRotation(-result.rotation),
       },
@@ -322,19 +331,40 @@ async function findTicketCode(rendered: RenderedPage): Promise<CodeSearch> {
   return { hit: null, sawOtherCode };
 }
 
-function emptyRead(readNote: string | null, blank = false): ScanPageRead {
+function emptyRead<Code>(
+  readNote: string | null,
+  blank = false,
+): CodedPageRead<Code> {
   return { blank, code: null, codeBox: null, rotation: 0, readNote };
 }
 
 /**
- * Reads the given pages (1-based) of an uploaded scan. A page that cannot be
- * drawn comes back "not read" with a note; the others are still read.
+ * Reads the given pages (1-based) of an uploaded scan of signed tickets. A
+ * page that cannot be drawn comes back "not read" with a note; the others
+ * are still read.
  */
 export async function readScanPages(
   pdfBytes: Uint8Array,
   pageNumbers: number[],
 ): Promise<Map<number, ScanPageRead>> {
-  const reads = new Map<number, ScanPageRead>();
+  return readCodedPages(pdfBytes, pageNumbers, {
+    parse: parseTicketScanCode,
+    otherCodeNote: NOT_A_TICKET_CODE_NOTE,
+  });
+}
+
+/**
+ * The same read for any paper that carries one of the app's codes: `parse`
+ * says which codes count (signed drill sheets use this with their own), and
+ * `otherCodeNote` is what a page gets when it only shows some other code.
+ */
+export async function readCodedPages<Code>(
+  pdfBytes: Uint8Array,
+  pageNumbers: number[],
+  options: { parse: CodeParser<Code>; otherCodeNote: string },
+): Promise<Map<number, CodedPageRead<Code>>> {
+  const { parse, otherCodeNote } = options;
+  const reads = new Map<number, CodedPageRead<Code>>();
   const document = await openPdf(pdfBytes);
   try {
     for (const pageNumber of pageNumbers) {
@@ -344,7 +374,7 @@ export async function readScanPages(
       }
       try {
         const rendered = await renderPage(document, pageNumber, READ_DPI);
-        let search = await findTicketCode(rendered);
+        let search = await findCode(rendered, parse);
         if (!search.hit) {
           const image = rendered.canvas
             .getContext("2d")
@@ -354,8 +384,9 @@ export async function readScanPages(
             reads.set(pageNumber, emptyRead(null, true));
             continue;
           }
-          const retry = await findTicketCode(
+          const retry = await findCode(
             await renderPage(document, pageNumber, RETRY_DPI),
+            parse,
           );
           search = {
             hit: retry.hit,
@@ -365,7 +396,7 @@ export async function readScanPages(
         if (!search.hit) {
           reads.set(
             pageNumber,
-            emptyRead(search.sawOtherCode ? NOT_A_TICKET_CODE_NOTE : NO_CODE_NOTE),
+            emptyRead(search.sawOtherCode ? otherCodeNote : NO_CODE_NOTE),
           );
           continue;
         }
@@ -377,7 +408,7 @@ export async function readScanPages(
           readNote: null,
         });
       } catch (error) {
-        console.error(`[ticket scan] page ${pageNumber} could not be read`, error);
+        console.error(`[scan reader] page ${pageNumber} could not be read`, error);
         reads.set(pageNumber, emptyRead(UNREADABLE_PAGE_NOTE));
       }
     }

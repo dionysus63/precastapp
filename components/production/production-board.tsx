@@ -439,7 +439,18 @@ export function ProductionBoard({
 
   return (
     <div className="space-y-4">
-      <TabBar label="Production stages">
+      <TabBar
+        label="Production stages"
+        trailing={
+          <Link
+            href="/production/approve-drawing"
+            title="Drop the PDF of the approved drill sheets: each page finds its structure by the code on the sheet"
+            className="ml-auto rounded-lg btn-plain px-3 py-1.5 text-xs font-semibold"
+          >
+            Approve Drawing
+          </Link>
+        }
+      >
         {TABS.map((entry) => (
           <Tab
             key={entry.id}
@@ -464,13 +475,6 @@ export function ProductionBoard({
                 className="text-xs font-medium text-sky-700 hover:text-sky-900"
               >
                 Bulk add submittals →
-              </Link>
-            ) : tab.id === "awaiting-approval" ? (
-              <Link
-                href="/production/attach?mode=approvals"
-                className="text-xs font-medium text-sky-700 hover:text-sky-900"
-              >
-                Bulk approve with signed files →
               </Link>
             ) : null}
             {groups.length > 0 ? (
