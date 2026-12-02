@@ -1,3 +1,4 @@
+import type { ApprovedDrawingInfo } from "@/lib/approve-drawing/current";
 import type { StatusVariant } from "@/lib/status-variants";
 import type {
   QuoteStructureConfig,
@@ -314,6 +315,8 @@ export type QuoteRelatedStructure = {
   folderPath: string | null;
   /** Set when this structure is a drill sheet (has a structure template). */
   drillSheetId: string | null;
+  /** The signed copy filed by Approve Drawing, when there is one. */
+  approvedDrawing: ApprovedDrawingInfo | null;
 };
 
 export type QuoteCustomerTab = {

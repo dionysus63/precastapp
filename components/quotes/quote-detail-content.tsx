@@ -10,7 +10,7 @@ import {
   CreateDrillSheetsButton,
   StructureDrillSheetBadge,
 } from "@/components/quotes/create-drill-sheets-button";
-import { DrillSheetPdfLink } from "@/components/drill-sheets/drill-sheet-pdf-link";
+import { StructureDrawingLinks } from "@/components/drill-sheets/structure-drawing-links";
 import { LinkStructuresButton } from "@/components/quotes/link-structures-button";
 import { MarkWonButton } from "@/components/quotes/mark-won-button";
 import { DeleteQuoteButton } from "@/components/quotes/delete-quote-button";
@@ -783,12 +783,13 @@ export function QuoteDetailContent({
                       </td>
                       <td className={tableCellClassName}>
                         <div className="flex flex-wrap items-center gap-1.5">
+                          <StructureDrawingLinks
+                            drillSheetId={structure.drillSheetId}
+                            approved={structure.approvedDrawing}
+                            sheetLabel="PDF"
+                          />
                           {structure.drillSheetId ? (
                             <>
-                              <DrillSheetPdfLink
-                                drillSheetId={structure.drillSheetId}
-                                label="PDF"
-                              />
                               <Link
                                 href={`/drill-sheets/${structure.drillSheetId}`}
                                 className="inline-flex rounded-md btn-plain px-2 py-1 text-2xs font-medium"
@@ -805,7 +806,7 @@ export function QuoteDetailContent({
                               needsSubmittal={structure.needsSubmittal}
                               folderPath={structure.folderPath}
                             />
-                          ) : structure.drillSheetId ? null : (
+                          ) : structure.drillSheetId || structure.approvedDrawing ? null : (
                             "—"
                           )}
                         </div>

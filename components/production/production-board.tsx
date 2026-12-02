@@ -11,7 +11,8 @@ import {
   startStructureProduction,
 } from "@/app/operations/actions";
 import { StructureManageLink } from "@/components/jobs/structure-manage-link";
-import { DrillSheetPdfLink } from "@/components/drill-sheets/drill-sheet-pdf-link";
+import { StructureDrawingLinks } from "@/components/drill-sheets/structure-drawing-links";
+import type { ApprovedDrawingInfo } from "@/lib/approve-drawing/current";
 import {
   ApproveForProductionDialog,
   type ApproveForProductionTarget,
@@ -44,6 +45,8 @@ export type ProductionQueueItem = {
   productionDate: string | null;
   submittedDate: string | null;
   drillSheetId: string | null;
+  /** The signed copy filed by Approve Drawing, when there is one. */
+  approvedDrawing?: ApprovedDrawingInfo | null;
   /** Awaiting-approval tab: NOT_SUBMITTED structures that skip submittals. */
   noSubmittalRequired?: boolean;
   /** Needs-drill-sheet tab: where "Create drill sheet" should link. */
@@ -318,9 +321,17 @@ export function ProductionBoard({
   }
 
   function renderActions(item: ProductionQueueItem): ReactNode {
-    const drillSheet = item.drillSheetId ? (
-      <DrillSheetPdfLink drillSheetId={item.drillSheetId} label="Drill Sheet PDF" />
-    ) : null;
+    const approvedDrawing = item.approvedDrawing ?? null;
+    const drillSheet =
+      item.drillSheetId || approvedDrawing ? (
+        <StructureDrawingLinks
+          drillSheetId={item.drillSheetId}
+          approved={approvedDrawing}
+          sheetLabel="Drill Sheet PDF"
+          // What the crew builds from: say so when it is not a signed copy.
+          noSignedCopyNote={tab.id === "approved" || tab.id === "in-production"}
+        />
+      ) : null;
 
     switch (tab.id) {
       case "approved":
@@ -363,7 +374,7 @@ export function ProductionBoard({
                 Deliveries
               </Link>
             ) : null}
-            {!item.jobId && !item.drillSheetId ? "—" : null}
+            {!item.jobId && !drillSheet ? "—" : null}
           </>
         );
       case "needs-submittal":

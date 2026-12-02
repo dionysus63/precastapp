@@ -11,6 +11,11 @@ import {
   type StructureStatus,
   type StructureType,
 } from "@/components/structures/structure-utils";
+import {
+  approvedDrawingInfo,
+  type ApprovedDrawingInfo,
+  type ApprovedDrawingSource,
+} from "@/lib/approve-drawing/current";
 import { formatJobStructureDocumentTypeLabel } from "@/lib/job-structure-documents-service";
 import { resolveCreateDrillSheetHref } from "@/lib/needs-drill-sheet";
 
@@ -140,6 +145,8 @@ export type JobStructureDetailView = {
   createDrillSheetHref: string | null;
   /** Set when this structure is a drill sheet (has a structure template). */
   drillSheetId: string | null;
+  /** The signed copy filed by Approve Drawing, when there is one. */
+  approvedDrawing: ApprovedDrawingInfo | null;
   notes: string;
   folderPath: string | null;
   submittedDate: string;
@@ -198,7 +205,8 @@ function buildWorkflowSteps(
 }
 
 type JobStructureWithRelations = JobStructure &
-  WithQuoteLineConfig & {
+  WithQuoteLineConfig &
+  ApprovedDrawingSource & {
     job: {
       jobNumber: string;
       projectName: string;
@@ -240,6 +248,7 @@ export function mapJobStructureToDetailView(
     needsCutSheet: structure.needsCutSheet,
     ...deriveNeedsDrillSheet(structure),
     drillSheetId: structure.structureTemplateId ? structure.id : null,
+    approvedDrawing: approvedDrawingInfo(structure),
     notes: structure.notes ?? "",
     folderPath: structure.job.folderPath,
     submittedDate: formatDate(structure.submittedDate),
@@ -263,7 +272,8 @@ export function mapJobStructureToDetailView(
 
 export function mapStructureForJobList(
   structure: JobStructure &
-    WithQuoteLineConfig & { _count?: { documents: number } },
+    WithQuoteLineConfig &
+    ApprovedDrawingSource & { _count?: { documents: number } },
 ): {
   id: string;
   structureNumber: string;
@@ -279,6 +289,7 @@ export function mapStructureForJobList(
   shippedDate: string;
   status: string;
   drillSheetId: string | null;
+  approvedDrawing: ApprovedDrawingInfo | null;
   needsDrillSheet: boolean;
   createDrillSheetHref: string | null;
 } {
@@ -300,6 +311,7 @@ export function mapStructureForJobList(
     madeDate: formatDate(structure.madeDate),
     shippedDate: formatDate(structure.shippedDate),
     drillSheetId: structure.structureTemplateId ? structure.id : null,
+    approvedDrawing: approvedDrawingInfo(structure),
     ...deriveNeedsDrillSheet(structure),
   };
 }

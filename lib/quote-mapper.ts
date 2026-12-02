@@ -14,6 +14,10 @@ import { canEditQuote } from "@/lib/quotes/edit-rules";
 import { OPEN_STATUSES } from "@/lib/quotes/list-summary";
 import { canSendQuote } from "@/lib/quotes/send-rules";
 import { parseStructureConfigJson, getStructureDrillSheetStatus } from "@/lib/quotes/structure-workbook";
+import {
+  approvedDrawingInfo,
+  type ApprovedDrawingSource,
+} from "@/lib/approve-drawing/current";
 import { parseRectStructureConfigJson } from "@/lib/quotes/rect-structure-workbook";
 import { parseCustomStructureConfigJson } from "@/lib/quotes/custom-structure";
 import {
@@ -168,6 +172,8 @@ export type QuoteDetailRecord = QuoteRecord & {
     needsSubmittal: boolean;
     _count?: { documents: number };
     job?: { id: string; folderPath: string | null } | null;
+    calc?: ApprovedDrawingSource["calc"];
+    approvedDrawings?: ApprovedDrawingSource["approvedDrawings"];
   }>;
   revisionFamily?: QuoteRevisionSummary[];
 };
@@ -210,6 +216,7 @@ function mapQuoteRelatedStructure(
     jobId,
     folderPath: structure.job?.folderPath ?? null,
     drillSheetId: structure.structureTemplateId ? structure.id : null,
+    approvedDrawing: approvedDrawingInfo(structure),
   };
 }
 

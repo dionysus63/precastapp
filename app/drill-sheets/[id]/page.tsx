@@ -21,6 +21,11 @@ import {
 } from "@/lib/rect-sheet-detail";
 import { loadAndComputeRectSheet } from "@/lib/rect-sheet-persistence";
 import { getPriceListIdForStructure } from "@/lib/structure-pricing";
+import {
+  approvedDrawingDownloadUrl,
+  loadApprovedDrawingInfo,
+  type ApprovedDrawingInfo,
+} from "@/lib/approve-drawing/current";
 import { formatSheetDate } from "@/lib/date-only";
 import { prisma } from "@/lib/prisma";
 
@@ -57,6 +62,38 @@ async function loadJobSheetNav(
 const headerButtonClassName =
   "rounded-lg btn-plain px-3 py-1.5 text-2xs font-semibold";
 
+/**
+ * The signed copy filed by Approve Drawing, in front of the sheet's own
+ * buttons: from approval on it is the drawing the shop works from.
+ */
+function ApprovedDrawingHeaderLink({
+  approved,
+}: {
+  approved: ApprovedDrawingInfo | null;
+}) {
+  if (!approved) {
+    return null;
+  }
+  return (
+    <>
+      {approved.changedNote ? (
+        <span className="text-2xs font-medium text-amber-700">
+          {approved.changedNote}
+        </span>
+      ) : null}
+      <a
+        href={approvedDrawingDownloadUrl(approved.fileId)}
+        target="_blank"
+        rel="noopener noreferrer"
+        title={`The signed copy, approved ${approved.approvedOn}`}
+        className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-1.5 text-2xs font-semibold text-sky-800 hover:bg-sky-100"
+      >
+        Approved Drawing
+      </a>
+    </>
+  );
+}
+
 export default async function DrillSheetDetailPage({
   params,
 }: DrillSheetDetailPageProps) {
@@ -89,7 +126,10 @@ export default async function DrillSheetDetailPage({
   }
 
   const { meta, result } = detail;
-  const navEntries = await loadJobSheetNav(sheet.jobId);
+  const [navEntries, approvedDrawing] = await Promise.all([
+    loadJobSheetNav(sheet.jobId),
+    loadApprovedDrawingInfo(prisma, id),
+  ]);
 
   return (
     <DashboardShell
@@ -101,7 +141,8 @@ export default async function DrillSheetDetailPage({
           <BackButton href="/drill-sheets" label="Back to Workbook" />
           <DrillSheetJobNav entries={navEntries} currentId={sheet.id} />
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <ApprovedDrawingHeaderLink approved={approvedDrawing} />
           <Link
             href={`/drill-sheets/${sheet.id}/edit`}
             className={headerButtonClassName}
@@ -162,7 +203,10 @@ async function RectSheetDetail({ id }: { id: string }) {
     rectPayloadFromFormValues(formValues),
     { priceListId: await getPriceListIdForStructure(id) },
   );
-  const navEntries = await loadJobSheetNav(sheet.jobId);
+  const [navEntries, approvedDrawing] = await Promise.all([
+    loadJobSheetNav(sheet.jobId),
+    loadApprovedDrawingInfo(prisma, id),
+  ]);
 
   return (
     <DashboardShell
@@ -174,7 +218,8 @@ async function RectSheetDetail({ id }: { id: string }) {
           <BackButton href="/drill-sheets" label="Back to Workbook" />
           <DrillSheetJobNav entries={navEntries} currentId={sheet.id} />
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <ApprovedDrawingHeaderLink approved={approvedDrawing} />
           <Link
             href={`/drill-sheets/rect/${sheet.id}/edit`}
             className={headerButtonClassName}

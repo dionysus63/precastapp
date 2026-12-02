@@ -3,6 +3,11 @@ import {
   ProductionBoard,
   type ProductionQueueItem,
 } from "@/components/production/production-board";
+import {
+  APPROVED_DRAWING_INCLUDE,
+  approvedDrawingInfo,
+  type ApprovedDrawingSource,
+} from "@/lib/approve-drawing/current";
 import { formatDateShort } from "@/lib/format";
 import { resolveCreateDrillSheetHref } from "@/lib/needs-drill-sheet";
 import { parseRectStructureConfigJson } from "@/lib/quotes/rect-structure-workbook";
@@ -38,6 +43,8 @@ function mapStructure(row: {
   } | null;
   quote: { quoteNumber: string } | null;
   product: { productCode: string; name: string } | null;
+  calc?: ApprovedDrawingSource["calc"];
+  approvedDrawings?: ApprovedDrawingSource["approvedDrawings"];
 }): ProductionQueueItem {
   return {
     id: row.id,
@@ -63,6 +70,7 @@ function mapStructure(row: {
       ? formatDateShort(row.submittedDate)
       : null,
     drillSheetId: row.structureTemplateId ? row.id : null,
+    approvedDrawing: approvedDrawingInfo(row),
   };
 }
 
@@ -79,6 +87,7 @@ const structureInclude = {
   },
   quote: { select: { id: true, quoteNumber: true } },
   product: { select: { productCode: true, name: true } },
+  ...APPROVED_DRAWING_INCLUDE,
 } as const;
 
 export default async function ProductionPage({

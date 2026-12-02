@@ -9,7 +9,7 @@ import {
 } from "@/app/operations/actions";
 import { printPdfUrl } from "@/lib/print-pdf-url";
 import { StatusBadge } from "@/components/dashboard/status-badge";
-import { DrillSheetPdfLink } from "@/components/drill-sheets/drill-sheet-pdf-link";
+import { StructureDrawingLinks } from "@/components/drill-sheets/structure-drawing-links";
 import { JobStructureSubmittalActions } from "@/components/jobs/job-structure-submittal-actions";
 import { StructureManageLink } from "@/components/jobs/structure-manage-link";
 import type { JobRelatedStructure } from "@/components/jobs/job-utils";
@@ -346,12 +346,13 @@ export function JobStructuresProductionTable({
                         Create Drill Sheet
                       </Link>
                     ) : null}
+                    <StructureDrawingLinks
+                      drillSheetId={structure.drillSheetId}
+                      approved={structure.approvedDrawing}
+                      sheetLabel="PDF"
+                    />
                     {structure.drillSheetId ? (
                       <>
-                        <DrillSheetPdfLink
-                          drillSheetId={structure.drillSheetId}
-                          label="PDF"
-                        />
                         <Link
                           href={`/drill-sheets/${structure.drillSheetId}`}
                           className="inline-flex w-fit rounded-md btn-plain px-2 py-1 text-2xs font-medium"
