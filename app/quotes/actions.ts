@@ -1011,95 +1011,10 @@ export async function updateQuoteStatus(quoteId: string, status: QuoteStatusValu
       // creating structures must not leave the quote marked WON with a
       // partially linked line set.
       await client.$transaction(async (tx) => {
-        const {
-          lockQuoteForUpdate,
-          recordBidderWinInTransaction,
-          supersedeOtherWonQuotesInFamily,
-        } = await import("@/lib/quote-revision");
-        await lockQuoteForUpdate(tx, quoteId);
-
-        const existing = await tx.quote.findUnique({
-          where: { id: quoteId },
-          select: {
-            jobId: true,
-            customerId: true,
-            customerName: true,
-            originalQuoteId: true,
-            revisionNumber: true,
-          },
-        });
-
-        if (!existing) {
-          throw new Error("Quote was not found.");
-        }
-        jobId = existing.jobId;
-
-        // A superseded quote must not be won — its structure links belong to
-        // the newest revision's lineage. Fall back by deleting the revision
-        // first if the old version is really the one that won.
-        if (status === "WON") {
-          const rootId = existing.originalQuoteId ?? quoteId;
-          const newer = await tx.quote.findFirst({
-            where: {
-              OR: [{ id: rootId }, { originalQuoteId: rootId }],
-              revisionNumber: { gt: existing.revisionNumber },
-            },
-            orderBy: { revisionNumber: "asc" },
-            select: { quoteNumber: true },
-          });
-          if (newer) {
-            throw new Error(
-              `This quote was revised — mark ${newer.quoteNumber} as won instead, or delete that revision first to fall back to this one.`,
-            );
-          }
-        }
-
-        if (status === "WON") {
-          await recordBidderWinInTransaction(tx, quoteId);
-
-          // A won source remains the job's operational quote while this
-          // revision is being prepared. Transfer that ownership only when the
-          // replacement itself wins, in the same transaction as structure
-          // relinking so a failed handoff rolls back both status changes.
-          supersededWonQuoteIds = await supersedeOtherWonQuotesInFamily(
-            tx,
-            quoteId,
-            existing.originalQuoteId,
-          );
-        }
-
-        await tx.quote.update({
-          where: { id: quoteId },
-          data: { status },
-        });
-
-        if (status === "WON") {
-          const { linkJobStructuresFromQuoteInTransaction } = await import(
-            "@/lib/job-structure-workflow"
-          );
-          await linkJobStructuresFromQuoteInTransaction(tx, quoteId);
-        }
-
-        // Workflow-driven job status: winning a quote moves the job to
-        // Awarded (earlier pipeline stages only — manual choices are never
-        // overridden).
-        if (existing.jobId && status === "WON") {
-          await promoteJobStatus(tx, existing.jobId, "QUOTE_WON");
-          if (existing.customerId) {
-            // A job with no contractor yet adopts the winning quote's.
-            await tx.job.updateMany({
-              where: {
-                id: existing.jobId,
-                customerId: null,
-                customerName: "Unassigned",
-              },
-              data: {
-                customerId: existing.customerId,
-                customerName: existing.customerName,
-              },
-            });
-          }
-        }
+        const { markQuoteWonInTransaction } = await import("@/lib/quote-revision");
+        const won = await markQuoteWonInTransaction(tx, quoteId);
+        jobId = won.jobId;
+        supersededWonQuoteIds = won.supersededWonQuoteIds;
       });
     });
 

@@ -13,7 +13,8 @@ const APP_SHEET_CLASS = "inline-flex rounded-md btn-plain px-2 py-1 text-2xs fon
  * signed copy is on file (Production → Approve Drawing) that copy is the
  * working drawing: "Approved Drawing" opens it and "App sheet" opens the
  * app's own sheet, with a note when the sheet was saved after the signed
- * copy. Without one, the drill sheet link is what it always was.
+ * copy and one when the structure was changed at approval. Without one, the
+ * drill sheet link is what it always was.
  *
  * Works from server and client components. Sits inside the caller's row of
  * buttons, so it renders its pieces side by side with no wrapper.
@@ -75,6 +76,11 @@ export function StructureDrawingLinks({
           label="App sheet"
           className={appSheetClassName ?? className ?? APP_SHEET_CLASS}
         />
+      ) : null}
+      {approved.changedAtApproval ? (
+        <span className="text-2xs text-slate-600">
+          Changed at approval {approved.approvedOn}
+        </span>
       ) : null}
       {approved.changedNote ? (
         <span className="text-2xs font-medium text-amber-700">

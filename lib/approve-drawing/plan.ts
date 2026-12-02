@@ -1,4 +1,8 @@
-import type { DrawingScanPage } from "@/lib/approve-drawing/types";
+import type {
+  DrawingPageChange,
+  DrawingScanPage,
+} from "@/lib/approve-drawing/types";
+import { netUnitPrice } from "@/lib/pricing/line-discount";
 import type { ScanRotation } from "@/lib/ticket-scan/types";
 
 /**
@@ -6,6 +10,25 @@ import type { ScanRotation } from "@/lib/ticket-scan/types";
  * would do with it. Pure rules, no database: the service hands in what the
  * database knows about the structures named on the pages.
  */
+
+/** A structure's line on the job's won quote: where its price lives. */
+export type DrawingQuoteLine = {
+  lineId: string;
+  quoteId: string;
+  quoteNumber: string;
+  /** The line's description in plain words. */
+  description: string;
+  /** The price billed each, "2150.00". */
+  unitPrice: string;
+  /** The price before the discount, when the line has one. */
+  listPrice: string | null;
+  /** Percent off the list price; 0 = none. */
+  discountPercent: number;
+  /** The revision a change would make: 1 for "R1". */
+  nextRevision: number;
+  /** Why the quote cannot be revised right now, in plain words; null when it can. */
+  revisionBlock: string | null;
+};
 
 /** What the database knows about one structure a page points at. */
 export type DrawingStructureFacts = {
@@ -26,6 +49,12 @@ export type DrawingStructureFacts = {
   sheetChangedAt: string | null;
   /** The approved copy already on file: its id and when it was filed (ISO). */
   approvedCopy: { fileId: string; filedAt: string } | null;
+  /** It has a drill sheet in the app, which "Edit sheet" opens. */
+  hasAppSheet: boolean;
+  /** Its line on the won quote; null when it is on no won quote. */
+  quoteLine: DrawingQuoteLine | null;
+  /** It is on a delivery ticket already. */
+  onTicket: boolean;
 };
 
 export type DrawingRowKind =
@@ -53,6 +82,37 @@ export type DrawingPlanRow = {
   lead: boolean;
   /** What the person should know about this row, in plain words. */
   notes: string[];
+  /** "Changed" is ticked for its structure (lead rows only). */
+  changeTicked: boolean;
+  /** What was typed for the structure, as far as it was touched (lead rows only). */
+  typed: DrawingPageChange | null;
+};
+
+/** What Approve changes on a structure whose row has "Changed" ticked. */
+export type DrawingStructureChange = {
+  /** The new description; null = it stays. */
+  description: string | null;
+  /**
+   * The new price as typed, "2150.00": the list price when the quote line
+   * has a discount, the price itself otherwise. Null = it stays.
+   */
+  price: string | null;
+  /** What the line bills each after the change; null when the price stays. */
+  unitPrice: string | null;
+  /** The quote line the change goes on, through a new revision; null = no quote. */
+  quoteLineId: string | null;
+  quoteId: string | null;
+};
+
+/** One quote revision Approve would make: every change on that quote goes on it. */
+export type DrawingRevisionPlan = {
+  quoteId: string;
+  quoteNumber: string;
+  /** 1 for "R1". */
+  nextRevision: number;
+  structureIds: string[];
+  /** At least one of them gets a new price (not only new words). */
+  changesPrice: boolean;
 };
 
 export type DrawingStructurePage = {
@@ -74,6 +134,8 @@ export type DrawingStructurePlan = {
   /** When the signed sheet was made (ISO), from the newest code among its pages. */
   sheetMadeAt: string | null;
   notes: string[];
+  /** What Approve changes on it; null when nothing does. */
+  change: DrawingStructureChange | null;
 };
 
 export type DrawingPlanCounts = {
@@ -89,13 +151,70 @@ export type DrawingPlanCounts = {
   marksApproved: number;
   /** Pages left out, by hand or as blank backs. */
   leftOut: number;
+  /** Structures with "Changed" ticked, whether or not anything differs yet. */
+  changeTicked: number;
+  /** Of the drawings, the ones Approve would also change. */
+  changed: number;
 };
 
 export type DrawingPlan = {
   rows: DrawingPlanRow[];
   structures: DrawingStructurePlan[];
+  /** The quote revisions Approve would make, one per quote. */
+  revisions: DrawingRevisionPlan[];
   counts: DrawingPlanCounts;
 };
+
+export const CHANGE_SAME_NOTE =
+  "Changed is ticked, but the description and price are as they were";
+export const CHANGE_ON_TICKET_NOTE =
+  "Already on a delivery ticket: an invoice that exists keeps its old price";
+
+/** The longest description a row takes. */
+export const MAX_CHANGE_DESCRIPTION = 500;
+
+function samePrice(a: string, b: string): boolean {
+  return Number(a) === Number(b);
+}
+
+/**
+ * What a ticked "Changed" would really change on a structure: only what
+ * differs from what is on file. A price needs a line on a won quote.
+ */
+export function resolveStructureChange(
+  structure: DrawingStructureFacts,
+  typed: DrawingPageChange | null,
+): DrawingStructureChange | null {
+  if (!typed) {
+    return null;
+  }
+  const line = structure.quoteLine;
+  const words = typed.description?.trim() ?? "";
+  const description =
+    words && words !== (structure.description ?? "").trim() ? words : null;
+  let price: string | null = null;
+  let unitPrice: string | null = null;
+  if (line && typed.price != null) {
+    const base = line.listPrice ?? line.unitPrice;
+    if (!samePrice(typed.price, base)) {
+      price = typed.price;
+      unitPrice =
+        line.listPrice != null && line.discountPercent > 0
+          ? netUnitPrice(Number(typed.price), line.discountPercent).toFixed(2)
+          : typed.price;
+    }
+  }
+  if (description == null && price == null) {
+    return null;
+  }
+  return {
+    description,
+    price,
+    unitPrice,
+    quoteLineId: line?.lineId ?? null,
+    quoteId: line?.quoteId ?? null,
+  };
+}
 
 export const NO_CODE_ROW_NOTE = "Pick the structure for this page";
 export const CODE_NOT_HERE_NOTE =
@@ -233,11 +352,24 @@ export function planDrawings(input: {
   const structurePlans: DrawingStructurePlan[] = [];
   const blockByStructure = new Map<string, string>();
   const notesByStructure = new Map<string, string[]>();
+  const typedByStructure = new Map<string, DrawingPageChange>();
   for (const [structureId, groupPages] of groups) {
     const structure = structures.get(structureId)!;
+    // "Changed" is ticked on the structure's first row; a tick left on a
+    // later page of it (pages were re-picked) still counts.
+    const typed = groupPages.find((page) => page.change)?.change ?? null;
+    if (typed) {
+      typedByStructure.set(structureId, typed);
+    }
     const block = drawingApprovalBlock(structure);
     if (block) {
       blockByStructure.set(structureId, block);
+      continue;
+    }
+    const change = resolveStructureChange(structure, typed);
+    // A change on a quoted structure goes on a new revision of its quote.
+    if (change?.quoteLineId && structure.quoteLine?.revisionBlock) {
+      blockByStructure.set(structureId, structure.quoteLine.revisionBlock);
       continue;
     }
 
@@ -263,6 +395,12 @@ export function planDrawings(input: {
     if (past) {
       notes.push(past);
     }
+    if (typed && !change) {
+      notes.push(CHANGE_SAME_NOTE);
+    }
+    if (change?.price != null && structure.onTicket) {
+      notes.push(CHANGE_ON_TICKET_NOTE);
+    }
     notesByStructure.set(structureId, notes);
 
     structurePlans.push({
@@ -278,7 +416,29 @@ export function planDrawings(input: {
       replacesCopy: structure.approvedCopy != null,
       sheetMadeAt: newestMade != null ? new Date(newestMade).toISOString() : null,
       notes,
+      change,
     });
+  }
+
+  const revisions: DrawingRevisionPlan[] = [];
+  for (const structurePlan of structurePlans) {
+    const line = structures.get(structurePlan.structureId)!.quoteLine;
+    if (!structurePlan.change?.quoteLineId || !line) {
+      continue;
+    }
+    let revision = revisions.find((entry) => entry.quoteId === line.quoteId);
+    if (!revision) {
+      revision = {
+        quoteId: line.quoteId,
+        quoteNumber: line.quoteNumber,
+        nextRevision: line.nextRevision,
+        structureIds: [],
+        changesPrice: false,
+      };
+      revisions.push(revision);
+    }
+    revision.structureIds.push(structurePlan.structureId);
+    revision.changesPrice ||= structurePlan.change.price != null;
   }
 
   const leadSeq = new Map<string, number>();
@@ -287,7 +447,14 @@ export function planDrawings(input: {
   }
 
   const rows: DrawingPlanRow[] = pages.map((page) => {
-    const base = { seq: page.seq, structureId: null, lead: false, notes: [] };
+    const base = {
+      seq: page.seq,
+      structureId: null,
+      lead: false,
+      notes: [],
+      changeTicked: false,
+      typed: null,
+    };
     if (!page.read) {
       return { ...base, kind: "reading", foundBy: null };
     }
@@ -308,6 +475,7 @@ export function planDrawings(input: {
       };
     }
     const lead = leadSeq.get(result.structureId) === page.seq;
+    const typed = lead ? (typedByStructure.get(result.structureId) ?? null) : null;
     const block = blockByStructure.get(result.structureId);
     if (block) {
       return {
@@ -317,6 +485,8 @@ export function planDrawings(input: {
         structureId: result.structureId,
         lead,
         notes: lead ? [block] : [],
+        changeTicked: typed != null,
+        typed,
       };
     }
     return {
@@ -326,6 +496,8 @@ export function planDrawings(input: {
       structureId: result.structureId,
       lead,
       notes: lead ? (notesByStructure.get(result.structureId) ?? []) : [],
+      changeTicked: typed != null,
+      typed,
     };
   });
 
@@ -340,7 +512,9 @@ export function planDrawings(input: {
     marksApproved: structurePlans.filter((plan) => plan.marksApproved).length,
     leftOut: rows.filter((row) => row.kind === "leftOut" || row.kind === "blank")
       .length,
+    changeTicked: typedByStructure.size,
+    changed: structurePlans.filter((plan) => plan.change != null).length,
   };
 
-  return { rows, structures: structurePlans, counts };
+  return { rows, structures: structurePlans, revisions, counts };
 }

@@ -12,6 +12,7 @@ import {
   discardDrawingBatch,
   readNextDrawingPages,
   removeDrawingSource,
+  setDrawingPageChange,
   setDrawingPageLeftOut,
   setDrawingPageSameAsAbove,
   setDrawingPageStructure,
@@ -52,15 +53,25 @@ type Outcome = {
   done?: ApproveDrawingDone | null;
 };
 
-/** Approving a drawing approves its structure, so it takes Production. */
+/**
+ * Approving a drawing approves its structure, so it takes Production. A
+ * change on a quoted structure makes a quote revision, which takes Quotes too.
+ */
 async function requireApprover(): Promise<ApproveDrawingActor> {
   const user = await requirePermission(AppPermission.PRODUCTION_MANAGE);
-  return { id: user.id, displayName: user.displayName };
+  return {
+    id: user.id,
+    displayName: user.displayName,
+    canChangeQuotes: await hasPermission(user, AppPermission.QUOTES_MANAGE),
+  };
 }
 
-async function loadView(canApprove: boolean): Promise<ApproveDrawingView> {
+async function loadView(
+  canApprove: boolean,
+  canChangeQuotes: boolean,
+): Promise<ApproveDrawingView> {
   return withDatabaseRetry((client) =>
-    loadApproveDrawingView(client, { canApprove }),
+    loadApproveDrawingView(client, { canApprove, canChangeQuotes }),
   );
 }
 
@@ -79,7 +90,7 @@ async function run(
 
   try {
     const outcome = (await body(actor)) ?? {};
-    const view = await loadView(true);
+    const view = await loadView(true, actor.canChangeQuotes === true);
     return {
       view,
       notice: outcome.notice ?? null,
@@ -92,7 +103,9 @@ async function run(
     }
     // The screen may be out of date (that is often why it failed): send the
     // current one along so it catches up.
-    const view = await loadView(true).catch(() => undefined);
+    const view = await loadView(true, actor.canChangeQuotes === true).catch(
+      () => undefined,
+    );
     return { error: translatePrismaError(error).message, view };
   }
 }
@@ -105,7 +118,8 @@ export async function refreshApproveDrawing(): Promise<ApproveDrawingActionResul
       return { error: "You don't have permission to do that." };
     }
     const canApprove = await hasPermission(user, AppPermission.PRODUCTION_MANAGE);
-    return { view: await loadView(canApprove) };
+    const canChangeQuotes = await hasPermission(user, AppPermission.QUOTES_MANAGE);
+    return { view: await loadView(canApprove, canChangeQuotes) };
   } catch (error) {
     if (isNextRedirectError(error)) {
       throw error;
@@ -184,6 +198,22 @@ export async function setApprovedDrawingPageLeftOut(
   });
 }
 
+/**
+ * "Changed" on a structure's row: ticked or not, and the description and
+ * price typed for it. Nothing changes on the structure until Approve.
+ */
+export async function setApprovedDrawingPageChange(
+  batchId: string,
+  seq: number,
+  change: { changed: boolean; description?: string | null; price?: string | null },
+): Promise<ApproveDrawingActionResult> {
+  return run(async () => {
+    await withDatabaseRetry((client) =>
+      setDrawingPageChange(client, batchId, seq, change),
+    );
+  });
+}
+
 export async function turnApprovedDrawingPage(
   batchId: string,
   seq: number,
@@ -217,17 +247,26 @@ export async function discardApprovedDrawings(
  * Approve: every structure that is ready gets its signed drawing filed and,
  * when it was not approved yet, is marked approved. `version` is the pages as
  * the screen last saw them; if they changed since, nothing is approved.
+ * `nothingChanged` is the "Nothing changed, all as drawn" tick: without it,
+ * at least one row has to have Changed ticked.
  */
 export async function approveDroppedDrawings(
   batchId: string,
   version: number,
+  nothingChanged: boolean,
 ): Promise<ApproveDrawingActionResult> {
   return run(async (actor) => {
     const outcome = await withDatabaseRetry((client) =>
-      approveOpenDrawings(client, batchId, actor, { expectedVersion: version }),
+      approveOpenDrawings(client, batchId, actor, {
+        expectedVersion: version,
+        nothingChanged,
+      }),
     );
     revalidatePath("/production");
     revalidatePath("/jobs", "layout");
+    if (outcome.revisions.length > 0) {
+      revalidatePath("/quotes", "layout");
+    }
 
     const done: ApproveDrawingDone = {
       approved: outcome.approved.map((entry) => ({
@@ -239,6 +278,7 @@ export async function approveDroppedDrawings(
         markedApproved: entry.markedApproved,
         replaced: entry.replaced,
         jobFolderCopy: entry.jobFolderCopy,
+        changed: entry.changed,
         downloadUrl: approvedDrawingDownloadUrl(entry.fileId),
         fileName: approvedDrawingJobCopyName({
           id: entry.structureId,
@@ -247,6 +287,10 @@ export async function approveDroppedDrawings(
         warnings: entry.warnings,
       })),
       failures: outcome.failures,
+      revisions: outcome.revisions.map((revision) => ({
+        quoteId: revision.quoteId,
+        quoteNumber: revision.quoteNumber,
+      })),
     };
     const nothingDone = done.approved.length === 0 && done.failures.length === 0;
     return {

@@ -3,10 +3,14 @@ import {
   ABOVE_HAS_NONE_NOTE,
   ABOVE_IS_FIRST_NOTE,
   CODE_NOT_HERE_NOTE,
+  CHANGE_ON_TICKET_NOTE,
+  CHANGE_SAME_NOTE,
   NO_CODE_ROW_NOTE,
   PICK_GONE_NOTE,
   drawingApprovalBlock,
   planDrawings,
+  resolveStructureChange,
+  type DrawingQuoteLine,
   type DrawingStructureFacts,
 } from "@/lib/approve-drawing/plan";
 import {
@@ -34,6 +38,9 @@ function structure(
     projectName: "Mott St",
     sheetChangedAt: null,
     approvedCopy: null,
+    hasAppSheet: false,
+    quoteLine: null,
+    onTicket: false,
     ...patch,
   };
 }
@@ -55,6 +62,7 @@ function page(patch: Partial<DrawingScanPage> = {}): DrawingScanPage {
     pickedStructureId: null,
     sameAsAbove: false,
     leftOut: false,
+    change: null,
     ...patch,
   };
 }
@@ -301,5 +309,192 @@ describe("dropped page records", () => {
     ]);
     expect([...buildDrawingPgLabels(two, pages).values()]).toEqual(["A1", "A2", "B1"]);
     expect(nextDrawingSourceLetter(two)).toBe("C");
+  });
+});
+
+function quoteLine(patch: Partial<DrawingQuoteLine> = {}): DrawingQuoteLine {
+  return {
+    lineId: "line1",
+    quoteId: "quote1",
+    quoteNumber: "Q-26-014",
+    description: "48 in manhole",
+    unitPrice: "2150.00",
+    listPrice: null,
+    discountPercent: 0,
+    nextRevision: 1,
+    revisionBlock: null,
+    ...patch,
+  };
+}
+
+describe("resolveStructureChange", () => {
+  const quoted = structure("mh1", {
+    description: "48 in manhole, 6.50 ft wall",
+    quoteLine: quoteLine(),
+  });
+
+  it("counts only what differs from what is on file", () => {
+    expect(resolveStructureChange(quoted, null)).toBeNull();
+    expect(resolveStructureChange(quoted, { description: null, price: null })).toBeNull();
+    expect(
+      resolveStructureChange(quoted, {
+        description: " 48 in manhole, 6.50 ft wall ",
+        price: "2150.00",
+      }),
+    ).toBeNull();
+    expect(
+      resolveStructureChange(quoted, {
+        description: "48 in manhole, 7.50 ft wall",
+        price: "2150.00",
+      }),
+    ).toEqual({
+      description: "48 in manhole, 7.50 ft wall",
+      price: null,
+      unitPrice: null,
+      quoteLineId: "line1",
+      quoteId: "quote1",
+    });
+    expect(
+      resolveStructureChange(quoted, { description: null, price: "2480.00" }),
+    ).toMatchObject({ description: null, price: "2480.00", unitPrice: "2480.00" });
+  });
+
+  it("takes the typed price as the list price of a discounted line", () => {
+    const discounted = structure("mh1", {
+      quoteLine: quoteLine({
+        unitPrice: "2160.00",
+        listPrice: "2400.00",
+        discountPercent: 10,
+      }),
+    });
+    // The list price as it was: nothing changes.
+    expect(
+      resolveStructureChange(discounted, { description: null, price: "2400.00" }),
+    ).toBeNull();
+    expect(
+      resolveStructureChange(discounted, { description: null, price: "2600.00" }),
+    ).toMatchObject({ price: "2600.00", unitPrice: "2340.00" });
+  });
+
+  it("has no price to change on a structure that is on no won quote", () => {
+    const unquoted = structure("cb4", { description: "catch basin" });
+    expect(
+      resolveStructureChange(unquoted, { description: null, price: "900.00" }),
+    ).toBeNull();
+    expect(
+      resolveStructureChange(unquoted, { description: "taller basin", price: "900.00" }),
+    ).toEqual({
+      description: "taller basin",
+      price: null,
+      unitPrice: null,
+      quoteLineId: null,
+      quoteId: null,
+    });
+  });
+});
+
+describe("planDrawings with Changed ticked", () => {
+  it("puts every change on one quote into one revision", () => {
+    const result = plan(
+      [
+        page({ code: coded("MH1"), change: { description: null, price: "2480.00" } }),
+        page({ code: coded("MH2") }),
+        // A second page of MH-2 carries the tick: it still counts.
+        page({
+          sameAsAbove: true,
+          change: { description: "mh2, taller wall", price: null },
+        }),
+        page({ code: coded("CB1"), change: { description: "cb1 as built", price: null } }),
+        page({ code: coded("CB2") }),
+      ],
+      [
+        structure("mh1", { quoteLine: quoteLine({ lineId: "l1" }) }),
+        structure("mh2", { quoteLine: quoteLine({ lineId: "l2" }) }),
+        structure("cb1"),
+        structure("cb2", { quoteLine: quoteLine({ lineId: "l4" }) }),
+      ],
+      { MH1: ["mh1"], MH2: ["mh2"], CB1: ["cb1"], CB2: ["cb2"] },
+    );
+
+    expect(result.counts).toMatchObject({ drawings: 4, changeTicked: 3, changed: 3 });
+    expect(result.revisions).toEqual([
+      {
+        quoteId: "quote1",
+        quoteNumber: "Q-26-014",
+        nextRevision: 1,
+        structureIds: ["mh1", "mh2"],
+        changesPrice: true,
+      },
+    ]);
+    // The unquoted structure only takes the description, with no revision.
+    expect(result.structures.find((entry) => entry.structureId === "cb1")?.change).toEqual({
+      description: "cb1 as built",
+      price: null,
+      unitPrice: null,
+      quoteLineId: null,
+      quoteId: null,
+    });
+    expect(result.structures.find((entry) => entry.structureId === "cb2")?.change).toBeNull();
+    // The tick shows on the structure's first row.
+    expect(result.rows.map((row) => row.changeTicked)).toEqual([
+      true,
+      true,
+      false,
+      true,
+      false,
+    ]);
+  });
+
+  it("says so when Changed is ticked and nothing differs", () => {
+    const result = plan(
+      [page({ code: coded("MH1"), change: { description: null, price: null } })],
+      [structure("mh1", { quoteLine: quoteLine() })],
+      { MH1: ["mh1"] },
+    );
+    expect(result.counts).toMatchObject({ drawings: 1, changeTicked: 1, changed: 0 });
+    expect(result.revisions).toEqual([]);
+    expect(result.rows[0]!.notes).toEqual([CHANGE_SAME_NOTE]);
+  });
+
+  it("holds a change back while the quote has a revision that is not won", () => {
+    const block = "Quote Q-26-014 already has a newer revision";
+    const facts = [
+      structure("mh1", { quoteLine: quoteLine({ revisionBlock: block }) }),
+    ];
+    const changed = plan(
+      [page({ code: coded("MH1"), change: { description: null, price: "2480.00" } })],
+      facts,
+      { MH1: ["mh1"] },
+    );
+    expect(changed.rows[0]).toMatchObject({ kind: "blocked", notes: [block] });
+    expect(changed.counts).toMatchObject({ drawings: 0, needsYou: 1 });
+    expect(changed.revisions).toEqual([]);
+
+    // With nothing to put on the quote it is approved as usual.
+    const same = plan([page({ code: coded("MH1") })], facts, { MH1: ["mh1"] });
+    expect(same.rows[0]!.kind).toBe("ready");
+  });
+
+  it("warns when a new price lands on a structure that is on a ticket", () => {
+    const result = plan(
+      [page({ code: coded("MH1"), change: { description: null, price: "2480.00" } })],
+      [structure("mh1", { quoteLine: quoteLine(), onTicket: true })],
+      { MH1: ["mh1"] },
+    );
+    expect(result.rows[0]!.notes).toEqual([CHANGE_ON_TICKET_NOTE]);
+  });
+});
+
+describe("parseDrawingPages change", () => {
+  it("keeps a typed change and drops one that is not a price", () => {
+    const base = page({ seq: 1 });
+    const [kept, dropped, none] = parseDrawingPages([
+      { ...base, change: { description: "new words", price: "2480.00" } },
+      { ...base, seq: 2, change: { description: 5, price: "about 2k" } },
+      { ...base, seq: 3 },
+    ]);
+    expect(kept!.change).toEqual({ description: "new words", price: "2480.00" });
+    expect(dropped!.change).toEqual({ description: null, price: null });
+    expect(none!.change).toBeNull();
   });
 });

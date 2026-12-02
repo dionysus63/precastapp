@@ -5,8 +5,10 @@ import {
 } from "@/app/generated/prisma/client";
 import { structureNeedsDrillSheet } from "@/components/structures/structure-utils";
 import {
+  MAX_CHANGE_DESCRIPTION,
   planDrawings,
   type DrawingPlan,
+  type DrawingQuoteLine,
   type DrawingStructureFacts,
 } from "@/lib/approve-drawing/plan";
 import {
@@ -37,6 +39,8 @@ import {
   scanReaderProblem,
   type CodedPageRead,
 } from "@/lib/ticket-scan/reader";
+import { parsePriceInput } from "@/lib/pricing/price-input";
+import { richTextToPlainText } from "@/lib/rich-text";
 import { normalizeScanRotation } from "@/lib/ticket-scan/types";
 import { assertUploadAllowed } from "@/lib/upload-validation";
 
@@ -321,6 +325,7 @@ export async function addDrawingFiles(
             pickedStructureId: null,
             sameAsAbove: false,
             leftOut: false,
+            change: null,
           });
           batch.nextSeq += 1;
         }
@@ -478,6 +483,8 @@ export async function setDrawingPageStructure(
     page.sameAsAbove = false;
     page.leftOut = false;
     page.blank = false;
+    // What was typed was for the structure the page had before.
+    page.change = null;
   });
 }
 
@@ -493,6 +500,7 @@ export async function setDrawingPageSameAsAbove(
     page.sameAsAbove = true;
     page.leftOut = false;
     page.blank = false;
+    page.change = null;
   });
 }
 
@@ -506,6 +514,7 @@ export async function clearDrawingPagePick(
     const page = findPage(batch, seq);
     page.pickedStructureId = null;
     page.sameAsAbove = false;
+    page.change = null;
   });
 }
 
@@ -519,10 +528,67 @@ export async function setDrawingPageLeftOut(
   await changeDrawingBatch(client, batchId, (batch) => {
     const page = findPage(batch, seq);
     page.leftOut = leftOut;
+    if (leftOut) {
+      page.change = null;
+    }
     if (!leftOut && page.blank) {
       // Putting back a page that was dropped as blank: it is not blank to them.
       page.blank = false;
       page.readNote ??= NO_CODE_NOTE;
+    }
+  });
+}
+
+/**
+ * "Changed" on a structure's row: ticked with what was typed so far, or
+ * unticked. Nothing changes on the structure or its quote until Approve.
+ * `description` and `price` null = that cell was not touched.
+ */
+export async function setDrawingPageChange(
+  client: PrismaClient,
+  batchId: string,
+  seq: number,
+  input: { changed: boolean; description?: string | null; price?: string | null },
+): Promise<void> {
+  let description: string | null = null;
+  let price: string | null = null;
+  if (input.changed) {
+    const words = input.description?.replace(/\s+/g, " ").trim() ?? "";
+    if (words.length > MAX_CHANGE_DESCRIPTION) {
+      throw new ApproveDrawingError(
+        `That description is too long. Keep it under ${MAX_CHANGE_DESCRIPTION} characters.`,
+      );
+    }
+    description = words || null;
+    const parsed = parsePriceInput(input.price ?? "");
+    if (!parsed.ok) {
+      throw new ApproveDrawingError(parsed.error);
+    }
+    price = parsed.value;
+  }
+  await changeDrawingBatch(client, batchId, async (batch) => {
+    findPage(batch, seq);
+    const facts = await loadDrawingFacts(client, batch.pages);
+    const plan = planDrawings({ pages: batch.pages, ...facts });
+    const row = plan.rows.find((entry) => entry.seq === seq);
+    if (!row?.structureId) {
+      throw new ApproveDrawingError(
+        "Pick the structure for this page first, then tick Changed.",
+      );
+    }
+    const structure = facts.structures.get(row.structureId)!;
+    // One entry per structure, kept on the row that was ticked.
+    for (const other of plan.rows) {
+      if (other.structureId === row.structureId) {
+        findPage(batch, other.seq).change = null;
+      }
+    }
+    if (input.changed) {
+      findPage(batch, seq).change = {
+        description,
+        // A structure on no won quote has no price to change.
+        price: structure.quoteLine ? price : null,
+      };
     }
   });
 }
@@ -602,13 +668,68 @@ export const DRAWING_STRUCTURE_SELECT = {
     take: 1,
     select: { id: true, createdAt: true },
   },
+  // Its line on the job's won quote: where its price lives.
+  quoteLineItems: {
+    where: { quote: { status: "WON" } },
+    orderBy: { createdAt: "desc" },
+    take: 1,
+    select: {
+      id: true,
+      description: true,
+      unitPrice: true,
+      listPrice: true,
+      discountPercent: true,
+      quote: {
+        select: {
+          id: true,
+          quoteNumber: true,
+          revisionNumber: true,
+          originalQuoteId: true,
+        },
+      },
+    },
+  },
+  _count: { select: { deliveryTicketLineItems: true } },
 } as const satisfies Prisma.JobStructureSelect;
 
 type StructureRow = Prisma.JobStructureGetPayload<{
   select: typeof DRAWING_STRUCTURE_SELECT;
 }>;
 
-export function toDrawingStructureFacts(row: StructureRow): DrawingStructureFacts {
+/** The newest revision of a quote family, by the family's first quote. */
+type QuoteFamilyHead = { id: string; quoteNumber: string; revisionNumber: number };
+
+function toQuoteLine(
+  line: StructureRow["quoteLineItems"][number] | undefined,
+  heads: Map<string, QuoteFamilyHead>,
+): DrawingQuoteLine | null {
+  if (!line) {
+    return null;
+  }
+  const quote = line.quote;
+  const head = heads.get(quote.originalQuoteId ?? quote.id);
+  const discount = line.discountPercent?.toNumber() ?? 0;
+  return {
+    lineId: line.id,
+    quoteId: quote.id,
+    quoteNumber: quote.quoteNumber,
+    description: line.description ? richTextToPlainText(line.description) : "",
+    unitPrice: line.unitPrice.toFixed(2),
+    listPrice:
+      line.listPrice != null && discount > 0 ? line.listPrice.toFixed(2) : null,
+    discountPercent: discount,
+    nextRevision: (head?.revisionNumber ?? quote.revisionNumber) + 1,
+    revisionBlock:
+      head && head.id !== quote.id
+        ? `Quote ${quote.quoteNumber} already has a newer revision, ${head.quoteNumber}, that is not won yet. Finish or delete that revision first, or untick Changed`
+        : null,
+  };
+}
+
+export function toDrawingStructureFacts(
+  row: StructureRow,
+  heads: Map<string, QuoteFamilyHead> = new Map(),
+): DrawingStructureFacts {
   const approved = row.approvedDrawings[0] ?? null;
   return {
     id: row.id,
@@ -625,7 +746,50 @@ export function toDrawingStructureFacts(row: StructureRow): DrawingStructureFact
     approvedCopy: approved
       ? { fileId: approved.id, filedAt: approved.createdAt.toISOString() }
       : null,
+    hasAppSheet: row.structureTemplateId != null,
+    quoteLine: toQuoteLine(row.quoteLineItems[0], heads),
+    onTicket: row._count.deliveryTicketLineItems > 0,
   };
+}
+
+/** The newest revision in the family of each won quote the structures are on. */
+async function loadQuoteFamilyHeads(
+  client: PrismaClient | Prisma.TransactionClient,
+  rows: StructureRow[],
+): Promise<Map<string, QuoteFamilyHead>> {
+  const heads = new Map<string, QuoteFamilyHead>();
+  const rootIds = new Set<string>();
+  for (const row of rows) {
+    const quote = row.quoteLineItems[0]?.quote;
+    if (quote) {
+      rootIds.add(quote.originalQuoteId ?? quote.id);
+    }
+  }
+  if (rootIds.size === 0) {
+    return heads;
+  }
+  const roots = [...rootIds];
+  const family = await client.quote.findMany({
+    where: { OR: [{ id: { in: roots } }, { originalQuoteId: { in: roots } }] },
+    select: {
+      id: true,
+      quoteNumber: true,
+      revisionNumber: true,
+      originalQuoteId: true,
+    },
+  });
+  for (const quote of family) {
+    const rootId = quote.originalQuoteId ?? quote.id;
+    const head = heads.get(rootId);
+    if (!head || quote.revisionNumber > head.revisionNumber) {
+      heads.set(rootId, {
+        id: quote.id,
+        quoteNumber: quote.quoteNumber,
+        revisionNumber: quote.revisionNumber,
+      });
+    }
+  }
+  return heads;
 }
 
 export type DrawingFacts = {
@@ -664,8 +828,9 @@ export async function loadDrawingFacts(
     },
     select: DRAWING_STRUCTURE_SELECT,
   });
+  const heads = await loadQuoteFamilyHeads(client, rows);
   for (const row of rows) {
-    structures.set(row.id, toDrawingStructureFacts(row));
+    structures.set(row.id, toDrawingStructureFacts(row, heads));
     const tail = sheetScanTail(row.id);
     if (tail && tails.has(tail)) {
       idsByTail.set(tail, [...(idsByTail.get(tail) ?? []), row.id]);

@@ -1,7 +1,11 @@
 import type { PrismaClient } from "@/app/generated/prisma/client";
 import { structureStatusOptions } from "@/components/structures/structure-utils";
 import { approvedDrawingDownloadUrl } from "@/lib/approve-drawing/current";
-import { drawingDateLabel, type DrawingStructureFacts } from "@/lib/approve-drawing/plan";
+import {
+  drawingDateLabel,
+  resolveStructureChange,
+  type DrawingStructureFacts,
+} from "@/lib/approve-drawing/plan";
 import { isApprovingNow, loadOpenDrawingPlan } from "@/lib/approve-drawing/service";
 import { approvedDrawingJobCopyName } from "@/lib/approve-drawing/storage";
 import { buildDrawingPgLabels } from "@/lib/approve-drawing/types";
@@ -249,7 +253,7 @@ function mostCommonJob(structures: (DrawingStructureFacts | undefined)[]): strin
 
 export async function loadApproveDrawingView(
   client: PrismaClient,
-  options: { canApprove: boolean },
+  options: { canApprove: boolean; canChangeQuotes?: boolean },
 ): Promise<ApproveDrawingView> {
   const [loaded, jobs, recent] = await Promise.all([
     loadOpenDrawingPlan(client),
@@ -266,11 +270,26 @@ export async function loadApproveDrawingView(
     const { batch, facts, plan } = loaded;
     const pgLabels = buildDrawingPgLabels(batch.sources, batch.pages);
     const pageBySeq = new Map(batch.pages.map((page) => [page.seq, page]));
+    // What a ticked "Changed" would really change, blocked rows included.
+    const changeByStructure = new Map(
+      plan.rows
+        .filter((row) => row.lead && row.structureId && row.typed)
+        .map((row) => [
+          row.structureId!,
+          resolveStructureChange(facts.structures.get(row.structureId!)!, row.typed),
+        ]),
+    );
     rows = plan.rows.map((row) => {
       const page = pageBySeq.get(row.seq)!;
       const structure = row.structureId
         ? facts.structures.get(row.structureId)
         : undefined;
+      const canChange =
+        row.lead && structure != null && (row.kind === "ready" || row.kind === "blocked");
+      const change = row.structureId
+        ? (changeByStructure.get(row.structureId) ?? null)
+        : null;
+      const line = structure?.quoteLine ?? null;
       return {
         seq: row.seq,
         pgLabel: pgLabels.get(row.seq) ?? String(row.seq),
@@ -293,6 +312,21 @@ export async function loadApproveDrawingView(
           page.readNote !== NO_CODE_NOTE
             ? [...row.notes, page.readNote]
             : row.notes,
+        canChange,
+        changeTicked: canChange && row.changeTicked,
+        typedDescription: canChange ? (row.typed?.description ?? null) : null,
+        price: canChange
+          ? {
+              onQuote: line != null,
+              unitPrice: line?.unitPrice ?? "",
+              listPrice: line?.listPrice ?? null,
+              discountPercent: line?.discountPercent ?? 0,
+              typed: line ? (row.typed?.price ?? null) : null,
+              newUnitPrice: row.lead ? (change?.unitPrice ?? null) : null,
+            }
+          : null,
+        editSheetUrl:
+          canChange && structure.hasAppSheet ? `/drill-sheets/${structure.id}` : null,
         imageUrl: drawingPageImageUrl(batch.id, row.seq, page.rotation),
         codeBox: page.codeBox ? rotateScanBox(page.codeBox, page.rotation) : null,
       };
@@ -322,12 +356,21 @@ export async function loadApproveDrawingView(
       })),
       counts: plan.counts,
       approving: isApprovingNow(batch.approvingStartedAt),
+      revisions: plan.revisions.map((revision) => ({
+        quoteNumber: revision.quoteNumber,
+        revisionLabel: `R${revision.nextRevision}`,
+        structures: revision.structureIds.map(
+          (id) => facts.structures.get(id)?.structureNumber?.trim() || "No number",
+        ),
+        changesPrice: revision.changesPrice,
+      })),
     };
   }
 
   return {
     loadedAt: Date.now(),
     canApprove: options.canApprove,
+    canChangeQuotes: options.canChangeQuotes ?? false,
     open,
     rows,
     jobs,

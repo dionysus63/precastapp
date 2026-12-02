@@ -24,8 +24,12 @@ export default async function ApproveDrawingPage({
   const canApprove = user
     ? await hasPermission(user, AppPermission.PRODUCTION_MANAGE)
     : false;
+  // A new price goes on a quote revision, which takes Quotes as well.
+  const canChangeQuotes = user
+    ? await hasPermission(user, AppPermission.QUOTES_MANAGE)
+    : false;
   const [view, fromJob] = await Promise.all([
-    withDatabaseRetry((client) => loadApproveDrawingView(client, { canApprove })),
+    withDatabaseRetry((client) => loadApproveDrawingView(client, { canApprove, canChangeQuotes })),
     jobParam
       ? withDatabaseRetry((client) => loadJobApproved(client, jobParam))
       : Promise.resolve(null),

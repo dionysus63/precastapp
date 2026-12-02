@@ -12,6 +12,22 @@ import type { ScanBox } from "@/lib/ticket-scan/types";
  * these types too.
  */
 
+/** The Price Each cell of a structure's first row. */
+export type ApproveDrawingRowPrice = {
+  /** False = the structure is on no won quote: "Not on a quote". */
+  onQuote: boolean;
+  /** What the quote line bills each now, "2150.00". */
+  unitPrice: string;
+  /** The price before the discount, when the line has one. */
+  listPrice: string | null;
+  /** Percent off the list price; 0 = none. */
+  discountPercent: number;
+  /** What was typed (the list price when there is a discount); null = untouched. */
+  typed: string | null;
+  /** What the line would bill each after Approve; null = it stays. */
+  newUnitPrice: string | null;
+};
+
 /** One dropped page in the grid. */
 export type ApproveDrawingRow = {
   seq: number;
@@ -34,6 +50,16 @@ export type ApproveDrawingRow = {
   /** First page of its structure here: carries the structure's notes. */
   lead: boolean;
   notes: string[];
+  /** First row of a structure Approve could file: "Changed" can be ticked. */
+  canChange: boolean;
+  /** "Changed" is ticked for the structure. */
+  changeTicked: boolean;
+  /** The description typed for it; null = untouched. */
+  typedDescription: string | null;
+  /** Its price, on the first row of a structure; null on every other row. */
+  price: ApproveDrawingRowPrice | null;
+  /** The structure's drill sheet in the app, to redraw it to match. */
+  editSheetUrl: string | null;
   /** Picture of the page for the preview, upright. */
   imageUrl: string;
   /** Where the code was found, on the picture as shown. */
@@ -56,6 +82,20 @@ export type ApproveDrawingOpen = {
   counts: DrawingPlanCounts;
   /** Approve is running right now (someone clicked it a moment ago). */
   approving: boolean;
+  /** The quote revisions Approve would make for the changed rows. */
+  revisions: ApproveDrawingRevision[];
+};
+
+/** One quote revision Approve would make, marked won. */
+export type ApproveDrawingRevision = {
+  /** The quote being revised, "Q-26-014". */
+  quoteNumber: string;
+  /** "R1" */
+  revisionLabel: string;
+  /** The changed structures on it, "MH-2". */
+  structures: string[];
+  /** At least one of them gets a new price. */
+  changesPrice: boolean;
 };
 
 /** A job in the "pick the job" list of a page with no code. */
@@ -122,6 +162,8 @@ export type ApproveDrawingView = {
   loadedAt: number;
   /** Has the Production permission that Approve needs. */
   canApprove: boolean;
+  /** Has the Quotes permission a change on a quoted structure needs. */
+  canChangeQuotes: boolean;
   open: ApproveDrawingOpen | null;
   rows: ApproveDrawingRow[];
   jobs: ApproveDrawingJobOption[];
@@ -141,11 +183,15 @@ export type ApproveDrawingDone = {
     markedApproved: boolean;
     replaced: boolean;
     jobFolderCopy: "saved" | "none" | "failed";
+    /** What "Changed" changed on it; null when nothing. */
+    changed: { description: boolean; price: boolean } | null;
     downloadUrl: string;
     fileName: string;
     warnings: string[];
   }[];
   failures: { structure: string; error: string }[];
+  /** The quote revisions made, each marked won. */
+  revisions: { quoteId: string; quoteNumber: string }[];
 };
 
 export type ApproveDrawingActionResult =

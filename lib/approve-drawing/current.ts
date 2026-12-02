@@ -15,6 +15,11 @@ export type ApprovedDrawingInfo = {
   approvedOn: string;
   /** Set when the app's own sheet was saved after the signed copy. */
   changedNote: string | null;
+  /**
+   * "Changed" was ticked for it on Approve Drawing: it came back approved
+   * with a different description or price than the sheet that was sent.
+   */
+  changedAtApproval: boolean;
 };
 
 export const CHANGED_AFTER_APPROVAL_NOTE = "Changed in the app after approval";
@@ -26,7 +31,7 @@ export const CURRENT_APPROVED_DRAWING = {
   where: { isCurrent: true },
   orderBy: { createdAt: "desc" },
   take: 1,
-  select: { id: true, createdAt: true, sheetMadeAt: true },
+  select: { id: true, createdAt: true, sheetMadeAt: true, changedAtApproval: true },
 } as const;
 
 /** `calc: SHEET_SAVED_AT` on a JobStructure query that does not load the calc row. */
@@ -41,7 +46,12 @@ export const APPROVED_DRAWING_INCLUDE = {
 export type ApprovedDrawingSource = {
   /** The app's sheet: only its saves write this row. */
   calc?: { updatedAt: Date } | null;
-  approvedDrawings?: { id: string; createdAt: Date; sheetMadeAt: Date | null }[];
+  approvedDrawings?: {
+    id: string;
+    createdAt: Date;
+    sheetMadeAt: Date | null;
+    changedAtApproval?: boolean;
+  }[];
 };
 
 export function approvedDrawingDownloadUrl(fileId: string): string {
@@ -76,6 +86,7 @@ export function approvedDrawingInfo(
     fileId: file.id,
     approvedOn: drawingDateLabel(file.createdAt.toISOString()),
     changedNote,
+    changedAtApproval: file.changedAtApproval === true,
   };
 }
 
