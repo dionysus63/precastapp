@@ -257,6 +257,8 @@ Full setup: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#backups).
   and `precastapp-storage_<date>_<time>.zip` (the `storage/` folder of uploaded sheet PDFs)
 - Signed tickets from Scan In: `C:\Backups\precastapp\signed-tickets\<year>\<ticket>.pdf`, a plain
   folder that gets only the new files each night and is never pruned
+- Approved drawings from Production → Approve Drawing:
+  `C:\Backups\precastapp\approved-drawings\<job>\<structure>.pdf`, kept the same way
 - Off-site: set `BACKUP_B2_BUCKET` and the B2 key in `.env` to upload to Backblaze B2,
   and/or `BACKUP_COPY_DIR` to copy to a UNC share on another machine
 - Retention: 30 days (`BACKUP_RETENTION_DAYS`), pruned automatically; log at `C:\Backups\precastapp\backup.log`

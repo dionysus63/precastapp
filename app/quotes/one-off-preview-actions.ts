@@ -10,6 +10,7 @@ import {
   loadRectSheetFormOptions,
 } from "@/lib/drill-sheet-options";
 import { buildDrillSheetPdfFromDetail } from "@/lib/drill-sheet-pdf-generate";
+import { sheetScanCodePrint } from "@/lib/drill-sheet-scan-code";
 import {
   findMoldSheetSettings,
   resolveSheetDiameter,
@@ -39,6 +40,12 @@ export type OneOffSheetPreviewInput = {
    * number prints on sheets that have a blank for it.
    */
   jobId?: string | null;
+  /**
+   * The row's saved sheet, when it has one: the preview then shows that
+   * sheet's scan code, where the saved PDF prints it. A row that is not
+   * created yet has no code.
+   */
+  savedSheetId?: string | null;
 };
 
 export type OneOffSheetPreviewResult = {
@@ -85,6 +92,17 @@ export async function renderOneOffSheetPreview(input: OneOffSheetPreviewInput) {
         )
       : null;
     const pinContractNumber = sheetPinContractNumber({ job });
+    const savedSheetId =
+      typeof input.savedSheetId === "string" ? input.savedSheetId.trim() : "";
+    const savedSheet = savedSheetId
+      ? await withDatabaseRetry((client) =>
+          client.jobStructure.findUnique({
+            where: { id: savedSheetId },
+            select: { id: true },
+          }),
+        )
+      : null;
+    const scanCode = sheetScanCodePrint(savedSheet?.id);
 
     const template = await withDatabaseRetry((client) =>
       client.structureTemplate.findUnique({
@@ -145,6 +163,7 @@ export async function renderOneOffSheetPreview(input: OneOffSheetPreviewInput) {
       const built = await buildDrillSheetPdfFromDetail(
         { meta, result: computed.circularSheet },
         template.sheetPdf ?? null,
+        scanCode,
       );
       return {
         pdfBase64: Buffer.from(built.bytes).toString("base64"),
@@ -176,7 +195,7 @@ export async function renderOneOffSheetPreview(input: OneOffSheetPreviewInput) {
       meta,
       computed.rectSheet,
       template.sheetPdf ?? null,
-      { date: today },
+      { date: today, scanCode },
     );
     if (!built.ok) {
       throw new Error(built.error);

@@ -3,6 +3,7 @@ import { DashboardShell } from "@/components/dashboard/dashboard-shell";
 import { QuoteDetailContent } from "@/components/quotes/quote-detail-content";
 import { mapQuoteToDetailView } from "@/lib/quote-mapper";
 import { getAppSettings } from "@/lib/app-settings";
+import { APPROVED_DRAWING_INCLUDE } from "@/lib/approve-drawing/current";
 import { buildGalleyBreakdownViews } from "@/lib/galley-service";
 import { buildQuoteAttachmentFilename } from "@/lib/quote-pdf-persist";
 import { submittalProductInclude } from "@/lib/submittal-package";
@@ -46,6 +47,7 @@ export default async function QuoteDetailPage({
           include: {
             _count: { select: { documents: true } },
             job: { select: { id: true, folderPath: true } },
+            ...APPROVED_DRAWING_INCLUDE,
           },
         },
       },

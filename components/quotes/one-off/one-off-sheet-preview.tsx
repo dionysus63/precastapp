@@ -121,9 +121,26 @@ export function OneOffSheetPreview({
   const requestKey = useMemo(
     () =>
       row && sheetComputed
-        ? JSON.stringify({ shape, row, openingCount, contractor, project, jobId })
+        ? JSON.stringify({
+            shape,
+            row,
+            openingCount,
+            contractor,
+            project,
+            jobId,
+            savedSheetId,
+          })
         : null,
-    [row, sheetComputed, shape, openingCount, contractor, project, jobId],
+    [
+      row,
+      sheetComputed,
+      shape,
+      openingCount,
+      contractor,
+      project,
+      jobId,
+      savedSheetId,
+    ],
   );
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -163,6 +180,7 @@ export function OneOffSheetPreview({
       contractor: string;
       project: string;
       jobId: string | null;
+      savedSheetId: string | null;
     };
     let cancelled = false;
     const timer = window.setTimeout(async () => {

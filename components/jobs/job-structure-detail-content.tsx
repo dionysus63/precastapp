@@ -10,7 +10,7 @@ import {
 import { BackButton } from "@/components/dashboard/back-button";
 import { SectionCard } from "@/components/dashboard/section-card";
 import { StatusBadge } from "@/components/dashboard/status-badge";
-import { DrillSheetPdfLink } from "@/components/drill-sheets/drill-sheet-pdf-link";
+import { StructureDrawingLinks } from "@/components/drill-sheets/structure-drawing-links";
 import { JobStructureDocumentsSection } from "@/components/jobs/job-structure-documents-section";
 import { ApproveForProductionDialog } from "@/components/production/approve-for-production-dialog";
 import type { JobStructureDetailView } from "@/lib/job-structure-detail-mapper";
@@ -178,13 +178,15 @@ export function JobStructureDetailContent({
             Create Drill Sheet
           </Link>
         ) : null}
+        <StructureDrawingLinks
+          drillSheetId={detail.drillSheetId}
+          approved={detail.approvedDrawing}
+          sheetLabel="View Drill Sheet PDF"
+          className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-1.5 font-semibold text-sky-800 hover:bg-sky-100"
+          appSheetClassName="rounded-lg btn-plain px-3 py-1.5 font-medium"
+        />
         {detail.drillSheetId ? (
           <>
-            <DrillSheetPdfLink
-              drillSheetId={detail.drillSheetId}
-              label="View Drill Sheet PDF"
-              className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-1.5 font-semibold text-sky-800 hover:bg-sky-100"
-            />
             <Link
               href={`/drill-sheets/${detail.drillSheetId}`}
               className="rounded-lg btn-plain px-3 py-1.5 font-medium"

@@ -2,6 +2,10 @@ import type { RectSheetPreviewMeta } from "@/components/drill-sheets/rect-sheet-
 import { formatSheetDate } from "@/lib/date-only";
 import { flattenPdfForms } from "@/lib/drill-sheet-pdf-generate";
 import {
+  sheetScanCodePrint,
+  type SheetScanCodePrint,
+} from "@/lib/drill-sheet-scan-code";
+import {
   buildRectSheetFormValues,
   rectPayloadFromFormValues,
   type RectSheetWithDetail,
@@ -55,6 +59,7 @@ export async function buildRectSheetPdfBytes(
 
   return fillRectSheetPdf(meta, result, sheet.structureTemplate?.sheetPdf ?? null, {
     date: sheet.calc?.sheetDate ? formatSheetDate(sheet.calc.sheetDate) : "",
+    scanCode: sheetScanCodePrint(sheet.id),
   });
 }
 
@@ -74,7 +79,8 @@ export async function fillRectSheetPdf(
   meta: RectSheetPreviewMeta,
   result: RectStructureResult,
   sheetPdf: RectSheetPdf | null,
-  extras: { date?: string } = {},
+  /** `scanCode` is the saved sheet's; a preview of unsaved rows has none. */
+  extras: { date?: string; scanCode?: SheetScanCodePrint | null } = {},
 ): Promise<RectSheetPdfBuildResult> {
   if (!sheetPdf) {
     return {
@@ -107,8 +113,13 @@ export async function fillRectSheetPdf(
     }
     throw error;
   }
-  const fieldMap = buildRectSheetFieldMap(meta, result, extras);
-  const filled = await fillRectSheetTemplatePdf(templateBytes, fieldMap, result);
+  const fieldMap = buildRectSheetFieldMap(meta, result, { date: extras.date });
+  const filled = await fillRectSheetTemplatePdf(
+    templateBytes,
+    fieldMap,
+    result,
+    extras.scanCode ?? null,
+  );
   const bytes = await flattenPdfForms(filled);
 
   return {

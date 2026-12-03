@@ -11,6 +11,7 @@ import type {
   JobRelatedStructure,
   JobStatusVariant,
 } from "@/components/jobs/job-utils";
+import { APPROVED_DRAWING_INCLUDE } from "@/lib/approve-drawing/current";
 import { toLocalDayInput } from "@/lib/date-only";
 import { formatQuantity, formatUsd } from "@/lib/format";
 import {
@@ -418,6 +419,7 @@ export async function loadJobOverview(
             select: { structureConfigJson: true },
             take: 1,
           },
+          ...APPROVED_DRAWING_INCLUDE,
         },
       }),
       prisma.quote.findMany({

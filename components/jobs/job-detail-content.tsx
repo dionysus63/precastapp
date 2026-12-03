@@ -479,6 +479,15 @@ export function JobProductionSection({
               ).length
             }
           />
+          {structures.length > 0 ? (
+            <Link
+              href={`/production/approve-drawing?job=${jobId}`}
+              title="Drop the PDF of the approved drill sheets: each page finds its structure by the code on the sheet"
+              className="inline-flex items-center justify-center rounded-lg btn-plain px-3 py-1.5 text-2xs font-semibold"
+            >
+              Approve Drawing
+            </Link>
+          ) : null}
           {completeDrillSheetsHref ? (
             <Link
               href={completeDrillSheetsHref}

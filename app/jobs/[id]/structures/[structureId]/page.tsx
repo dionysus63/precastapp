@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { DashboardShell } from "@/components/dashboard/dashboard-shell";
 import { JobStructureDetailContent } from "@/components/jobs/job-structure-detail-content";
+import { APPROVED_DRAWING_INCLUDE } from "@/lib/approve-drawing/current";
 import { mapJobStructureToDetailView } from "@/lib/job-structure-detail-mapper";
 import { withDatabaseRetry } from "@/lib/prisma";
 
@@ -31,6 +32,7 @@ export default async function JobStructureDetailPage({
           select: { structureConfigJson: true },
           take: 1,
         },
+        ...APPROVED_DRAWING_INCLUDE,
       },
     }),
   );

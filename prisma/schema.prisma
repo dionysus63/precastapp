@@ -988,6 +988,7 @@ model JobStructure {
   documents              JobStructureDocument[]
   pieces                 JobStructurePiece[]
   productionLogLines     DailyProductionStructureLine[]
+  approvedDrawings       ApprovedDrawingFile[]
 
   @@index([jobId])
   @@index([quoteId])
@@ -1635,6 +1636,63 @@ model SignedTicketFile {
   @@index([batchId])
 }
 
+/// The signed drill sheets being worked on in Production -> Approve Drawing
+/// (lib/approve-drawing). There is at most one row: the pages that are not
+/// approved yet. The row and its uploads are removed once every page is
+/// approved or left out.
+model DrawingScanBatch {
+  id                 String    @id @default(cuid())
+  /// JSON: DrawingScanSource[] (lib/approve-drawing/types.ts), the dropped
+  /// PDFs. Their files sit in storage/drawing-scans/<id>/.
+  sourcesJson        Json
+  /// JSON: DrawingScanPage[].
+  pagesJson          Json
+  /// Next page number to hand out: the Pg column keeps counting across drops.
+  nextSeq            Int       @default(1)
+  /// Bumped on every save, so two people working the same pages cannot
+  /// overwrite each other's rows.
+  version            Int       @default(0)
+  /// Set while Approve runs, so a second click cannot approve the same pages twice.
+  approvingStartedAt DateTime?
+  uploadedBy         String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+}
+
+/// One signed (approved) drill sheet PDF in storage/approved-drawings.
+/// Approving a newer signed copy adds a row: the newest is the structure's
+/// approved drawing, and the ones before it stay as earlier versions.
+model ApprovedDrawingFile {
+  id                String    @id @default(cuid())
+  jobStructureId    String
+  /// Relative to storage/approved-drawings, "/" on every platform:
+  /// "26-014/MH-1 K7M3Q9X2.pdf".
+  filePath          String
+  pageCount         Int
+  fileSize          Int
+  /// Where the copy in the job's cut sheets folder went. Null for a structure
+  /// with no job folder, or when that copy could not be written.
+  jobFolderCopyPath String?
+  /// False once a newer approval replaced this copy (its file is kept, renamed).
+  isCurrent         Boolean   @default(true)
+  /// When the sheet that was signed was made, read from its scan code. Null
+  /// when the structure was picked by hand.
+  sheetMadeAt       DateTime?
+  approvedBy        String?
+  /// "Changed" was ticked on Approve Drawing and this approval changed the
+  /// structure's description, its price, or both.
+  changedAtApproval Boolean   @default(false)
+  /// What they were before that change. Null = that one stayed as it was.
+  descriptionBefore String?
+  unitPriceBefore   Decimal?  @db.Decimal(12, 2)
+  createdAt         DateTime  @default(now())
+
+  jobStructure JobStructure @relation(fields: [jobStructureId], references: [id], onDelete: Cascade)
+
+  @@index([jobStructureId, isCurrent])
+  @@index([createdAt])
+}
+
 enum ReceivingCategory {
   RCP
   ADS_PIPE
@@ -2076,7 +2134,13 @@ model InvoiceLineItem {
   description              String?
   quantity                 Decimal         @default(1) @db.Decimal(12, 4)
   unit                     String          @default("EA")
+  /// The price billed: list price less the discount.
   unitPrice                Decimal         @default(0) @db.Decimal(12, 2)
+  /// Price before the discount. Null = no discount on the line, and
+  /// unitPrice is the list price.
+  listPrice                Decimal?        @db.Decimal(12, 2)
+  /// Percent off listPrice. Null = none.
+  discountPercent          Decimal?        @db.Decimal(5, 2)
   /// The app had no price for this line when the invoice was made (nothing on
   /// the ticket line, the quote or the price list, or only a $0 one). It bills
   /// $0 and the invoice prints PRICE NEEDED until someone types a price.
@@ -2132,7 +2196,9 @@ model PriceListItem {
   priceListId String
   productId   String
   unitPrice   Decimal  @db.Decimal(12, 2)
-  /// Customer-pickup (FOB yard) price. Null = no pickup discount; bill unitPrice.
+  /// Retired: a pickup price typed per product. Pickup prices now come from
+  /// unitPrice and the pickup discount of the product's group (DiscountRule).
+  /// Nothing reads this column; the old values are kept.
   pickupPrice Decimal? @db.Decimal(12, 2)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt

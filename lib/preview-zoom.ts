@@ -45,6 +45,7 @@ export const PREVIEW_ZOOM_SCREENS = {
   "quote-preview": "the quote preview screen",
   "drill-sheet-preview": "the drill sheet preview screen",
   "ticket-preview": "the ticket preview screens",
+  "approve-drawing": "the Approve Drawing screen",
 } as const;
 
 export type PreviewZoomScreen = keyof typeof PREVIEW_ZOOM_SCREENS;

@@ -133,6 +133,7 @@ export function parseBackupLog(text: string): BackupLogEntry | null {
  */
 const PROBLEM_STARTS = [
   "signed tickets not ",
+  "approved drawings not ",
   "copy to ",
   "upload to ",
   "cloud upload is not set up",
