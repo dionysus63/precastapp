@@ -1228,7 +1228,6 @@ export function QuoteForm({
         onCustomerSelect={handleCustomerSelect}
         onCustomerNameChange={setCustomerName}
         jobId={jobId}
-        selectedJobLabel={selectedJobLabel}
         initialJob={initialJob}
         onJobSelect={(job) => {
           setSelectedJobLabel(job?.label ?? "");
