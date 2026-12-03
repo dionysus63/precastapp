@@ -7,6 +7,10 @@ import {
 import { getJobSubfolders, getJobsRoot } from "@/lib/app-settings";
 import { writeAuditLog } from "@/lib/auth/audit";
 import {
+  applyQuoteRevision,
+  type QuoteRevisionMade,
+} from "@/lib/approve-drawing/changes";
+import {
   planDrawings,
   type DrawingStructureFacts,
   type DrawingStructurePlan,
@@ -44,9 +48,19 @@ import { storagePathExists, writeFileWhole } from "@/lib/ticket-scan/storage";
  * copy goes into the job's cut sheets folder, and a structure that was Not
  * Submitted or Submitted is marked approved. Pages that still need a person
  * stay where they are.
+ *
+ * A structure whose row has "Changed" ticked also gets its new description
+ * and price: on a new revision of its won quote, marked won
+ * (lib/approve-drawing/changes.ts), or on the structure alone when it is on
+ * no quote.
  */
 
-export type ApproveDrawingActor = { id: string; displayName: string };
+export type ApproveDrawingActor = {
+  id: string;
+  displayName: string;
+  /** May change quotes: a "Changed" row on a quoted structure needs it. */
+  canChangeQuotes?: boolean;
+};
 
 /** What Approve did with one structure. */
 export type ApprovedDrawingResult = {
@@ -61,6 +75,8 @@ export type ApprovedDrawingResult = {
   replaced: boolean;
   /** The copy in the job folder: saved, not applicable, or failed (see warnings). */
   jobFolderCopy: "saved" | "none" | "failed";
+  /** What "Changed" changed on it with this approval; null when nothing. */
+  changed: { description: boolean; price: boolean } | null;
   warnings: string[];
 };
 
@@ -68,6 +84,8 @@ export type ApproveDrawingsOutcome = {
   approved: ApprovedDrawingResult[];
   /** Structures that could not be filed, with the reason (their pages stay). */
   failures: { structure: string; error: string }[];
+  /** The quote revisions made for changed structures, each marked won. */
+  revisions: QuoteRevisionMade[];
   /** Left-out pages that went with the dropped PDFs once nothing was waiting. */
   clearedPages: number;
 };
@@ -236,6 +254,8 @@ type ApprovalRun = {
   sources: SourcePdfs;
   /** Pages still on the batch; shrinks as structures are filed. */
   remaining: DrawingScanPage[];
+  /** Structures whose change already went on a quote revision. */
+  changedOnQuote: Set<string>;
 };
 
 async function approveOneStructure(
@@ -266,6 +286,10 @@ async function approveOneStructure(
   const remaining = run.remaining.filter((page) => !seqs.has(page.seq));
   const marksApproved =
     fresh.status === "NOT_SUBMITTED" || fresh.status === "SUBMITTED";
+  const change = plan.change;
+  // A quoted structure's new words are on it already, with its revision.
+  const describeHere =
+    change?.description != null && !run.changedOnQuote.has(structure.id);
 
   // An earlier approved copy is kept, under another name. So is a file
   // nobody tracks that sits where the new one goes (left by an interrupted
@@ -308,9 +332,22 @@ async function approveOneStructure(
           fileSize: bytes.byteLength,
           sheetMadeAt: plan.sheetMadeAt ? new Date(plan.sheetMadeAt) : null,
           approvedBy: actor.displayName,
+          changedAtApproval: change != null,
+          descriptionBefore:
+            change?.description != null ? (structure.description ?? "") : null,
+          unitPriceBefore:
+            change?.price != null && structure.quoteLine
+              ? new Prisma.Decimal(structure.quoteLine.unitPrice)
+              : null,
         },
         select: { id: true },
       });
+      if (describeHere) {
+        await tx.jobStructure.update({
+          where: { id: structure.id },
+          data: { description: change!.description },
+        });
+      }
       if (marksApproved) {
         await tx.jobStructure.update({
           where: { id: structure.id },
@@ -351,6 +388,9 @@ async function approveOneStructure(
     markedApproved: marksApproved,
     replaced: current.length > 0,
     jobFolderCopy: "none",
+    changed: change
+      ? { description: change.description != null, price: change.price != null }
+      : null,
     warnings: [],
   };
   try {
@@ -374,10 +414,16 @@ async function approveOneStructure(
   return result;
 }
 
+export const ANSWER_FIRST_MESSAGE =
+  "Answer the question above the pages first: tick Nothing changed, or tick Changed on the rows that did.";
+export const QUOTES_PERMISSION_MESSAGE =
+  "A change on a quoted structure makes a new quote revision, which needs the Quotes permission. Untick Changed, or ask someone who has it.";
+
 async function approveClaimedBatch(
   client: PrismaClient,
   batchId: string,
   actor: ApproveDrawingActor,
+  nothingChanged: boolean,
 ): Promise<ApproveDrawingsOutcome> {
   const row = await client.drawingScanBatch.findUnique({
     where: { id: batchId },
@@ -401,16 +447,66 @@ async function approveClaimedBatch(
     );
   }
 
+  if (plan.counts.changeTicked === 0 && !nothingChanged) {
+    throw new ApproveDrawingError(ANSWER_FIRST_MESSAGE);
+  }
+  if (plan.revisions.length > 0 && !actor.canChangeQuotes) {
+    throw new ApproveDrawingError(QUOTES_PERMISSION_MESSAGE);
+  }
+
   const run: ApprovalRun = {
     client,
     batchId,
     actor,
     sources: new SourcePdfs(batchId),
     remaining: pages,
+    changedOnQuote: new Set(),
   };
   const approved: ApprovedDrawingResult[] = [];
   const failures: ApproveDrawingsOutcome["failures"] = [];
+
+  // First the quotes: one new revision per quote, holding every changed
+  // structure on it, marked won. A structure whose revision could not be
+  // made is not filed either, so its row stays with what was typed.
+  const revisions: QuoteRevisionMade[] = [];
+  const skipped = new Set<string>();
+  const planByStructure = new Map(
+    plan.structures.map((entry) => [entry.structureId, entry]),
+  );
+  for (const revision of plan.revisions) {
+    try {
+      revisions.push(
+        await applyQuoteRevision(
+          client,
+          revision,
+          revision.structureIds.map((structureId) => ({
+            structureId,
+            change: planByStructure.get(structureId)!.change!,
+          })),
+        ),
+      );
+      for (const structureId of revision.structureIds) {
+        run.changedOnQuote.add(structureId);
+      }
+    } catch (error) {
+      console.error(
+        `[approve drawing] quote ${revision.quoteNumber} could not be revised`,
+        error,
+      );
+      for (const structureId of revision.structureIds) {
+        skipped.add(structureId);
+        failures.push({
+          structure: structureLabel(facts.structures.get(structureId)!),
+          error: `Its change could not go on quote ${revision.quoteNumber}: ${errorText(error, "the revision could not be made")}`,
+        });
+      }
+    }
+  }
+
   for (const structurePlan of plan.structures) {
+    if (skipped.has(structurePlan.structureId)) {
+      continue;
+    }
     const structure = facts.structures.get(structurePlan.structureId)!;
     try {
       approved.push(await approveOneStructure(run, structurePlan, structure));
@@ -466,13 +562,15 @@ async function approveClaimedBatch(
           pages: entry.pageCount,
           markedApproved: entry.markedApproved,
           replaced: entry.replaced,
+          changed: entry.changed,
         })),
+        quoteRevisions: revisions.map((entry) => entry.quoteNumber),
         failures,
       },
     }).catch(() => undefined);
   }
 
-  return { approved, failures, clearedPages };
+  return { approved, failures, revisions, clearedPages };
 }
 
 /**
@@ -484,11 +582,20 @@ export async function approveOpenDrawings(
   client: PrismaClient,
   batchId: string,
   actor: ApproveDrawingActor,
-  options: { expectedVersion?: number | null } = {},
+  options: {
+    expectedVersion?: number | null;
+    /** "Nothing changed, all as drawn" is ticked on the screen. */
+    nothingChanged?: boolean;
+  } = {},
 ): Promise<ApproveDrawingsOutcome> {
   await claimBatch(client, batchId, options.expectedVersion ?? null);
   try {
-    return await approveClaimedBatch(client, batchId, actor);
+    return await approveClaimedBatch(
+      client,
+      batchId,
+      actor,
+      options.nothingChanged === true,
+    );
   } finally {
     await releaseBatch(client, batchId);
   }

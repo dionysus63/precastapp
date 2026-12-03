@@ -1679,6 +1679,12 @@ model ApprovedDrawingFile {
   /// when the structure was picked by hand.
   sheetMadeAt       DateTime?
   approvedBy        String?
+  /// "Changed" was ticked on Approve Drawing and this approval changed the
+  /// structure's description, its price, or both.
+  changedAtApproval Boolean   @default(false)
+  /// What they were before that change. Null = that one stayed as it was.
+  descriptionBefore String?
+  unitPriceBefore   Decimal?  @db.Decimal(12, 2)
   createdAt         DateTime  @default(now())
 
   jobStructure JobStructure @relation(fields: [jobStructureId], references: [id], onDelete: Cascade)

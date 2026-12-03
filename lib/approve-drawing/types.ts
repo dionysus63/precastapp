@@ -36,6 +36,17 @@ export type DrawingPageCode = {
   madeAt: string;
 };
 
+/**
+ * "Changed" ticked on a page's row: what the person typed for its structure.
+ * Nothing is changed on the structure or its quote until Approve.
+ */
+export type DrawingPageChange = {
+  /** The description as typed; null = not touched. */
+  description: string | null;
+  /** The price as dollars and cents ("2150.00"); null = not touched. */
+  price: string | null;
+};
+
 /** One page of the dropped drill sheets. */
 export type DrawingScanPage = {
   /** Running number within the batch. Never reused. */
@@ -59,6 +70,8 @@ export type DrawingScanPage = {
   sameAsAbove: boolean;
   /** "Leave Out": a cover letter, or a sheet that came back revise and resubmit. */
   leftOut: boolean;
+  /** "Changed" is ticked on this page's row; null = not ticked. */
+  change: DrawingPageChange | null;
 };
 
 type Json = Record<string, unknown>;
@@ -101,6 +114,17 @@ function parseCode(value: unknown): DrawingPageCode | null {
     return null;
   }
   return { structureTail, madeAt };
+}
+
+function parseChange(value: unknown): DrawingPageChange | null {
+  if (!isObject(value)) {
+    return null;
+  }
+  const price = asString(value.price);
+  return {
+    description: asString(value.description),
+    price: price && /^\d+\.\d{2}$/.test(price) ? price : null,
+  };
 }
 
 /** Anything that does not look right is dropped rather than trusted. */
@@ -160,6 +184,7 @@ export function parseDrawingPages(json: unknown): DrawingScanPage[] {
       pickedStructureId,
       sameAsAbove: !pickedStructureId && entry.sameAsAbove === true,
       leftOut: entry.leftOut === true,
+      change: parseChange(entry.change),
     });
   }
   return pages.sort((a, b) => a.seq - b.seq);

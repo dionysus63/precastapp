@@ -12,6 +12,7 @@ import {
   readApprovedDrawingPages,
   refreshApproveDrawing,
   removeApprovedDrawingFile,
+  setApprovedDrawingPageChange,
   setApprovedDrawingPageLeftOut,
   setApprovedDrawingPageSameAsAbove,
   setApprovedDrawingPageStructure,
@@ -39,6 +40,7 @@ import type {
   ApproveDrawingJobApproved,
   ApproveDrawingOpen,
   ApproveDrawingRecent,
+  ApproveDrawingRevision,
   ApproveDrawingRow,
   ApproveDrawingStructureOption,
   ApproveDrawingView,
@@ -101,6 +103,8 @@ export function ApproveDrawingScreen({
   >({});
   const [lastJobId, setLastJobId] = useState<string | null>(null);
   const [jobApproved, setJobApproved] = useState(fromJob);
+  // "Nothing changed, all as drawn": asked again for every Approve.
+  const [nothingChanged, setNothingChanged] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const busy = pending > 0;
@@ -260,6 +264,8 @@ export function ApproveDrawingScreen({
     if (result && !isError(result)) {
       setReadProblem(null);
       setDone(null);
+      // More pages: the question is about them too.
+      setNothingChanged(false);
     }
   }
 
@@ -272,6 +278,7 @@ export function ApproveDrawingScreen({
     });
     if (ok) {
       await runAction(() => discardApprovedDrawings(batch.id));
+      setNothingChanged(false);
     }
   }
 
@@ -293,12 +300,17 @@ export function ApproveDrawingScreen({
 
   async function approve(batch: ApproveDrawingOpen) {
     const result = await runAction(() =>
-      approveDroppedDrawings(batch.id, batch.version),
+      approveDroppedDrawings(
+        batch.id,
+        batch.version,
+        nothingChanged && batch.counts.changeTicked === 0,
+      ),
     );
     if (!result || isError(result)) {
       return;
     }
     setDone(result.done ?? null);
+    setNothingChanged(false);
     setSelectedSeq(null);
     window.scrollTo({ top: 0, behavior: "smooth" });
     void reloadJobApproved();
@@ -381,6 +393,13 @@ export function ApproveDrawingScreen({
       if (open) {
         void rowAction(row, () =>
           setApprovedDrawingPageLeftOut(open.id, row.seq, leftOut),
+        );
+      }
+    },
+    setChange: (row, change) => {
+      if (open) {
+        void rowAction(row, () =>
+          setApprovedDrawingPageChange(open.id, row.seq, change),
         );
       }
     },
@@ -572,13 +591,16 @@ export function ApproveDrawingScreen({
       ) : null}
 
       {open ? (
-        <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(20rem,38%)]">
+        <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(20rem,34%)]">
           <div className="flex min-w-0 flex-col gap-3">
             {canApprove ? (
               <ApproveBar
                 batch={open}
                 rows={rows}
                 busy={busy}
+                canChangeQuotes={view.canChangeQuotes}
+                nothingChanged={nothingChanged}
+                onNothingChanged={setNothingChanged}
                 onApprove={() => void approve(open)}
                 onRefresh={() => void refresh()}
               />
@@ -588,6 +610,7 @@ export function ApproveDrawingScreen({
               selectedSeq={selectedRow?.seq ?? null}
               onSelect={setSelectedSeq}
               canApprove={canApprove}
+              canChangeQuotes={view.canChangeQuotes}
               busy={busy}
               lists={{
                 jobs: view.jobs,
@@ -812,16 +835,40 @@ function Fact({
   );
 }
 
+/** "MH-2", "MH-2 and CB-1", "MH-2, CB-1 and CB-4" */
+function listWords(words: string[]): string {
+  return words.length <= 1
+    ? (words[0] ?? "")
+    : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
+}
+
+/** "Makes revision R1 of quote Q-26-014 with the new MH-2 price, marked won." */
+function revisionLine(revision: ApproveDrawingRevision): string {
+  const names = listWords(revision.structures);
+  const what =
+    revision.structures.length > 1
+      ? `the changes to ${names}`
+      : `the new ${names} ${revision.changesPrice ? "price" : "description"}`;
+  return `Makes revision ${revision.revisionLabel} of quote ${revision.quoteNumber} with ${what}, marked won.`;
+}
+
 function ApproveBar({
   batch,
   rows,
   busy,
+  canChangeQuotes,
+  nothingChanged,
+  onNothingChanged,
   onApprove,
   onRefresh,
 }: {
   batch: ApproveDrawingOpen;
   rows: ApproveDrawingRow[];
   busy: boolean;
+  canChangeQuotes: boolean;
+  /** "Nothing changed, all as drawn" is ticked. */
+  nothingChanged: boolean;
+  onNothingChanged: (ticked: boolean) => void;
   onApprove: () => void;
   onRefresh: () => void;
 }) {
@@ -858,45 +905,112 @@ function ApproveBar({
     !nothingReady && onlyGetDrawing > 0
       ? `${pluralize(onlyGetDrawing, "structure")} ${onlyGetDrawing === 1 ? "is" : "are"} approved already and only ${onlyGetDrawing === 1 ? "gets" : "get"} the drawing.`
       : null,
+    !nothingReady && counts.leftOut > 0
+      ? `${pluralize(counts.leftOut, "left-out page")} will not be filed.`
+      : null,
+  ].filter(Boolean);
+  const waitingLine =
     waiting.length === 1
       ? `Page ${waiting[0]!.pgLabel} still needs ${waiting[0]!.kind === "blocked" ? "you" : "a structure"} and stays here.`
       : waiting.length > 1
         ? `${waiting.length.toLocaleString()} pages still need you and stay here.`
-        : null,
-    !nothingReady && counts.leftOut > 0
-      ? `${pluralize(counts.leftOut, "left-out page")} will not be filed.`
-      : null,
-    reading ? "Wait for the reading to finish before approving." : null,
-  ].filter(Boolean);
+        : null;
+
+  if (nothingReady) {
+    return (
+      <section
+        className={`${scanCardClassName} flex flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3`}
+      >
+        <p className="min-w-[16rem] flex-1 text-sm font-semibold text-slate-900">
+          {reading ? "Reading the pages…" : "Nothing is ready to approve yet"}
+          {waitingLine ? (
+            <span className="block text-xs font-normal text-slate-500">
+              {waitingLine}
+            </span>
+          ) : null}
+        </p>
+        <button type="button" disabled className={barPrimaryButtonClassName}>
+          Approve Drawings
+        </button>
+      </section>
+    );
+  }
+
+  // The question has an answer: nothing changed, or these rows did.
+  const anyTicked = counts.changeTicked > 0;
+  const answered = anyTicked || nothingChanged;
+  const needsQuotes = batch.revisions.length > 0 && !canChangeQuotes;
 
   return (
     <section
-      className={`${scanCardClassName} flex flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3`}
+      aria-label="Did anything change"
+      className="flex flex-wrap items-center gap-x-6 gap-y-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3"
     >
-      <p className="min-w-[16rem] flex-1 text-sm font-semibold text-slate-900">
-        {nothingReady
-          ? reading
-            ? "Reading the pages…"
-            : "Nothing is ready to approve yet"
-          : `${pluralize(counts.drawings, "drawing")} ready to approve`}
-        {small.length > 0 ? (
-          <span className="block text-xs font-normal text-slate-500">
-            {small.join(" ")}
-          </span>
+      <div className="min-w-[18rem] flex-1 space-y-1">
+        <p className="text-sm font-semibold text-slate-900">
+          Did any structure change from the sheet you sent?
+        </p>
+        <p className="text-xs text-slate-700">
+          A different height, a different pipe size for a boot, and so on. Tick
+          Changed on each row that did, then fix its description and price.
+        </p>
+        <label
+          className={`flex w-fit items-center gap-2 pt-0.5 text-xs font-medium ${
+            anyTicked ? "text-slate-400" : "cursor-pointer text-slate-900"
+          }`}
+        >
+          <input
+            type="checkbox"
+            checked={nothingChanged && !anyTicked}
+            disabled={anyTicked}
+            onChange={(event) => onNothingChanged(event.target.checked)}
+            className="h-4 w-4"
+          />
+          Nothing changed, all as drawn
+        </label>
+      </div>
+      <div className="flex max-w-md flex-col items-start gap-1">
+        <button
+          type="button"
+          disabled={busy || reading || !answered || needsQuotes}
+          onClick={onApprove}
+          className={barPrimaryButtonClassName}
+        >
+          {busy && answered && !reading
+            ? "Working…"
+            : `Approve ${pluralize(counts.drawings, "Drawing")}${
+                counts.changed > 0 ? `, ${counts.changed.toLocaleString()} Changed` : ""
+              }`}
+        </button>
+        {!answered ? (
+          <p className="text-xs font-medium text-amber-900">
+            Answer the question first: tick Nothing changed, or tick Changed on
+            a row.
+          </p>
         ) : null}
-      </p>
-      <button
-        type="button"
-        disabled={busy || reading || nothingReady}
-        onClick={onApprove}
-        className={barPrimaryButtonClassName}
-      >
-        {busy && !nothingReady && !reading
-          ? "Working…"
-          : nothingReady
-            ? "Approve Drawings"
-            : `Approve ${pluralize(counts.drawings, "Drawing")}`}
-      </button>
+        {batch.revisions.map((revision) => (
+          <p key={revision.quoteNumber} className="text-xs text-slate-900">
+            {revisionLine(revision)}
+          </p>
+        ))}
+        {needsQuotes ? (
+          <p className="text-xs font-medium text-amber-900">
+            A quote revision takes the Quotes permission. Untick Changed, or ask
+            someone who has it.
+          </p>
+        ) : null}
+        {small.length > 0 ? (
+          <p className="text-xs text-slate-600">{small.join(" ")}</p>
+        ) : null}
+        {waitingLine ? (
+          <p className="text-xs text-amber-900">{waitingLine}</p>
+        ) : null}
+        {reading ? (
+          <p className="text-xs text-slate-600">
+            Wait for the reading to finish before approving.
+          </p>
+        ) : null}
+      </div>
     </section>
   );
 }
@@ -943,6 +1057,13 @@ function DoneNotes({
                   {entry.jobFolderCopy === "saved"
                     ? ", copy saved in the job folder"
                     : ""}
+                  {entry.changed
+                    ? entry.changed.description && entry.changed.price
+                      ? ", description and price changed"
+                      : entry.changed.price
+                        ? ", price changed"
+                        : ", description changed"
+                    : ""}
                 </span>
                 <a
                   href={entry.downloadUrl}
@@ -960,6 +1081,18 @@ function DoneNotes({
               </li>
             ))}
           </ul>
+          {done.revisions.map((revision) => (
+            <p key={revision.quoteId} className="mt-1.5">
+              Quote revision{" "}
+              <Link
+                href={`/quotes/${revision.quoteId}`}
+                className="font-semibold underline"
+              >
+                {revision.quoteNumber}
+              </Link>{" "}
+              was made with the changes and marked won.
+            </p>
+          ))}
         </section>
       ) : null}
       {done.failures.length > 0 ? (

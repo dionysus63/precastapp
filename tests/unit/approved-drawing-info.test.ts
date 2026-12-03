@@ -25,7 +25,17 @@ describe("approvedDrawingInfo", () => {
         calc: { updatedAt: minutes(-600) },
         approvedDrawings: [file(minutes(-300))],
       }),
-    ).toEqual({ fileId: "file1", approvedOn: "11-30-2026", changedNote: null });
+    ).toEqual({
+      fileId: "file1",
+      approvedOn: "11-30-2026",
+      changedNote: null,
+      changedAtApproval: false,
+    });
+    expect(
+      approvedDrawingInfo({
+        approvedDrawings: [{ ...file(minutes(-300)), changedAtApproval: true }],
+      })?.changedAtApproval,
+    ).toBe(true);
     expect(approvedDrawingDownloadUrl("file1")).toBe("/api/approved-drawings/file1/download");
   });
 

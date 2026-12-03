@@ -36,6 +36,7 @@ vi.mock("@/lib/app-settings", async (importOriginal) => ({
 import {
   approveDroppedDrawings,
   discardApprovedDrawings,
+  setApprovedDrawingPageChange,
   loadApproveDrawingJobApproved,
   loadApproveDrawingJobStructures,
   readApprovedDrawingPages,
@@ -50,9 +51,12 @@ import type {
   ApproveDrawingRow,
   ApproveDrawingView,
 } from "@/lib/approve-drawing/view-types";
+import { hasPermission } from "@/lib/auth/permissions";
 import { drawSheetScanCode } from "@/lib/drill-sheet-pdf-scan-code";
 import { sheetScanCodePrint } from "@/lib/drill-sheet-scan-code";
 import { prisma } from "@/lib/prisma";
+import { reviseQuoteInTransaction } from "@/lib/quote-revision";
+import { plainTextToRichText, richTextToPlainText } from "@/lib/rich-text";
 import { renderPdfPageImage } from "@/lib/ticket-scan/reader";
 
 const stamp = String(Date.now()).slice(-6);
@@ -228,6 +232,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await prisma.drawingScanBatch.deleteMany({});
+  await prisma.quote.deleteMany({ where: { jobId } });
   await prisma.jobFile.deleteMany({ where: { jobId } });
   await prisma.jobStructure.deleteMany({ where: { jobId } });
   await prisma.job.deleteMany({ where: { id: jobId } });
@@ -350,7 +355,7 @@ describe("Approve Drawing", () => {
 
   it("refuses to approve from a screen that is out of date", async () => {
     const batch = await prisma.drawingScanBatch.findFirstOrThrow();
-    const result = await approveDroppedDrawings(batch.id, batch.version - 1);
+    const result = await approveDroppedDrawings(batch.id, batch.version - 1, true);
     expect(typeof result.error).toBe("string");
     expect(
       await prisma.approvedDrawingFile.count({
@@ -377,7 +382,19 @@ describe("Approve Drawing", () => {
 
   it("approves: files the signed copies and marks the structures approved", async () => {
     const batch = await prisma.drawingScanBatch.findFirstOrThrow();
-    const result = await approveDroppedDrawings(batch.id, batch.version);
+
+    // "Did any structure change?" has to be answered first.
+    const unanswered = await approveDroppedDrawings(batch.id, batch.version, false);
+    expect(unanswered).toMatchObject({
+      error: expect.stringMatching(/Answer the question/),
+    });
+    expect(
+      await prisma.approvedDrawingFile.count({ where: { jobStructure: { jobId } } }),
+    ).toBe(0);
+
+    // The refusal sent the screen the pages as they are now.
+    const current = "view" in unanswered ? unanswered.view!.open! : batch;
+    const result = await approveDroppedDrawings(current.id, current.version, true);
     const view = viewOf(result);
     const done = "done" in result ? result.done : null;
 
@@ -497,7 +514,11 @@ describe("Approve Drawing", () => {
       statusLabel: "Not Submitted",
     });
 
-    const result = await approveDroppedDrawings(view.open!.id, view.open!.version);
+    const result = await approveDroppedDrawings(
+      view.open!.id,
+      view.open!.version,
+      true,
+    );
     const after = viewOf(result);
     const done = "done" in result ? result.done : null;
     expect(done?.approved.map((entry) => entry.replaced)).toEqual([true, false]);
@@ -546,5 +567,323 @@ describe("Approve Drawing", () => {
     expect(image.pageCount).toBe(1);
     // JPEG magic bytes.
     expect([...image.bytes.subarray(0, 3)]).toEqual([0xff, 0xd8, 0xff]);
+  });
+
+  describe("Changed", () => {
+    let quoteId: string;
+    const quoteNumber = `${tag}-Q`;
+
+    beforeAll(async () => {
+      await createStructure("quoted", "MH-10");
+      await createStructure("discounted", "MH-11");
+      await createStructure("unquoted", "CB-9");
+      const quote = await prisma.quote.create({
+        data: {
+          quoteNumber,
+          jobId,
+          jobNumber,
+          customerName: `${tag} Contractor`,
+          projectName: `${tag} project`,
+          status: "WON",
+          subtotal: 6970,
+          taxableAmount: 0,
+          total: 6970,
+          lineItems: {
+            create: [
+              {
+                lineNumber: 1,
+                sortOrder: 1,
+                lineType: "CUSTOM_STRUCTURE",
+                itemCode: "MH-10",
+                description: plainTextToRichText(`${tag} MH-10`),
+                jobStructureId: structures.quoted!.id,
+                quantity: 1,
+                unitPrice: 2150,
+                total: 2150,
+                taxable: false,
+              },
+              {
+                lineNumber: 2,
+                sortOrder: 2,
+                lineType: "CUSTOM_STRUCTURE",
+                itemCode: "MH-11",
+                description: plainTextToRichText(`${tag} MH-11`),
+                jobStructureId: structures.discounted!.id,
+                quantity: 2,
+                listPrice: 2400,
+                discountPercent: 10,
+                unitPrice: 2160,
+                total: 4320,
+                taxable: false,
+              },
+              {
+                lineNumber: 3,
+                sortOrder: 3,
+                lineType: "STOCK_PRODUCT",
+                itemCode: "RING",
+                description: "Riser ring",
+                quantity: 1,
+                unitPrice: 500,
+                total: 500,
+                taxable: false,
+              },
+            ],
+          },
+        },
+      });
+      quoteId = quote.id;
+      await prisma.jobStructure.updateMany({
+        where: { id: { in: [structures.quoted!.id, structures.discounted!.id] } },
+        data: { quoteId },
+      });
+    });
+
+    it("shows each structure's price and takes what is typed for a changed row", async () => {
+      const file = await buildDrawings(
+        [
+          { sheet: structures.quoted! },
+          { sheet: structures.discounted! },
+          { sheet: structures.unquoted!, shape: "rect" },
+        ],
+        "changed sheets.pdf",
+      );
+      let view = await drop(file);
+      expect(view.canChangeQuotes).toBe(true);
+      expect(rowFor(view, "1")).toMatchObject({
+        canChange: true,
+        changeTicked: false,
+        price: { onQuote: true, unitPrice: "2150.00", listPrice: null, typed: null },
+      });
+      expect(rowFor(view, "2").price).toMatchObject({
+        onQuote: true,
+        unitPrice: "2160.00",
+        listPrice: "2400.00",
+        discountPercent: 10,
+      });
+      expect(rowFor(view, "3").price).toMatchObject({ onQuote: false });
+      expect(view.open?.revisions).toEqual([]);
+
+      const batchId = view.open!.id;
+      view = viewOf(
+        await setApprovedDrawingPageChange(batchId, 1, { changed: true }),
+      );
+      expect(rowFor(view, "1")).toMatchObject({ changeTicked: true });
+      expect(rowFor(view, "1").notes).toEqual([
+        "Changed is ticked, but the description and price are as they were",
+      ]);
+      expect(view.open?.counts).toMatchObject({ changeTicked: 1, changed: 0 });
+
+      view = viewOf(
+        await setApprovedDrawingPageChange(batchId, 1, {
+          changed: true,
+          description: "  48 in manhole,  7.50 ft wall ",
+          price: "$2,480",
+        }),
+      );
+      expect(rowFor(view, "1")).toMatchObject({
+        typedDescription: "48 in manhole, 7.50 ft wall",
+        price: { typed: "2480.00", newUnitPrice: "2480.00" },
+        notes: [],
+      });
+
+      // On a discounted line the typed price is the list price.
+      view = viewOf(
+        await setApprovedDrawingPageChange(batchId, 2, {
+          changed: true,
+          price: "2600",
+        }),
+      );
+      expect(rowFor(view, "2").price).toMatchObject({
+        typed: "2600.00",
+        newUnitPrice: "2340.00",
+      });
+
+      // A structure on no won quote only takes the description.
+      view = viewOf(
+        await setApprovedDrawingPageChange(batchId, 3, {
+          changed: true,
+          description: "Catch basin as built",
+          price: "900",
+        }),
+      );
+      expect(rowFor(view, "3")).toMatchObject({
+        typedDescription: "Catch basin as built",
+        price: { onQuote: false, typed: null },
+      });
+
+      expect(view.open?.counts).toMatchObject({ drawings: 3, changeTicked: 3, changed: 3 });
+      expect(view.open?.revisions).toEqual([
+        {
+          quoteNumber,
+          revisionLabel: "R1",
+          structures: ["MH-10", "MH-11"],
+          changesPrice: true,
+        },
+      ]);
+
+      const bad = await setApprovedDrawingPageChange(batchId, 1, {
+        changed: true,
+        price: "about 2k",
+      });
+      expect(bad).toMatchObject({ error: expect.stringMatching(/Type a price/) });
+    });
+
+    it("needs the Quotes permission to change a quoted structure", async () => {
+      const batch = await prisma.drawingScanBatch.findFirstOrThrow();
+      vi.mocked(hasPermission).mockImplementation(
+        async (_user, permission) => permission !== "QUOTES_MANAGE",
+      );
+      try {
+        const result = await approveDroppedDrawings(batch.id, batch.version, false);
+        expect(result).toMatchObject({
+          error: expect.stringMatching(/Quotes permission/),
+        });
+        expect("view" in result ? result.view?.canChangeQuotes : null).toBe(false);
+      } finally {
+        vi.mocked(hasPermission).mockResolvedValue(true);
+      }
+      expect(await prisma.quote.count({ where: { originalQuoteId: quoteId } })).toBe(0);
+      expect(
+        await prisma.approvedDrawingFile.count({
+          where: { jobStructureId: structures.quoted!.id },
+        }),
+      ).toBe(0);
+    });
+
+    it("approves: one won quote revision with the new description and prices", async () => {
+      const batch = await prisma.drawingScanBatch.findFirstOrThrow();
+      const result = await approveDroppedDrawings(batch.id, batch.version, false);
+      const view = viewOf(result);
+      const done = "done" in result ? result.done : null;
+
+      expect(done?.failures).toEqual([]);
+      expect(done?.approved.map((entry) => [entry.label, entry.changed])).toEqual([
+        [`${jobNumber} · MH-10`, { description: true, price: true }],
+        [`${jobNumber} · MH-11`, { description: false, price: true }],
+        [`${jobNumber} · CB-9`, { description: true, price: false }],
+      ]);
+      expect(done?.revisions).toHaveLength(1);
+      expect(view.open).toBeNull();
+
+      // The quote it was is Revised; the new revision is the won one.
+      const old = await prisma.quote.findUniqueOrThrow({
+        where: { id: quoteId },
+        include: { lineItems: { orderBy: { lineNumber: "asc" } } },
+      });
+      expect(old.status).toBe("REVISED");
+      expect(old.lineItems.map((line) => line.unitPrice.toFixed(2))).toEqual([
+        "2150.00",
+        "2160.00",
+        "500.00",
+      ]);
+      const revision = await prisma.quote.findFirstOrThrow({
+        where: { originalQuoteId: quoteId },
+        include: { lineItems: { orderBy: { lineNumber: "asc" } } },
+      });
+      expect(revision).toMatchObject({ status: "WON", revisionNumber: 1, jobId });
+      expect(done?.revisions[0]).toEqual({
+        quoteId: revision.id,
+        quoteNumber: revision.quoteNumber,
+      });
+      const [first, second, third] = revision.lineItems;
+      expect(richTextToPlainText(first!.description ?? "")).toBe("48 in manhole, 7.50 ft wall");
+      expect(first).toMatchObject({
+        jobStructureId: structures.quoted!.id,
+        previousLineItemId: old.lineItems[0]!.id,
+      });
+      expect(first!.unitPrice.toFixed(2)).toBe("2480.00");
+      expect(first!.total.toFixed(2)).toBe("2480.00");
+      expect(first!.listPrice).toBeNull();
+      // The awarded percent stays on the new list price.
+      expect(second!.listPrice?.toFixed(2)).toBe("2600.00");
+      expect(second!.discountPercent?.toFixed(2)).toBe("10.00");
+      expect(second!.unitPrice.toFixed(2)).toBe("2340.00");
+      expect(second!.total.toFixed(2)).toBe("4680.00");
+      expect(richTextToPlainText(second!.description ?? "")).toBe(`${tag} MH-11`);
+      expect(third!.unitPrice.toFixed(2)).toBe("500.00");
+      expect(revision.subtotal.toFixed(2)).toBe("7660.00");
+      expect(revision.total.toFixed(2)).toBe("7660.00");
+
+      // The structures say what their quote lines say, and are approved.
+      const quoted = await prisma.jobStructure.findUniqueOrThrow({
+        where: { id: structures.quoted!.id },
+      });
+      expect(quoted).toMatchObject({
+        description: "48 in manhole, 7.50 ft wall",
+        status: "APPROVED",
+        quoteId: revision.id,
+      });
+      const unquoted = await prisma.jobStructure.findUniqueOrThrow({
+        where: { id: structures.unquoted!.id },
+      });
+      expect(unquoted).toMatchObject({
+        description: "Catch basin as built",
+        status: "APPROVED",
+        quoteId: null,
+      });
+
+      // Each approved copy remembers what it was before.
+      const files = await prisma.approvedDrawingFile.findMany({
+        where: {
+          jobStructureId: {
+            in: [
+              structures.quoted!.id,
+              structures.discounted!.id,
+              structures.unquoted!.id,
+            ],
+          },
+        },
+      });
+      const fileOf = (structure: TestStructure) =>
+        files.find((file) => file.jobStructureId === structure.id)!;
+      expect(fileOf(structures.quoted!)).toMatchObject({
+        changedAtApproval: true,
+        descriptionBefore: `${tag} MH-10`,
+      });
+      expect(fileOf(structures.quoted!).unitPriceBefore?.toFixed(2)).toBe("2150.00");
+      expect(fileOf(structures.discounted!)).toMatchObject({
+        changedAtApproval: true,
+        descriptionBefore: null,
+      });
+      expect(fileOf(structures.discounted!).unitPriceBefore?.toFixed(2)).toBe("2160.00");
+      expect(fileOf(structures.unquoted!)).toMatchObject({
+        changedAtApproval: true,
+        descriptionBefore: `${tag} CB-9`,
+        unitPriceBefore: null,
+      });
+    });
+
+    it("holds a change back while the quote has a revision that is not won", async () => {
+      const won = await prisma.quote.findFirstOrThrow({
+        where: { originalQuoteId: quoteId, status: "WON" },
+      });
+      const draftId = await prisma.$transaction((tx) =>
+        reviseQuoteInTransaction(tx, won.id),
+      );
+      const draft = await prisma.quote.findUniqueOrThrow({ where: { id: draftId } });
+
+      let view = await drop(
+        await buildDrawings([{ sheet: structures.quoted! }], "again.pdf"),
+      );
+      const batchId = view.open!.id;
+      expect(rowFor(view, "1")).toMatchObject({
+        kind: "ready",
+        price: { unitPrice: "2480.00" },
+      });
+      view = viewOf(
+        await setApprovedDrawingPageChange(batchId, 1, {
+          changed: true,
+          price: "2500",
+        }),
+      );
+      expect(rowFor(view, "1").kind).toBe("blocked");
+      expect(rowFor(view, "1").notes[0]).toContain(draft.quoteNumber);
+      expect(view.open?.counts).toMatchObject({ drawings: 0 });
+
+      view = viewOf(await setApprovedDrawingPageChange(batchId, 1, { changed: false }));
+      expect(rowFor(view, "1")).toMatchObject({ kind: "ready", changeTicked: false });
+      expect(rowFor(view, "1").price).toMatchObject({ typed: null });
+      await discardApprovedDrawings(batchId);
+    });
   });
 });
