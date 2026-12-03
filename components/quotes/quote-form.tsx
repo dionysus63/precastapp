@@ -86,6 +86,7 @@ import {
   createLineId,
   productMeasureInputValue,
   renumberLineItems,
+  QUOTE_NEEDS_JOB_MESSAGE,
   validateQuoteForm,
   type AddLineModalType,
   type FlashMessage,
@@ -346,11 +347,13 @@ export function QuoteForm({
   const [selectedJobLabel, setSelectedJobLabel] = useState(
     initialJob?.label ?? "",
   );
+  // Both are the job's own values once a job is picked; a quote saved before
+  // every quote needed a job still shows what was typed on it.
   const [jobNumber, setJobNumber] = useState(
-    initialValues?.jobNumber ?? initialJob?.jobNumber ?? "",
+    initialJob?.jobNumber ?? initialValues?.jobNumber ?? "",
   );
   const [projectName, setProjectName] = useState(
-    initialValues?.projectName ?? initialJob?.projectName ?? "",
+    initialJob?.projectName ?? initialValues?.projectName ?? "",
   );
   const [scopeLabel, setScopeLabel] = useState(
     initialValues?.scopeLabel ?? "",
@@ -709,7 +712,6 @@ export function QuoteForm({
       customerId,
       customerName,
       jobId,
-      projectName,
       lineItems,
       taxRatePercent,
     });
@@ -788,6 +790,7 @@ export function QuoteForm({
 
     if (!job) {
       setJobNumber("");
+      setProjectName("");
       return;
     }
 
@@ -1224,12 +1227,23 @@ export function QuoteForm({
         selectedCustomer={selectedCustomer}
         onCustomerSelect={handleCustomerSelect}
         onCustomerNameChange={setCustomerName}
+        jobId={jobId}
+        selectedJobLabel={selectedJobLabel}
+        initialJob={initialJob}
+        onJobSelect={(job) => {
+          setSelectedJobLabel(job?.label ?? "");
+          handleJobSelect(job);
+          if (job) {
+            // The "pick a job" message has been answered.
+            setFlashMessage((current) =>
+              current?.text === QUOTE_NEEDS_JOB_MESSAGE ? null : current,
+            );
+          }
+        }}
+        jobNumber={jobNumber}
         projectName={projectName}
-        onProjectNameChange={setProjectName}
         scopeLabel={scopeLabel}
         onScopeLabelChange={setScopeLabel}
-        jobNumber={jobNumber}
-        onJobNumberChange={setJobNumber}
         totals={totals}
         isPending={isPending}
         isEditing={isEditing}
@@ -1298,15 +1312,6 @@ export function QuoteForm({
               />
 
               <QuoteJobContactFields
-                jobId={jobId}
-                selectedJobLabel={selectedJobLabel}
-                jobNumber={jobNumber}
-                projectName={projectName}
-                initialJob={initialJob}
-                onJobSelect={(job) => {
-                  setSelectedJobLabel(job?.label ?? "");
-                  handleJobSelect(job);
-                }}
                 projectAddress={projectAddress}
                 onProjectAddressChange={setProjectAddress}
                 onAddressSuggestionSelect={handleAddressSuggestionSelect}

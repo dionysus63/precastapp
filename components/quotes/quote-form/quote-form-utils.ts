@@ -224,18 +224,20 @@ export function productMeasureInputValue(
   return value == null ? "" : String(value);
 }
 
+/** Shown when a save is tried before the quote has its job. */
+export const QUOTE_NEEDS_JOB_MESSAGE =
+  "Pick the job this quote is for. Every quote belongs to a job.";
+
 export function validateQuoteForm({
   customerId,
   customerName,
   jobId,
-  projectName,
   lineItems,
   taxRatePercent,
 }: {
   customerId: string;
   customerName: string;
   jobId: string;
-  projectName: string;
   lineItems: EditableQuoteLineItem[];
   taxRatePercent: number;
 }): string | null {
@@ -243,8 +245,8 @@ export function validateQuoteForm({
     return "Customer is required. Select a customer or enter a customer name.";
   }
 
-  if (!jobId && !projectName.trim()) {
-    return "Project name or job is required.";
+  if (!jobId) {
+    return QUOTE_NEEDS_JOB_MESSAGE;
   }
 
   if (lineItems.length === 0) {

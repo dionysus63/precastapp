@@ -52,16 +52,18 @@ function lineInput(lineNumber: number, overrides: Partial<LineInput>): LineInput
 }
 
 function quoteInput(
-  projectName: string,
+  jobId: string | null,
   lineItems: LineInput[],
   overrides: Partial<CreateQuoteInput> = {},
 ): CreateQuoteInput {
   return {
     customerId: null,
     customerName: `${tag} Contractor`,
-    jobId: null,
+    jobId,
+    // The job number and project name are the job's; what the browser sends
+    // for them is not used.
     jobNumber: null,
-    projectName,
+    projectName: "",
     projectAddress: null,
     contactName: null,
     contactEmail: null,
@@ -101,11 +103,25 @@ async function createAndLoad(
   lineItems: LineInput[],
   overrides: Partial<CreateQuoteInput> = {},
 ) {
-  quoteCounter += 1;
-  const projectName = `${tag} Project ${quoteCounter}`;
-  const result = await createQuote(quoteInput(projectName, lineItems, overrides));
+  const job = await createJob();
+  const result = await createQuote(quoteInput(job.id, lineItems, overrides));
   expect(result).toBeUndefined();
-  return loadQuote({ projectName });
+  return loadQuote({ projectName: job.projectName });
+}
+
+/** Every quote belongs to a job: one job per quote, found by its name. */
+function createJob() {
+  quoteCounter += 1;
+  return prisma.job.create({
+    data: {
+      jobNumber: `${tag}-${quoteCounter}`,
+      year: 2099,
+      yearTwoDigit: 99,
+      sequenceNumber: Math.floor(Math.random() * 1_000_000_000),
+      customerName: `${tag} Contractor`,
+      projectName: `${tag} Project ${quoteCounter}`,
+    },
+  });
 }
 
 function loadQuote(where: { projectName: string } | { id: string }) {
@@ -129,6 +145,9 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await prisma.quote.deleteMany({
+    where: { customerName: `${tag} Contractor` },
+  });
+  await prisma.job.deleteMany({
     where: { customerName: `${tag} Contractor` },
   });
   await prisma.auditLog.deleteMany({ where: { userId: actor.id } });
@@ -208,7 +227,7 @@ describe("quote line discounts", () => {
     const result = await updateQuote(
       quote.id,
       quoteInput(
-        quote.projectName,
+        quote.jobId,
         [
           lineInput(1, {
             existingLineItemId: quote.lineItems[0].id,
@@ -275,5 +294,56 @@ describe("quote line discounts", () => {
 
     expect(quotePrintsDiscounts(await forPdf(shown.id))).toBe(true);
     expect(quotePrintsDiscounts(await forPdf(hidden.id))).toBe(false);
+  });
+});
+
+describe("every quote belongs to a job", () => {
+  it("does not save a new quote with no job", async () => {
+    const result = await createQuote(quoteInput(null, [lineInput(1, {})]));
+    expect(result?.error).toMatch(/Pick the job/);
+  });
+
+  it("takes job number and project name from the job, not from the browser", async () => {
+    const job = await createJob();
+    const result = await createQuote(
+      quoteInput(job.id, [lineInput(1, {})], {
+        jobNumber: "TYPED-NUMBER",
+        projectName: "Typed project name",
+      }),
+    );
+    expect(result).toBeUndefined();
+
+    const quote = await loadQuote({ projectName: job.projectName });
+    expect(quote.jobId).toBe(job.id);
+    expect(quote.jobNumber).toBe(job.jobNumber);
+    expect(quote.quoteNumber).toContain(job.jobNumber);
+  });
+
+  it("does not save an edit that takes the job off a quote", async () => {
+    const quote = await createAndLoad([lineInput(1, {})]);
+    const result = await updateQuote(
+      quote.id,
+      quoteInput(null, [lineInput(1, {})]),
+    );
+    expect(result?.error).toMatch(/Pick the job/);
+    expect((await loadQuote({ id: quote.id })).jobId).toBe(quote.jobId);
+  });
+
+  it("follows the job when an edit moves the quote to another job", async () => {
+    const quote = await createAndLoad([lineInput(1, {})]);
+    const other = await createJob();
+    const result = await updateQuote(
+      quote.id,
+      quoteInput(other.id, [lineInput(1, {})], {
+        jobNumber: quote.jobNumber,
+        projectName: quote.projectName,
+      }),
+    );
+    expect(result).toBeUndefined();
+
+    const saved = await loadQuote({ id: quote.id });
+    expect(saved.jobId).toBe(other.id);
+    expect(saved.jobNumber).toBe(other.jobNumber);
+    expect(saved.projectName).toBe(other.projectName);
   });
 });

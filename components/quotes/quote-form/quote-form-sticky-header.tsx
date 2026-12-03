@@ -3,11 +3,13 @@
 import Link from "next/link";
 import {
   searchCustomersForQuoteForm,
+  searchJobsForQuoteForm,
   type QuoteSaveDestination,
 } from "@/app/quotes/actions";
 import { QuoteFormTypeahead } from "@/components/quotes/quote-form-typeahead";
 import {
   type QuoteFormCustomerOption,
+  type QuoteFormJobOption,
   type calculateQuoteTotals,
   formatQuoteCurrency,
   formatQuoteWeight,
@@ -16,8 +18,12 @@ import {
 } from "@/components/quotes/quote-utils";
 
 /**
- * Sticky strip at the top of the quote form: customer / project / scope /
- * job number, running totals, and the save / preview / send actions.
+ * Sticky strip at the top of the quote form: job / customer / scope, the
+ * job number and project name the job gives the quote, running totals, and
+ * the save / preview / send actions.
+ *
+ * Every quote belongs to a job. Job number and project name are the job's
+ * own, so they show as plain text here, not as boxes to type in.
  */
 export function QuoteFormStickyHeader({
   customerId,
@@ -25,12 +31,14 @@ export function QuoteFormStickyHeader({
   selectedCustomer,
   onCustomerSelect,
   onCustomerNameChange,
+  jobId,
+  selectedJobLabel,
+  initialJob,
+  onJobSelect,
+  jobNumber,
   projectName,
-  onProjectNameChange,
   scopeLabel,
   onScopeLabelChange,
-  jobNumber,
-  onJobNumberChange,
   totals,
   isPending,
   isEditing,
@@ -43,12 +51,15 @@ export function QuoteFormStickyHeader({
   selectedCustomer: QuoteFormCustomerOption | null;
   onCustomerSelect: (customer: QuoteFormCustomerOption | null) => void;
   onCustomerNameChange: (value: string) => void;
+  jobId: string;
+  selectedJobLabel: string;
+  initialJob: QuoteFormJobOption | null;
+  onJobSelect: (job: QuoteFormJobOption | null) => void;
+  /** From the picked job (or, on an old quote with no job, as it was typed). */
+  jobNumber: string;
   projectName: string;
-  onProjectNameChange: (value: string) => void;
   scopeLabel: string;
   onScopeLabelChange: (value: string) => void;
-  jobNumber: string;
-  onJobNumberChange: (value: string) => void;
   totals: ReturnType<typeof calculateQuoteTotals>;
   isPending: boolean;
   isEditing: boolean;
@@ -59,6 +70,39 @@ export function QuoteFormStickyHeader({
   return (
     <div className="sticky top-[calc(var(--app-header-height)_-_1px)] z-[9] -mx-5 mb-4 border-b border-slate-200/80 bg-white/95 px-5 py-2 shadow-sm backdrop-blur">
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1.2fr)_7rem]">
+        <div>
+          <div className="flex items-center justify-between gap-2">
+            <label
+              htmlFor="sticky-job"
+              className="block text-3xs font-medium uppercase tracking-wide text-slate-500"
+            >
+              Job
+            </label>
+            <Link
+              href="/jobs/new"
+              className="text-3xs font-semibold text-slate-600 hover:text-slate-900 hover:underline"
+            >
+              Create New Job
+            </Link>
+          </div>
+          <QuoteFormTypeahead
+            inputId="sticky-job"
+            selectedLabel={
+              jobId
+                ? selectedJobLabel ||
+                  [jobNumber, projectName].filter(Boolean).join(" - ")
+                : ""
+            }
+            placeholder="Search by job number, project, or customer"
+            initialItems={initialJob ? [initialJob] : []}
+            searchItems={searchJobsForQuoteForm}
+            itemKey={(job) => job.id}
+            itemLabel={(job) => job.label}
+            onSelect={onJobSelect}
+            emptyLabel="No jobs match."
+            inputClassName={quoteCompactInputClassName}
+          />
+        </div>
         <div>
           <label
             htmlFor="sticky-customer"
@@ -93,23 +137,6 @@ export function QuoteFormStickyHeader({
         </div>
         <div>
           <label
-            htmlFor="sticky-projectName"
-            className="block text-3xs font-medium uppercase tracking-wide text-slate-500"
-          >
-            Project Name
-          </label>
-          <input
-            id="sticky-projectName"
-            name="projectName"
-            type="text"
-            value={projectName}
-            onChange={(event) => onProjectNameChange(event.target.value)}
-            placeholder="Main Street Drainage"
-            className={quoteCompactInputClassName}
-          />
-        </div>
-        <div>
-          <label
             htmlFor="sticky-scopeLabel"
             className="block text-3xs font-medium uppercase tracking-wide text-slate-500"
           >
@@ -125,23 +152,25 @@ export function QuoteFormStickyHeader({
             className={quoteCompactInputClassName}
           />
         </div>
-        <div>
-          <label
-            htmlFor="sticky-jobNumber"
-            className="block text-3xs font-medium uppercase tracking-wide text-slate-500"
-          >
-            Job Number
-          </label>
-          <input
-            id="sticky-jobNumber"
-            name="jobNumber"
-            type="text"
-            value={jobNumber}
-            onChange={(event) => onJobNumberChange(event.target.value)}
-            placeholder="26-001"
-            className={quoteCompactInputClassName}
-          />
-        </div>
+      </div>
+
+      <div
+        data-quote-job-fields={jobId ? "job" : "none"}
+        className="mt-1.5 flex flex-wrap items-baseline gap-x-5 gap-y-0.5 text-xs"
+      >
+        <JobFact label="Job Number" value={jobNumber} />
+        <JobFact label="Project Name" value={projectName} />
+        {jobId ? (
+          <span className="text-2xs text-slate-400">
+            From the job. To change them, edit the job.
+          </span>
+        ) : (
+          <span className="text-2xs font-medium text-amber-700">
+            {jobNumber || projectName
+              ? "This quote has no job yet. Pick its job above before saving."
+              : "Pick a job above. Every quote belongs to a job."}
+          </span>
+        )}
       </div>
 
       <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-slate-100 pt-2">
@@ -216,5 +245,17 @@ export function QuoteFormStickyHeader({
         </div>
       </div>
     </div>
+  );
+}
+
+/** A value the job gives the quote: a label and plain text, not a box. */
+function JobFact({ label, value }: { label: string; value: string }) {
+  return (
+    <span className="min-w-0">
+      <span className="text-3xs font-medium uppercase tracking-wide text-slate-500">
+        {label}
+      </span>{" "}
+      <span className="font-semibold text-slate-900">{value || "—"}</span>
+    </span>
   );
 }

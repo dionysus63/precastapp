@@ -1,14 +1,10 @@
 "use client";
 
-import Link from "next/link";
-import { searchJobsForQuoteForm } from "@/app/quotes/actions";
 import { suggestShippingAddresses } from "@/app/shipping/actions";
 import { AddressAutocomplete } from "@/components/shipping/address-autocomplete";
 import type { AddressSuggestion } from "@/lib/shipping/geocode";
-import { QuoteFormTypeahead } from "@/components/quotes/quote-form-typeahead";
 import {
   type QuoteFormCustomerOption,
-  type QuoteFormJobOption,
   type QuoteFormPriceListOption,
   type QuoteStatus,
   type QuoteType,
@@ -212,16 +208,11 @@ type ContactOverride = {
 };
 
 /**
- * "Job & Contact" block of the Quote Details card: job typeahead, project
- * address with the shipping-zone hint, and the contact picker + fields.
+ * "Job & Contact" block of the Quote Details card: project address with the
+ * shipping-zone hint, and the contact picker + fields. The job itself is
+ * picked in the sticky header.
  */
 export function QuoteJobContactFields({
-  jobId,
-  selectedJobLabel,
-  jobNumber,
-  projectName,
-  initialJob,
-  onJobSelect,
   projectAddress,
   onProjectAddressChange,
   onAddressSuggestionSelect,
@@ -242,12 +233,6 @@ export function QuoteJobContactFields({
   contactTitle,
   onContactTitleChange,
 }: {
-  jobId: string;
-  selectedJobLabel: string;
-  jobNumber: string;
-  projectName: string;
-  initialJob: QuoteFormJobOption | null;
-  onJobSelect: (job: QuoteFormJobOption | null) => void;
   projectAddress: string;
   onProjectAddressChange: (value: string) => void;
   onAddressSuggestionSelect: (suggestion: AddressSuggestion) => void;
@@ -277,43 +262,7 @@ export function QuoteJobContactFields({
         Job &amp; Contact
       </p>
       <div className="space-y-2">
-        <div className="grid gap-2 lg:grid-cols-2">
-          <div>
-            <div className="mb-0.5 flex items-center justify-between gap-2">
-              <label
-                htmlFor="job"
-                className="text-3xs font-medium uppercase tracking-wide text-slate-500"
-              >
-                Job
-              </label>
-              <Link
-                href="/jobs/new"
-                className="text-3xs font-semibold text-slate-600 hover:text-slate-900 hover:underline"
-              >
-                Create New Job
-              </Link>
-            </div>
-            <QuoteFormTypeahead
-              inputId="job"
-              selectedLabel={
-                jobId
-                  ? selectedJobLabel ||
-                    [jobNumber, projectName]
-                      .filter(Boolean)
-                      .join(" - ")
-                  : ""
-              }
-              placeholder="Search by job number, project, or customer"
-              initialItems={initialJob ? [initialJob] : []}
-              searchItems={searchJobsForQuoteForm}
-              itemKey={(job) => job.id}
-              itemLabel={(job) => job.label}
-              onSelect={onJobSelect}
-              clearLabel="No linked job"
-              emptyLabel="No jobs match."
-              inputClassName={quoteCompactInputClassName}
-            />
-          </div>
+        <div>
           <div>
             <label
               htmlFor="projectAddress"

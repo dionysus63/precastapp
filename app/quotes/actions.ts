@@ -171,13 +171,37 @@ function parseOptionalDate(value: string | null) {
   return date;
 }
 
+const QUOTE_NEEDS_JOB_ERROR =
+  "Pick the job this quote is for. Every quote belongs to a job.";
+
+/**
+ * Every quote belongs to a job, and its job number and project name are the
+ * job's: read here from the job, never taken from what the browser sent.
+ */
+async function withJobFields<T extends CreateQuoteInput>(input: T): Promise<T> {
+  const jobId = input.jobId;
+  if (!jobId) {
+    throw new Error(QUOTE_NEEDS_JOB_ERROR);
+  }
+  const job = await withDatabaseRetry((client) =>
+    client.job.findUnique({
+      where: { id: jobId },
+      select: { jobNumber: true, projectName: true },
+    }),
+  );
+  if (!job) {
+    throw new Error("The job picked for this quote was not found.");
+  }
+  return { ...input, jobNumber: job.jobNumber, projectName: job.projectName };
+}
+
 function validateCreateQuoteInput(input: CreateQuoteInput) {
   if (!input.customerName.trim()) {
     throw new Error("Customer is required.");
   }
 
-  if (!input.projectName.trim()) {
-    throw new Error("Project name or job is required.");
+  if (!input.jobId) {
+    throw new Error(QUOTE_NEEDS_JOB_ERROR);
   }
 
   if (input.lineItems.length === 0) {
@@ -398,12 +422,12 @@ export async function createQuote(
   afterSave: QuoteSaveDestination = "detail",
 ): Promise<{ error: string } | never> {
   const actor = await requirePermission(AppPermission.QUOTES_MANAGE);
-  // Each line's billed price, from its list price and discount.
-  const input = {
-    ...rawInput,
-    lineItems: resolveLineDiscounts(rawInput.lineItems),
-  };
   try {
+    // Each line's billed price, from its list price and discount.
+    const input = await withJobFields({
+      ...rawInput,
+      lineItems: resolveLineDiscounts(rawInput.lineItems),
+    });
     validateCreateQuoteInput(input);
     // Creating a quote straight into WON skipped structure linking, job
     // promotion and bid bookkeeping; winning goes through the saved quote.
@@ -614,17 +638,17 @@ export async function updateQuote(
   afterSave: QuoteSaveDestination = "detail",
 ): Promise<{ error: string } | never> {
   await requirePermission(AppPermission.QUOTES_MANAGE);
-  // Each line's billed price, from its list price and discount.
-  const input = {
-    ...rawInput,
-    lineItems: resolveLineDiscounts(rawInput.lineItems),
-  };
 
   if (!quoteId.trim()) {
     return { error: "Quote id is required." };
   }
 
   try {
+    // Each line's billed price, from its list price and discount.
+    const input = await withJobFields({
+      ...rawInput,
+      lineItems: resolveLineDiscounts(rawInput.lineItems),
+    });
     validateCreateQuoteInput(input);
     await assertGalleyFamiliesExist(input);
 
