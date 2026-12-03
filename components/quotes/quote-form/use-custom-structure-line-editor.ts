@@ -9,10 +9,15 @@ import {
 import type { EditableQuoteLineItem } from "@/components/quotes/quote-utils";
 import { resolveCustomStructureUnitPrice } from "@/lib/quotes/custom-structure";
 import type { CustomStructureCostItem } from "@/lib/quotes/types";
-import { sanitizeRichText } from "@/lib/rich-text";
-import type {
-  CustomStructureRow,
-  CustomStructureRowField,
+import {
+  plainTextToRichText,
+  richTextToPlainText,
+  sanitizeRichText,
+} from "@/lib/rich-text";
+import {
+  customStructureRowDiscount,
+  type CustomStructureRow,
+  type CustomStructureRowField,
 } from "@/components/quotes/quote-form/quote-form-utils";
 
 /**
@@ -53,9 +58,11 @@ export function useCustomStructureLineEditor({
       setEditingCustomStructureDraft({
         id: line.id,
         structureNumber: line.item,
-        description: line.description,
+        // The popup shows plain text, as the quote PDF prints it.
+        description: richTextToPlainText(line.description),
         qty: line.qty,
         unitPrice: line.unitPrice,
+        discountPercent: line.discountPercent ?? "",
         weight: line.weight,
         yards: line.yards,
         costItems: line.costBreakdown?.map((item) => ({ ...item })) ?? [],
@@ -82,20 +89,31 @@ export function useCustomStructureLineEditor({
     const costBreakdown = draft.costItems.length > 0 ? draft.costItems : null;
 
     setLineItems((current) =>
-      current.map((line) =>
-        line.id === editingCustomStructureLineId
-          ? {
-              ...line,
-              item: draft.structureNumber.trim() || line.item,
-              description: sanitizeRichText(draft.description),
-              qty: draft.qty || "1",
-              unitPrice: resolvedUnitPrice,
-              weight: draft.weight,
-              yards: draft.yards,
-              costBreakdown,
-            }
-          : line,
-      ),
+      current.map((line) => {
+        if (line.id !== editingCustomStructureLineId) {
+          return line;
+        }
+        // A description left as it was keeps its stored form (older lines
+        // may carry bold or italics, which only the screen shows).
+        const descriptionEdited =
+          draft.description !== richTextToPlainText(line.description);
+        const discountEdited =
+          (draft.discountPercent ?? "").trim() !==
+          (line.discountPercent ?? "").trim();
+        return {
+          ...line,
+          item: draft.structureNumber.trim() || line.item,
+          description: descriptionEdited
+            ? sanitizeRichText(plainTextToRichText(draft.description))
+            : line.description,
+          qty: draft.qty || "1",
+          unitPrice: resolvedUnitPrice,
+          ...(discountEdited ? customStructureRowDiscount(draft) : {}),
+          weight: draft.weight,
+          yards: draft.yards,
+          costBreakdown,
+        };
+      }),
     );
     closeEditCustomStructureLine();
   }

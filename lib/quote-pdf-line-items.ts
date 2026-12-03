@@ -1,10 +1,14 @@
 import type { PDFPage, PDFFont } from "pdf-lib";
 import { rgb } from "pdf-lib";
 import { toWinAnsiText } from "@/lib/pdf-text";
+import { wrapTextLines } from "@/lib/quote-text-wrap";
 import { richTextToPlainText } from "@/lib/rich-text";
 import {
   CONT_TABLE_LAYOUT,
   MAIN_TABLE_LAYOUT,
+  QUOTE_CELL_INSET,
+  quoteDescriptionTextWidth,
+  quoteItemTextWidth,
   ROW_SEPARATOR_COLOR,
   ROW_SEPARATOR_GAP,
   ROW_SEPARATOR_THICKNESS,
@@ -20,22 +24,15 @@ import {
   type QuoteTableLayout,
 } from "@/lib/quote-pdf-layout";
 
-const CELL_INSET = 4.5;
+const CELL_INSET = QUOTE_CELL_INSET;
 
 /** Where a column's left-aligned text starts. */
 function textX(column: { x: number }): number {
   return column.x + CELL_INSET;
 }
 
-/** Room for wrapped item numbers: the column less an inset on each side. */
-function itemTextWidth(columns: QuoteTableColumns): number {
-  return columns.item.width - CELL_INSET * 2;
-}
-
-/** Room for wrapped description lines: the column less its left inset. */
-function descriptionTextWidth(columns: QuoteTableColumns): number {
-  return columns.description.width - CELL_INSET;
-}
+const itemTextWidth = quoteItemTextWidth;
+const descriptionTextWidth = quoteDescriptionTextWidth;
 
 export type QuoteDrawLineItem = {
   item: string;
@@ -71,57 +68,13 @@ export function wrapText(
   fontSize: number,
   maxWidth: number,
 ): string[] {
-  const normalized = toWinAnsiText(text).trim().replace(/\s+/g, " ");
-  if (!normalized) {
-    return [];
-  }
-
-  const lines: string[] = [];
-  let remaining = normalized;
-
-  while (remaining) {
-    if (font.widthOfTextAtSize(remaining, fontSize) <= maxWidth) {
-      lines.push(remaining);
-      break;
-    }
-
-    let fitEnd = 0;
-    for (let end = 1; end <= remaining.length; end += 1) {
-      if (
-        font.widthOfTextAtSize(remaining.slice(0, end), fontSize) > maxWidth
-      ) {
-        break;
-      }
-      fitEnd = end;
-    }
-
-    // maxWidth is always a real cell width, but force progress if a single
-    // glyph is somehow wider than the available space.
-    fitEnd = Math.max(1, fitEnd);
-
-    let naturalLineEnd = 0;
-    let naturalNextStart = 0;
-    for (let index = 0; index <= fitEnd && index < remaining.length; index += 1) {
-      const char = remaining[index];
-      if (char === " " && index > 0) {
-        // The space itself is not drawn, so it may sit immediately beyond the
-        // widest fitting prefix.
-        naturalLineEnd = index;
-        naturalNextStart = index + 1;
-      } else if (char === "-" && index + 1 <= fitEnd) {
-        // Keep a hyphen at the end of the preceding line.
-        naturalLineEnd = index + 1;
-        naturalNextStart = index + 1;
-      }
-    }
-
-    const lineEnd = naturalLineEnd || fitEnd;
-    const nextStart = naturalLineEnd ? naturalNextStart : fitEnd;
-    lines.push(remaining.slice(0, lineEnd).trimEnd());
-    remaining = remaining.slice(nextStart).trimStart();
-  }
-
-  return lines;
+  // The quote form wraps its Custom Structure boxes through the same routine
+  // (lib/quote-text-wrap.ts), so they break where this does.
+  return wrapTextLines(
+    text,
+    (piece) => font.widthOfTextAtSize(piece, fontSize),
+    maxWidth,
+  );
 }
 
 function measureDescriptionLines(

@@ -3,25 +3,29 @@
 import {
   createDefaultCostItem,
   getCostItemExtendedTotal,
-  hasCostBreakdown,
   sumCostBreakdown,
 } from "@/lib/quotes/custom-structure";
 import type { CustomStructureCostItem } from "@/lib/quotes/types";
 import { formatQuoteCurrency, parseQuoteNumber } from "@/components/quotes/quote-utils";
 
 const inputClassName =
-  "w-full rounded border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-900 shadow-sm";
+  "block w-full rounded border border-slate-300 bg-white px-1.5 py-0.5 text-xs text-slate-900";
+
+const headerCellClassName =
+  "border-b border-slate-300 bg-slate-50 px-1.5 py-1 text-left text-3xs font-semibold uppercase tracking-wide text-slate-600";
 
 export type CustomStructureCostBreakdownProps = {
   items: CustomStructureCostItem[];
   onChange: (items: CustomStructureCostItem[]) => void;
-  compact?: boolean;
 };
 
+/**
+ * The cost lines of a custom structure, as a small grid. They never print:
+ * their total is the structure's unit price on the quote.
+ */
 export function CustomStructureCostBreakdown({
   items,
   onChange,
-  compact = false,
 }: CustomStructureCostBreakdownProps) {
   function updateItem(
     id: string,
@@ -33,183 +37,99 @@ export function CustomStructureCostBreakdown({
     );
   }
 
-  function addItem() {
-    onChange([...items, createDefaultCostItem()]);
-  }
-
-  function removeItem(id: string) {
-    onChange(items.filter((item) => item.id !== id));
-  }
-
-  const breakdownTotal = sumCostBreakdown(items);
-
   return (
-    <div className={compact ? "space-y-2" : "space-y-3"}>
-      <div className="flex items-center justify-between gap-2">
-        <div>
-          <h4 className="text-xs font-semibold text-slate-900">Cost Breakdown</h4>
-          <p className="text-2xs text-slate-500">
-            Internal only — not shown on customer PDF.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={addItem}
-          className="rounded-lg btn-plain px-2.5 py-1 text-2xs font-semibold"
-        >
-          Add cost line
-        </button>
-      </div>
-
-      {items.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50/60 px-3 py-4 text-center text-2xs text-slate-500">
-          No cost lines yet — add concrete, hatches, castings, etc. to build up
-          the price.
-        </div>
-      ) : (
-        <div className="overflow-x-auto rounded-lg border border-slate-100">
-          <table className="min-w-full text-left text-xs">
-            <thead>
-              <tr className="border-b border-slate-100 bg-slate-50/80 text-2xs uppercase tracking-wide text-slate-500">
-                <th className="min-w-[10rem] px-3 py-2 font-semibold">Item</th>
-                <th className="w-20 px-3 py-2 font-semibold">Qty</th>
-                <th className="w-28 px-3 py-2 font-semibold">Unit Cost</th>
-                <th className="w-28 px-3 py-2 font-semibold">Extended</th>
-                <th className="w-16 px-3 py-2 font-semibold"> </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {items.map((item) => (
-                <tr key={item.id} className="align-top">
-                  <td className="px-3 py-2">
-                    <input
-                      type="text"
-                      value={item.label}
-                      onChange={(event) =>
-                        updateItem(item.id, "label", event.target.value)
-                      }
-                      placeholder="Concrete, hatch, labor..."
-                      className={inputClassName}
-                    />
-                  </td>
-                  <td className="px-3 py-2">
-                    <input
-                      type="text"
-                      value={item.qty}
-                      onChange={(event) =>
-                        updateItem(item.id, "qty", event.target.value)
-                      }
-                      className={`${inputClassName} min-w-0 max-w-[4.5rem]`}
-                    />
-                  </td>
-                  <td className="px-3 py-2">
-                    <input
-                      type="text"
-                      value={item.unitCost}
-                      onChange={(event) =>
-                        updateItem(item.id, "unitCost", event.target.value)
-                      }
-                      placeholder="0.00"
-                      className={inputClassName}
-                    />
-                  </td>
-                  <td className="whitespace-nowrap px-3 py-2 pt-3 font-medium text-slate-700">
-                    {formatQuoteCurrency(getCostItemExtendedTotal(item))}
-                  </td>
-                  <td className="px-3 py-2">
-                    <button
-                      type="button"
-                      onClick={() => removeItem(item.id)}
-                      className="text-2xs font-medium text-red-600 hover:text-red-800"
-                    >
-                      Remove
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-            <tfoot>
-              <tr className="border-t border-slate-200 bg-slate-50/60">
-                <td
-                  colSpan={3}
-                  className="px-3 py-2 text-right text-2xs font-semibold uppercase tracking-wide text-slate-500"
-                >
-                  Breakdown total
-                </td>
-                <td className="whitespace-nowrap px-3 py-2 font-semibold text-slate-900">
-                  {formatQuoteCurrency(breakdownTotal)}
-                </td>
-                <td />
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-      )}
-    </div>
-  );
-}
-
-export type CustomStructurePricingFooterProps = {
-  qty: string;
-  unitPrice: string;
-  costItems: CustomStructureCostItem[];
-  onUnitPriceChange: (value: string) => void;
-};
-
-export function CustomStructurePricingFooter({
-  qty,
-  unitPrice,
-  costItems,
-  onUnitPriceChange,
-}: CustomStructurePricingFooterProps) {
-  const breakdownActive = hasCostBreakdown(costItems);
-  const resolvedUnitPrice = breakdownActive
-    ? sumCostBreakdown(costItems)
-    : parseQuoteNumber(unitPrice);
-  const lineTotal = resolvedUnitPrice * parseQuoteNumber(qty || "1");
-
-  return (
-    <div className="rounded-lg border border-slate-200 bg-slate-50/50 p-3">
-      <div className="grid gap-3 sm:grid-cols-3">
-        <div>
-          <label className="block text-2xs font-medium text-slate-700">
-            Unit Price
-          </label>
-          {breakdownActive ? (
-            <div className="mt-1">
-              <p className="text-sm font-semibold text-slate-900">
-                {formatQuoteCurrency(resolvedUnitPrice)}
-              </p>
-              <p className="text-2xs text-slate-500">
-                Calculated from breakdown
-              </p>
-            </div>
-          ) : (
-            <input
-              type="text"
-              value={unitPrice}
-              onChange={(event) => onUnitPriceChange(event.target.value)}
-              placeholder="32500"
-              className={`${inputClassName} mt-1`}
-            />
-          )}
-        </div>
-        <div>
-          <label className="block text-2xs font-medium text-slate-700">
-            Quantity
-          </label>
-          <p className="mt-1 text-sm font-medium text-slate-900">{qty || "1"}</p>
-        </div>
-        <div>
-          <label className="block text-2xs font-medium text-slate-700">
-            Line Total
-          </label>
-          <p className="mt-1 text-sm font-semibold text-slate-900">
-            {formatQuoteCurrency(lineTotal)}
-          </p>
-        </div>
-      </div>
-    </div>
+    <table
+      className="w-auto border border-slate-300 bg-white text-xs text-slate-900"
+      data-cost-lines
+    >
+      <thead>
+        <tr>
+          <th className={`${headerCellClassName} w-64`}>Item</th>
+          <th className={`${headerCellClassName} w-16`}>Qty</th>
+          <th className={`${headerCellClassName} w-24`}>Unit Cost</th>
+          <th className={`${headerCellClassName} w-24`}>Extended</th>
+          <th className={headerCellClassName}>
+            <span className="sr-only">Remove</span>
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        {items.map((item, index) => (
+          <tr key={item.id}>
+            <td className="px-1.5 py-0.5">
+              <input
+                type="text"
+                value={item.label}
+                onChange={(event) =>
+                  updateItem(item.id, "label", event.target.value)
+                }
+                placeholder="Concrete, hatch, labor..."
+                aria-label={`Cost line ${index + 1} item`}
+                className={inputClassName}
+              />
+            </td>
+            <td className="px-1.5 py-0.5">
+              <input
+                type="text"
+                value={item.qty}
+                onChange={(event) =>
+                  updateItem(item.id, "qty", event.target.value)
+                }
+                aria-label={`Cost line ${index + 1} quantity`}
+                className={inputClassName}
+              />
+            </td>
+            <td className="px-1.5 py-0.5">
+              <input
+                type="text"
+                value={item.unitCost}
+                onChange={(event) =>
+                  updateItem(item.id, "unitCost", event.target.value)
+                }
+                placeholder="0.00"
+                aria-label={`Cost line ${index + 1} unit cost`}
+                className={inputClassName}
+              />
+            </td>
+            <td className="whitespace-nowrap px-1.5 py-0.5">
+              {formatQuoteCurrency(getCostItemExtendedTotal(item))}
+            </td>
+            <td className="px-1.5 py-0.5">
+              <button
+                type="button"
+                onClick={() =>
+                  onChange(items.filter((entry) => entry.id !== item.id))
+                }
+                className="rounded btn-plain px-1.5 py-0.5 text-2xs font-semibold text-red-700"
+              >
+                Remove
+              </button>
+            </td>
+          </tr>
+        ))}
+      </tbody>
+      <tfoot>
+        <tr className="border-t border-slate-300 bg-slate-50">
+          <td className="px-1.5 py-1">
+            <button
+              type="button"
+              onClick={() => onChange([...items, createDefaultCostItem()])}
+              className="rounded btn-plain px-2 py-0.5 text-2xs font-semibold"
+            >
+              + Cost line
+            </button>
+          </td>
+          <td />
+          <td className="px-1.5 py-1 text-3xs font-semibold uppercase tracking-wide text-slate-600">
+            Total
+          </td>
+          <td className="whitespace-nowrap px-1.5 py-1 font-semibold">
+            {formatQuoteCurrency(sumCostBreakdown(items))}
+          </td>
+          <td />
+        </tr>
+      </tfoot>
+    </table>
   );
 }
 

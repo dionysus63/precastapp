@@ -93,6 +93,19 @@ export const DISCOUNT_TABLE_COLUMNS: QuoteTableColumns = {
   total: column(498.7, TABLE_RIGHT_X),
 };
 
+/** Gap between a column line and the text beside it. */
+export const QUOTE_CELL_INSET = CELL_INSET;
+
+/** Room for wrapped item numbers: the column less an inset on each side. */
+export function quoteItemTextWidth(columns: QuoteTableColumns): number {
+  return columns.item.width - CELL_INSET * 2;
+}
+
+/** Room for wrapped description lines: the column less its left inset. */
+export function quoteDescriptionTextWidth(columns: QuoteTableColumns): number {
+  return columns.description.width - CELL_INSET;
+}
+
 /**
  * The gray header band of the item table. The quote templates print the band
  * and the table frame; the column lines and the column names are drawn with

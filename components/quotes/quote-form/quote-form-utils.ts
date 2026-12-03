@@ -11,18 +11,29 @@ import {
   parseQuoteNumber,
   resolveQuoteLineQuantityForStorage,
 } from "@/components/quotes/quote-utils";
-import { serializeCustomStructureConfig } from "@/lib/quotes/custom-structure";
+import { netUnitPrice } from "@/lib/pricing/line-discount";
+import {
+  resolveCustomStructureUnitPrice,
+  serializeCustomStructureConfig,
+} from "@/lib/quotes/custom-structure";
+import { computeLineItemTotal } from "@/lib/quotes/money-rules";
 import type { CustomStructureCostItem } from "@/lib/quotes/types";
-import { richTextHasContent } from "@/lib/rich-text";
 
 export type AddLineModalType = Exclude<QuoteLineItemType, "MISC" | "CATEGORY">;
 
 export type CustomStructureRow = {
   id: string;
   structureNumber: string;
+  /**
+   * Plain text, as typed in the popup. It becomes the line's rich text when
+   * the structure goes onto the quote (the quote PDF prints plain text).
+   */
   description: string;
   qty: string;
+  /** The list price: what the structure bills at before any discount. */
   unitPrice: string;
+  /** A discount typed for this structure, in percent; blank for none. */
+  discountPercent?: string;
   weight: string;
   yards: string;
   costItems: CustomStructureCostItem[];
@@ -84,6 +95,36 @@ export function createDefaultCustomStructureRow(
   };
 }
 
+/** What a row of the popup bills at each, before and after its discount. */
+export function customStructureRowPrices(row: CustomStructureRow): {
+  listPrice: number;
+  netPrice: number;
+  total: number;
+} {
+  const listPrice = parseQuoteNumber(
+    resolveCustomStructureUnitPrice(row.unitPrice, row.costItems),
+  );
+  const netPrice = netUnitPrice(listPrice, row.discountPercent);
+  return {
+    listPrice,
+    netPrice,
+    total: computeLineItemTotal(parseQuoteNumber(row.qty || "1"), netPrice),
+  };
+}
+
+/**
+ * The discount of a row of the popup as a quote line carries it: a blank box
+ * is no discount of its own, anything typed is this line's own discount.
+ */
+export function customStructureRowDiscount(
+  row: CustomStructureRow,
+): Pick<EditableQuoteLineItem, "discountPercent" | "discountTyped"> {
+  const text = (row.discountPercent ?? "").trim();
+  return text
+    ? { discountPercent: text, discountTyped: true }
+    : { discountPercent: undefined, discountTyped: false };
+}
+
 export function renumberLineItems(items: EditableQuoteLineItem[]) {
   return items.map((item, index) => ({
     ...item,
@@ -93,7 +134,7 @@ export function renumberLineItems(items: EditableQuoteLineItem[]) {
 
 export function isBlankCustomStructureRow(row: CustomStructureRow): boolean {
   return (
-    !richTextHasContent(row.description) &&
+    !row.description.trim() &&
     !row.unitPrice.trim() &&
     !row.weight.trim() &&
     !row.yards.trim() &&

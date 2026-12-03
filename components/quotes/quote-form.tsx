@@ -1387,17 +1387,19 @@ export function QuoteForm({
       {addModalType ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
           <div
-            className={`w-full rounded-xl border border-slate-200 bg-white shadow-lg ${
+            className={`rounded-xl border border-slate-200 bg-white shadow-lg ${
               addModalType === "CUSTOM_STRUCTURE"
-                ? "flex max-h-[90vh] max-w-5xl flex-col"
+                ? // As wide as the quote's item table it holds.
+                  "flex max-h-[90vh] w-fit max-w-full flex-col"
                 : addModalType === "STOCK_PRODUCT"
-                  ? "flex max-h-[90vh] max-w-3xl flex-col"
-                  : "max-w-lg p-4"
+                  ? "flex max-h-[90vh] w-full max-w-3xl flex-col"
+                  : "w-full max-w-lg p-4"
             }`}
           >
             {addModalType === "CUSTOM_STRUCTURE" ? (
               <AddCustomStructurePanel
                 jobId={jobId}
+                quotePrintsDiscounts={showDiscount && hasDiscountedLine}
                 customStructureRows={customStructureRows}
                 setCustomStructureRows={setCustomStructureRows}
                 onOpenImport={openCustomStructureImport}
@@ -1473,6 +1475,7 @@ export function QuoteForm({
       {editingCustomStructureDraft ? (
         <EditCustomStructureDialog
           draft={editingCustomStructureDraft}
+          printsDiscounts={showDiscount && hasDiscountedLine}
           onFieldChange={updateEditingCustomStructureDraft}
           onCostItemsChange={updateEditingCustomStructureCostItems}
           onCancel={closeEditCustomStructureLine}

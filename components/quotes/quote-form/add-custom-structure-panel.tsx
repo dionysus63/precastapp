@@ -1,27 +1,24 @@
 "use client";
 
 import type { Dispatch, SetStateAction } from "react";
-import {
-  CustomStructureCostBreakdown,
-  CustomStructurePricingFooter,
-} from "@/components/quotes/custom-structure-cost-breakdown";
-import { RichTextEditor } from "@/components/ui/rich-text-editor";
-import {
-  formatQuoteCurrency,
-  parseQuoteNumber,
-  quoteInputClassName,
-} from "@/components/quotes/quote-utils";
-import { resolveCustomStructureUnitPrice } from "@/lib/quotes/custom-structure";
+import { CustomStructureQuoteTable } from "@/components/quotes/quote-form/custom-structure-quote-table";
+import { formatQuoteCurrency } from "@/components/quotes/quote-utils";
+import { normalizeDiscountPercent } from "@/lib/pricing/line-discount";
 import type { CustomStructureCostItem } from "@/lib/quotes/types";
 import {
   createDefaultCustomStructureRow,
+  customStructureRowPrices,
   type CustomStructureRow,
   type CustomStructureRowField,
 } from "@/components/quotes/quote-form/quote-form-utils";
 
-/** Body of the add-line modal for "Custom Structure" (multi-row editor). */
+/**
+ * Body of the add-line modal for "Custom Structure": the structures are
+ * typed into the quote's own item table, as they will print.
+ */
 export function AddCustomStructurePanel({
   jobId,
+  quotePrintsDiscounts,
   customStructureRows,
   setCustomStructureRows,
   onOpenImport,
@@ -39,6 +36,8 @@ export function AddCustomStructurePanel({
   onAdd,
 }: {
   jobId: string;
+  /** The quote prints its List Price / Disc % / Net Price table. */
+  quotePrintsDiscounts: boolean;
   customStructureRows: CustomStructureRow[];
   setCustomStructureRows: Dispatch<SetStateAction<CustomStructureRow[]>>;
   onOpenImport: () => Promise<void>;
@@ -62,63 +61,47 @@ export function AddCustomStructurePanel({
   onCancel: () => void;
   onAdd: () => void;
 }) {
+  // A discount typed here prints the discount table too, so the popup does
+  // not flip back to the standard table while its Disc % box is in use.
+  const printsDiscounts =
+    quotePrintsDiscounts ||
+    customStructureRows.some(
+      (row) => normalizeDiscountPercent(row.discountPercent) > 0,
+    );
+
   return (
     <>
-      <div className="border-b border-slate-100 px-4 py-4">
-        <h3 className="text-sm font-semibold text-slate-900">
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-4 py-3">
+        <h3 className="mr-auto text-sm font-semibold text-slate-900">
           Add Custom Structure
         </h3>
-        <p className="mt-1 text-xs text-slate-500">
-          Job-specific structures with optional internal cost breakdown.
-          Breakdown totals auto-calculate the unit price.
-        </p>
+        {jobId ? (
+          <button
+            type="button"
+            onClick={() => void onOpenImport()}
+            className="rounded-md btn-plain px-2.5 py-1 text-2xs font-semibold"
+          >
+            Import from job structures
+          </button>
+        ) : null}
+        <button
+          type="button"
+          onClick={() => {
+            setCustomPasteOpen((current) => !current);
+            setCustomPasteError(null);
+          }}
+          className="rounded-md btn-plain px-2.5 py-1 text-2xs font-semibold"
+        >
+          Paste from Excel
+        </button>
       </div>
-      <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-xs font-medium text-slate-700">
-            {customStructureRows.length} structure
-            {customStructureRows.length === 1 ? "" : "s"}
-          </p>
-          <div className="flex flex-wrap items-center gap-2">
-            {jobId ? (
-              <button
-                type="button"
-                onClick={() => void onOpenImport()}
-                className="rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1 text-2xs font-semibold text-sky-700 hover:bg-sky-100"
-              >
-                Import from job structures
-              </button>
-            ) : null}
-            <button
-              type="button"
-              onClick={() => {
-                setCustomPasteOpen((current) => !current);
-                setCustomPasteError(null);
-              }}
-              className="rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1 text-2xs font-semibold text-sky-700 hover:bg-sky-100"
-            >
-              Paste from Excel
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                setCustomStructureRows((current) => [
-                  ...current,
-                  createDefaultCustomStructureRow(current),
-                ])
-              }
-              className="rounded-lg btn-plain px-2.5 py-1 text-2xs font-semibold"
-            >
-              Add another structure
-            </button>
-          </div>
-        </div>
+      <div className="flex-1 space-y-2 overflow-y-auto px-4 py-3">
         {customPasteOpen ? (
-          <div className="rounded-xl border border-sky-200 bg-sky-50/40 p-3">
+          <div className="rounded-md border border-slate-300 bg-slate-50 p-3">
             <p className="text-2xs font-medium text-slate-700">
-              Paste cells from Excel — include the header row.
-              Recognized columns: Structure #, Description, Qty, Unit
-              Price, Weight, Yards.
+              Paste cells from Excel, with the header row. Recognized
+              columns: Structure #, Description, Qty, Unit Price, Weight,
+              Yards.
             </p>
             <textarea
               rows={5}
@@ -130,7 +113,7 @@ export function AddCustomStructurePanel({
               placeholder={
                 "Structure #\tDescription\tQty\tUnit Price\tWeight\tYards\nCS-1\tCustom 8'x12' valve vault\t2\t32500\t28500\t9.2"
               }
-              className="mt-2 block w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 font-mono text-2xs text-slate-900"
+              className="mt-2 block w-full rounded border border-slate-300 bg-white px-2 py-1.5 font-mono text-2xs text-slate-900"
             />
             {customPasteError ? (
               <p className="mt-2 text-2xs font-medium text-red-600">
@@ -142,7 +125,7 @@ export function AddCustomStructurePanel({
                 type="button"
                 onClick={onPaste}
                 disabled={!customPasteText.trim()}
-                className="rounded-lg btn-main px-2.5 py-1 text-2xs font-semibold disabled:opacity-40"
+                className="rounded-md btn-main px-2.5 py-1 text-2xs font-semibold disabled:opacity-40"
               >
                 Add pasted structures
               </button>
@@ -152,179 +135,54 @@ export function AddCustomStructurePanel({
                   setCustomPasteOpen(false);
                   setCustomPasteError(null);
                 }}
-                className="rounded-lg btn-plain px-2.5 py-1 text-2xs font-semibold"
+                className="rounded-md btn-plain px-2.5 py-1 text-2xs font-semibold"
               >
                 Cancel
               </button>
             </div>
           </div>
         ) : null}
-        {customStructureRows.map((row, rowIndex) => (
-          <div
-            key={row.id}
-            className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
-          >
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="grid flex-1 gap-3 sm:grid-cols-[minmax(8rem,1fr)_5rem]">
-                <div>
-                  <label className="block text-2xs font-medium text-slate-700">
-                    Structure #
-                  </label>
-                  <input
-                    type="text"
-                    value={row.structureNumber}
-                    onChange={(event) =>
-                      updateCustomStructureRow(
-                        row.id,
-                        "structureNumber",
-                        event.target.value,
-                      )
-                    }
-                    className={`${quoteInputClassName} mt-1`}
-                  />
-                </div>
-                <div>
-                  <label className="block text-2xs font-medium text-slate-700">
-                    Qty
-                  </label>
-                  <input
-                    type="text"
-                    value={row.qty}
-                    onChange={(event) =>
-                      updateCustomStructureRow(
-                        row.id,
-                        "qty",
-                        event.target.value,
-                      )
-                    }
-                    className={`${quoteInputClassName} mt-1`}
-                  />
-                </div>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => duplicateCustomStructureRow(row.id)}
-                  className="rounded-lg btn-plain px-2 py-1 text-2xs font-semibold"
-                >
-                  Duplicate
-                </button>
-                {customStructureRows.length > 1 ? (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setCustomStructureRows((current) =>
-                        current.filter((entry) => entry.id !== row.id),
-                      )
-                    }
-                    className="rounded-lg border border-red-200 px-2 py-1 text-2xs font-semibold text-red-600 hover:bg-red-50"
-                  >
-                    Remove
-                  </button>
-                ) : null}
-              </div>
-            </div>
 
-            <div>
-              <label className="block text-2xs font-medium text-slate-700">
-                Description
-              </label>
-              <div className="mt-1">
-                <RichTextEditor
-                  value={row.description}
-                  onChange={(value) =>
-                    updateCustomStructureRow(
-                      row.id,
-                      "description",
-                      value,
-                    )
-                  }
-                  placeholder="Custom 8'x12' valve vault with aluminum hatch"
-                  minHeightClassName="min-h-[5.5rem]"
-                />
-              </div>
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <label className="block text-2xs font-medium text-slate-700">
-                  Weight (lb)
-                </label>
-                <input
-                  type="text"
-                  value={row.weight}
-                  onChange={(event) =>
-                    updateCustomStructureRow(
-                      row.id,
-                      "weight",
-                      event.target.value,
-                    )
-                  }
-                  placeholder="28500"
-                  className={`${quoteInputClassName} mt-1`}
-                />
-              </div>
-              <div>
-                <label className="block text-2xs font-medium text-slate-700">
-                  Yards
-                </label>
-                <input
-                  type="text"
-                  value={row.yards}
-                  onChange={(event) =>
-                    updateCustomStructureRow(
-                      row.id,
-                      "yards",
-                      event.target.value,
-                    )
-                  }
-                  placeholder="9.2"
-                  className={`${quoteInputClassName} mt-1`}
-                />
-                <p className="mt-1 text-2xs text-slate-500">
-                  Used for production and delivery planning.
-                </p>
-              </div>
-            </div>
-
-            <CustomStructureCostBreakdown
-              items={row.costItems}
-              onChange={(costItems) =>
-                updateCustomStructureRowCostItems(row.id, costItems)
-              }
-            />
-
-            <CustomStructurePricingFooter
-              qty={row.qty}
-              unitPrice={row.unitPrice}
-              costItems={row.costItems}
-              onUnitPriceChange={(value) =>
-                updateCustomStructureRow(row.id, "unitPrice", value)
-              }
-            />
-
-            {rowIndex < customStructureRows.length - 1 ? (
-              <div className="border-b border-slate-100 pt-1" />
-            ) : null}
-          </div>
-        ))}
+        <p className="text-3xs font-semibold uppercase tracking-wide text-slate-600">
+          As it prints on the quote
+        </p>
+        <CustomStructureQuoteTable
+          rows={customStructureRows}
+          printsDiscounts={printsDiscounts}
+          onFieldChange={updateCustomStructureRow}
+          onCostItemsChange={updateCustomStructureRowCostItems}
+          onDuplicate={duplicateCustomStructureRow}
+          onRemove={
+            customStructureRows.length > 1
+              ? (id) =>
+                  setCustomStructureRows((current) =>
+                    current.filter((entry) => entry.id !== id),
+                  )
+              : undefined
+          }
+        />
+        <button
+          type="button"
+          onClick={() =>
+            setCustomStructureRows((current) => [
+              ...current,
+              createDefaultCustomStructureRow(current),
+            ])
+          }
+          className="rounded-md btn-plain px-2.5 py-1 text-2xs font-semibold"
+        >
+          + Add another structure
+        </button>
       </div>
-      <div className="flex items-center justify-between gap-3 border-t border-slate-100 px-4 py-3">
+      <div className="flex items-center justify-between gap-3 border-t border-slate-200 px-4 py-3">
         <p className="text-xs text-slate-600">
           Combined total:{" "}
           <span className="font-semibold text-slate-900">
             {formatQuoteCurrency(
-              customStructureRows.reduce((sum, row) => {
-                const unitPrice = parseQuoteNumber(
-                  resolveCustomStructureUnitPrice(
-                    row.unitPrice,
-                    row.costItems,
-                  ),
-                );
-                return (
-                  sum + unitPrice * parseQuoteNumber(row.qty || "1")
-                );
-              }, 0),
+              customStructureRows.reduce(
+                (sum, row) => sum + customStructureRowPrices(row).total,
+                0,
+              ),
             )}
           </span>
         </p>
@@ -332,14 +190,14 @@ export function AddCustomStructurePanel({
           <button
             type="button"
             onClick={onCancel}
-            className="rounded-lg btn-plain px-3 py-1.5 text-xs font-semibold"
+            className="rounded-md btn-plain px-3 py-1.5 text-xs font-semibold"
           >
             Cancel
           </button>
           <button
             type="button"
             onClick={onAdd}
-            className="rounded-lg btn-main px-3 py-1.5 text-xs font-semibold"
+            className="rounded-md btn-main px-3 py-1.5 text-xs font-semibold"
           >
             Add to Quote
           </button>
