@@ -125,11 +125,6 @@ export function QuoteLineItemsSection({
       onClick: onOpenRectStructureWorkbook,
     },
     {
-      label: "Configurable Structure",
-      hint: "A structure from the catalog. It needs a job-specific cut sheet after award.",
-      onClick: () => onOpenAddModal("CONFIGURABLE_STRUCTURE"),
-    },
-    {
       label: "Custom Structure",
       hint: "A one-off structure with its own details, cut sheets and submittals.",
       onClick: () => onOpenAddModal("CUSTOM_STRUCTURE"),
