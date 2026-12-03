@@ -58,12 +58,22 @@ export const PREVIEW_BESIDE_INPUTS_MIN_WIDTH = 1600;
  * give way to the scrollbar now.
  *
  * Below 1600px there is no room for both: the inputs keep the standard
- * column they were laid out for, and the preview is either stacked underneath
- * (`portraitPreviewPaneClassName`) or opened over the right side of the
- * window on request (`portraitPreviewDrawerPaneClassName`).
+ * column they were laid out for, and the preview is opened over the right
+ * side of the window on request (`portraitPreviewDrawerPaneClassName`).
  */
 export const portraitPreviewSplitClassName =
   "grid items-start gap-5 max-[1600px]:max-w-7xl min-[1600px]:[--preview-room:calc(100vw_-_17.5rem)] min-[1600px]:grid-cols-[min(calc(var(--preview-room)_*_0.4),calc((100vh_-_var(--app-header-height)_-_7.3125rem)_*_0.773_+_1.625rem),max(24rem,calc(var(--preview-room)_-_57rem_*_var(--text-scale)_-_1.25rem)))_minmax(0,1fr)]";
+
+/**
+ * The same split for a form whose table has more columns than the ticket
+ * editor's (the quote form's lines: list price, discount, net price, weight,
+ * total). It leaves the inputs 64.5rem instead of 57rem, which is what that
+ * table needs to show every column without scrolling sideways on a 1920px
+ * window (200% Windows scale); the preview there is about 100px narrower for
+ * it. From about 2100px up the two splits are the same.
+ */
+export const portraitPreviewWideInputsSplitClassName =
+  "grid items-start gap-5 max-[1600px]:max-w-7xl min-[1600px]:[--preview-room:calc(100vw_-_17.5rem)] min-[1600px]:grid-cols-[min(calc(var(--preview-room)_*_0.4),calc((100vh_-_var(--app-header-height)_-_7.3125rem)_*_0.773_+_1.625rem),max(24rem,calc(var(--preview-room)_-_64.5rem_*_var(--text-scale)_-_1.25rem)))_minmax(0,1fr)]";
 
 /**
  * The preview column beside the inputs: it comes after the inputs in the
@@ -75,13 +85,6 @@ export const portraitPreviewSplitClassName =
  */
 const previewBesideInputsClassName =
   "min-w-0 min-[1600px]:order-first min-[1600px]:sticky min-[1600px]:top-[calc(var(--app-header-height)_-_1px)] min-[1600px]:max-h-[calc(100vh_-_var(--app-header-height)_-_0.875rem)] min-[1600px]:overflow-y-auto";
-
-/**
- * The preview column that stacks under the inputs on a narrow window. Out of
- * sight there until the page is scrolled to its end, so a screen people work
- * on with a narrow window should use the drawer below instead.
- */
-export const portraitPreviewPaneClassName = `${previewBesideInputsClassName} max-[1600px]:w-full max-[1600px]:max-w-3xl`;
 
 /**
  * "PDF | details" for a screen that only shows a saved document (a purchase

@@ -276,7 +276,9 @@ export function buildQuoteLineItemsInput(
       ? parseQuoteNumber(line.weight)
       : null,
     yards: line.yards.trim() ? parseQuoteNumber(line.yards) : null,
-    taxable: line.taxable,
+    // The form has no per-line tax choice: the quote's tax rate applies to
+    // every billable line (a category, note or page break bills nothing).
+    taxable: !isNonBillableLineItem(line.type),
     total: isCategoryLineItem(line.type) ? 0 : getLineItemTotal(line),
     statusNote: line.statusNote ?? null,
     notes: null,

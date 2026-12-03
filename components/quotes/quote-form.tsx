@@ -24,8 +24,10 @@ import {
 } from "@/app/quotes/actions";
 import { SectionCard } from "@/components/dashboard/section-card";
 import {
-  portraitPreviewPaneClassName,
-  portraitPreviewSplitClassName,
+  isPreviewBesideInputs,
+  portraitPreviewDrawerPaneClassName,
+  portraitPreviewWideInputsSplitClassName,
+  previewDrawerOnlyClassName,
 } from "@/components/common/live-pdf-preview";
 import { useStoredFlag } from "@/lib/hooks/use-stored-flag";
 import { useUnsavedChangesWarning } from "@/lib/hooks/use-unsaved-changes-warning";
@@ -38,7 +40,6 @@ import {
   type QuoteFormPriceListOption,
   type QuoteFormProductOption,
   type QuoteFormServiceOption,
-  type QuoteLineItemType,
   type QuoteStatus,
   type QuoteType,
   DEFAULT_QUOTE_TAX_RATE,
@@ -48,7 +49,6 @@ import {
   type QuoteFormCustomerContactOption,
   quoteEstimatorFormOptions,
   quoteLineItemTypeLabels,
-  quoteLineItemTypeOptions,
   quoteTermsFormOptions,
 } from "@/components/quotes/quote-utils";
 import { BackButton } from "@/components/dashboard/back-button";
@@ -255,6 +255,34 @@ export function QuoteForm({
     "precastapp:quote-form-preview-hidden",
     false,
   );
+  // On a window too narrow for both, the preview opens over the right side
+  // of the window when asked for, and closes again without being remembered.
+  const [previewDrawerOpen, setPreviewDrawerOpen] = useState(false);
+  useEffect(() => {
+    if (!previewDrawerOpen) {
+      return;
+    }
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setPreviewDrawerOpen(false);
+      }
+    }
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [previewDrawerOpen]);
+
+  function showPreview() {
+    setPreviewHidden(false);
+    setPreviewDrawerOpen(!isPreviewBesideInputs());
+  }
+
+  function hidePreview() {
+    if (isPreviewBesideInputs()) {
+      setPreviewHidden(true);
+    }
+    setPreviewDrawerOpen(false);
+  }
+
   // Back-pill guard: client-side navigation skips beforeunload, so the pill
   // opens this dialog instead when there are unsaved changes.
   const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
@@ -479,8 +507,6 @@ export function QuoteForm({
     initialValues?.taxRate ?? String(initialTaxRate),
   );
   const [flashMessage, setFlashMessage] = useState<FlashMessage | null>(null);
-  const [activeLineType, setActiveLineType] =
-    useState<QuoteLineItemType>("STOCK_PRODUCT");
   const [addModalType, setAddModalType] = useState<AddLineModalType | null>(
     null,
   );
@@ -521,13 +547,6 @@ export function QuoteForm({
   const [serviceUnitPrice, setServiceUnitPrice] = useState(
     String(serviceOptionsState[0]?.defaultUnitPrice ?? 0),
   );
-  const [serviceTaxable, setServiceTaxable] = useState(
-    serviceOptionsState[0]?.taxable ?? false,
-  );
-
-  const activeHint =
-    quoteLineItemTypeOptions.find((option) => option.value === activeLineType)
-      ?.hint ?? "";
 
   const taxRatePercent = useMemo(() => {
     const parsed = Number.parseFloat(taxRate.replace(/[^0-9.]/g, ""));
@@ -855,7 +874,6 @@ export function QuoteForm({
   } = useCustomStructureBuilder({ lineItems, jobId, showFlash, addLineItems });
 
   function openAddModal(type: AddLineModalType) {
-    setActiveLineType(type);
     setAddModalType(type);
 
     if (type === "CONFIGURABLE_STRUCTURE") {
@@ -882,7 +900,6 @@ export function QuoteForm({
       if (service) {
         setServiceDescription(service.description);
         setServiceUnitPrice(String(service.defaultUnitPrice));
-        setServiceTaxable(service.taxable);
         setServiceUnit(service.unit);
       }
     }
@@ -1056,7 +1073,7 @@ export function QuoteForm({
       unitPrice: serviceUnitPrice || "0",
       weight: "",
       yards: "",
-      taxable: serviceTaxable,
+      taxable: true,
       productId: service?.id ?? null,
     });
   }
@@ -1096,7 +1113,6 @@ export function QuoteForm({
 
     setServiceDescription(service.description);
     setServiceUnitPrice(String(service.defaultUnitPrice));
-    setServiceTaxable(service.taxable);
     setServiceUnit(service.unit);
   }
 
@@ -1118,8 +1134,7 @@ export function QuoteForm({
     // The page is full width for the preview; with the preview hidden the
     // form goes back to the standard column it was laid out for.
     <div className={previewHidden ? standardPageWidthClassName : undefined}>
-    {backHref || previewHidden ? (
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="flex flex-wrap items-center justify-between gap-2">
         {backHref ? (
           <BackButton
             href={backHref}
@@ -1134,17 +1149,20 @@ export function QuoteForm({
         ) : (
           <span />
         )}
-        {previewHidden ? (
+        {previewHidden || !previewDrawerOpen ? (
+          // Hidden by choice: offered at every width. Not hidden: only a
+          // narrow window needs it, where the preview waits to be opened.
           <button
             type="button"
-            onClick={() => setPreviewHidden(false)}
-            className="rounded-md btn-plain px-3 py-1.5 text-xs font-medium"
+            onClick={showPreview}
+            className={`rounded-md btn-plain px-3 py-1.5 text-xs font-medium ${
+              previewHidden ? "" : previewDrawerOnlyClassName
+            }`}
           >
             Show quote preview
           </button>
         ) : null}
-      </div>
-    ) : null}
+    </div>
 
     {showLeaveConfirm && backHref ? (
       <QuoteFormLeaveDialog
@@ -1163,9 +1181,7 @@ export function QuoteForm({
     ) : null}
 
     <div
-      className={`${backHref || previewHidden ? "mt-4" : ""} ${
-        previewHidden ? "" : portraitPreviewSplitClassName
-      }`}
+      className={`mt-4 ${previewHidden ? "" : portraitPreviewWideInputsSplitClassName}`}
     >
     <form
       onSubmit={handleSubmit}
@@ -1224,8 +1240,6 @@ export function QuoteForm({
 
       <div className="space-y-4">
           <QuoteLineItemsSection
-            activeLineType={activeLineType}
-            activeHint={activeHint}
             onOpenAddModal={openAddModal}
             onOpenRingBuilder={() => setRingBuilderModalOpen(true)}
             onOpenPipeModal={setPipeModalType}
@@ -1448,8 +1462,6 @@ export function QuoteForm({
                 onServiceUnitChange={setServiceUnit}
                 serviceUnitPrice={serviceUnitPrice}
                 onServiceUnitPriceChange={setServiceUnitPrice}
-                serviceTaxable={serviceTaxable}
-                onServiceTaxableChange={setServiceTaxable}
                 onCancel={closeAddModal}
                 onAdd={handleAddService}
               />
@@ -1495,7 +1507,10 @@ export function QuoteForm({
       ) : null}
     </form>
     {previewHidden ? null : (
-      <div className={portraitPreviewPaneClassName}>
+      <div
+        className={portraitPreviewDrawerPaneClassName(previewDrawerOpen)}
+        data-preview-drawer={previewDrawerOpen ? "open" : "closed"}
+      >
         <QuoteLivePreview
           quoteId={quoteId}
           quoteNumber={quoteNumber}
@@ -1517,7 +1532,7 @@ export function QuoteForm({
           lineItems={lineItems}
           taxRatePercent={taxRatePercent}
           showDiscount={showDiscount}
-          onHide={() => setPreviewHidden(true)}
+          onHide={hidePreview}
         />
       </div>
     )}

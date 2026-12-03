@@ -2,7 +2,11 @@
 
 import { useMemo } from "react";
 import { renderQuoteDraftPreview } from "@/app/quotes/preview-actions";
-import { LivePdfPreview } from "@/components/common/live-pdf-preview";
+import {
+  LivePdfPreview,
+  previewBesideOnlyClassName,
+  previewDrawerOnlyClassName,
+} from "@/components/common/live-pdf-preview";
 import { buildQuoteLineItemsInput } from "@/components/quotes/quote-form/quote-form-utils";
 import type { EditableQuoteLineItem } from "@/components/quotes/quote-utils";
 import type { QuoteDraftPreviewInput } from "@/lib/quote-draft-preview";
@@ -109,14 +113,22 @@ export function QuoteLivePreview({
       load={loadQuotePreview}
       emptyNote="The quote shows here."
       loadingNote="Filling the quote…"
+      zoomScreen="quote-form"
       actions={
         <button
           type="button"
           onClick={onHide}
-          title="Hide the quote preview and give the form the whole width"
           className="rounded btn-plain px-2 py-0.5 text-2xs font-semibold"
         >
-          Hide preview
+          {/* Beside the form it is put away for good (remembered on this
+              computer); opened over it on a narrow window it just closes. */}
+          <span
+            className={previewBesideOnlyClassName}
+            title="Hide the quote preview and give the form the whole width"
+          >
+            Hide preview
+          </span>
+          <span className={previewDrawerOnlyClassName}>Close preview</span>
         </button>
       }
     />

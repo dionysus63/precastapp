@@ -230,8 +230,6 @@ export function AddServicePanel({
   onServiceUnitChange,
   serviceUnitPrice,
   onServiceUnitPriceChange,
-  serviceTaxable,
-  onServiceTaxableChange,
   onCancel,
   onAdd,
 }: {
@@ -246,8 +244,6 @@ export function AddServicePanel({
   onServiceUnitChange: (value: string) => void;
   serviceUnitPrice: string;
   onServiceUnitPriceChange: (value: string) => void;
-  serviceTaxable: boolean;
-  onServiceTaxableChange: (value: boolean) => void;
   onCancel: () => void;
   onAdd: () => void;
 }) {
@@ -325,21 +321,6 @@ export function AddServicePanel({
             }
             className={quoteInputClassName}
           />
-        </div>
-        <div>
-          <label className="block text-xs font-medium text-slate-700">
-            Taxable
-          </label>
-          <select
-            value={serviceTaxable ? "yes" : "no"}
-            onChange={(event) =>
-              onServiceTaxableChange(event.target.value === "yes")
-            }
-            className={quoteInputClassName}
-          >
-            <option value="yes">Yes</option>
-            <option value="no">No</option>
-          </select>
         </div>
       </div>
       <div className="mt-4 flex justify-end gap-2">

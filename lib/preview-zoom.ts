@@ -42,6 +42,7 @@ export const PREVIEW_ZOOM_SCREENS = {
   "ticket-editor": "the new and edit ticket screens",
   "purchase-orders": "the purchase order screens",
   "quick-build": "the Quick Build screens",
+  "quote-form": "the new and edit quote screens",
   "quote-preview": "the quote preview screen",
   "drill-sheet-preview": "the drill sheet preview screen",
   "ticket-preview": "the ticket preview screens",
