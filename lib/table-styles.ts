@@ -93,7 +93,7 @@ export const tableInlineInputClassName =
   "rounded-sm border border-transparent bg-transparent px-1.5 py-0.5 text-xs text-slate-900 placeholder:text-slate-300 hover:border-slate-200 focus:bg-white focus:outline-none focus:ring-2 focus:ring-inset focus:ring-sky-500";
 
 export const tableCellTextareaClassName =
-  "block w-full min-w-[18rem] resize-none whitespace-pre-wrap border-0 bg-transparent px-2 py-1.5 text-sm leading-snug text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-inset focus:ring-sky-500";
+  "block w-full min-w-[15rem] resize-none whitespace-pre-wrap border-0 bg-transparent px-2 py-1.5 text-sm leading-snug text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-inset focus:ring-sky-500";
 
 /**
  * The actions in a table row (Edit, View PDF, Print, Delete…): small boxed

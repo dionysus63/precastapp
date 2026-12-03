@@ -23,7 +23,15 @@ import {
   type QuoteSaveDestination,
 } from "@/app/quotes/actions";
 import { SectionCard } from "@/components/dashboard/section-card";
+import {
+  isPreviewBesideInputs,
+  portraitPreviewDrawerPaneClassName,
+  portraitPreviewWideInputsSplitClassName,
+  previewDrawerOnlyClassName,
+} from "@/components/common/live-pdf-preview";
+import { useStoredFlag } from "@/lib/hooks/use-stored-flag";
 import { useUnsavedChangesWarning } from "@/lib/hooks/use-unsaved-changes-warning";
+import { standardPageWidthClassName } from "@/lib/page-width";
 import {
   type EditableQuoteLineItem,
   type QuoteFormCustomerOption,
@@ -32,7 +40,6 @@ import {
   type QuoteFormPriceListOption,
   type QuoteFormProductOption,
   type QuoteFormServiceOption,
-  type QuoteLineItemType,
   type QuoteStatus,
   type QuoteType,
   DEFAULT_QUOTE_TAX_RATE,
@@ -42,7 +49,6 @@ import {
   type QuoteFormCustomerContactOption,
   quoteEstimatorFormOptions,
   quoteLineItemTypeLabels,
-  quoteLineItemTypeOptions,
   quoteTermsFormOptions,
 } from "@/components/quotes/quote-utils";
 import { BackButton } from "@/components/dashboard/back-button";
@@ -80,6 +86,7 @@ import {
   createLineId,
   productMeasureInputValue,
   renumberLineItems,
+  QUOTE_NEEDS_JOB_MESSAGE,
   validateQuoteForm,
   type AddLineModalType,
   type FlashMessage,
@@ -96,6 +103,7 @@ import { useCustomStructureBuilder } from "@/components/quotes/quote-form/use-cu
 import { useCustomStructureLineEditor } from "@/components/quotes/quote-form/use-custom-structure-line-editor";
 import { QuoteFormLeaveDialog } from "@/components/quotes/quote-form/quote-form-leave-dialog";
 import { QuoteFormStickyHeader } from "@/components/quotes/quote-form/quote-form-sticky-header";
+import { QuoteLivePreview } from "@/components/quotes/quote-form/quote-live-preview";
 import { QuoteLineItemsSection } from "@/components/quotes/quote-form/quote-line-items-section";
 import {
   QuoteJobContactFields,
@@ -155,6 +163,8 @@ type QuoteFormProps = {
   /** The standard discount of each product group and its products. */
   discountPricing?: QuoteDiscountPricing;
   quoteId?: string;
+  /** The quote being edited, shown on the live preview pane. */
+  quoteNumber?: string;
   initialValues?: QuoteFormInitialValues;
   /**
    * A new quote that starts with lines already on it (a job's Quick Build
@@ -193,6 +203,7 @@ export function QuoteForm({
   taxonomy = [],
   discountPricing,
   quoteId,
+  quoteNumber,
   initialValues,
   initialLineItems,
   initialLinesNote = null,
@@ -240,6 +251,39 @@ export function QuoteForm({
     () => !initialValues && Boolean(initialLineItems?.length),
   );
   useUnsavedChangesWarning(isDirty);
+  // The live quote PDF beside the form; hiding it is remembered per PC.
+  const [previewHidden, setPreviewHidden] = useStoredFlag(
+    "precastapp:quote-form-preview-hidden",
+    false,
+  );
+  // On a window too narrow for both, the preview opens over the right side
+  // of the window when asked for, and closes again without being remembered.
+  const [previewDrawerOpen, setPreviewDrawerOpen] = useState(false);
+  useEffect(() => {
+    if (!previewDrawerOpen) {
+      return;
+    }
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setPreviewDrawerOpen(false);
+      }
+    }
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [previewDrawerOpen]);
+
+  function showPreview() {
+    setPreviewHidden(false);
+    setPreviewDrawerOpen(!isPreviewBesideInputs());
+  }
+
+  function hidePreview() {
+    if (isPreviewBesideInputs()) {
+      setPreviewHidden(true);
+    }
+    setPreviewDrawerOpen(false);
+  }
+
   // Back-pill guard: client-side navigation skips beforeunload, so the pill
   // opens this dialog instead when there are unsaved changes.
   const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
@@ -303,11 +347,13 @@ export function QuoteForm({
   const [selectedJobLabel, setSelectedJobLabel] = useState(
     initialJob?.label ?? "",
   );
+  // Both are the job's own values once a job is picked; a quote saved before
+  // every quote needed a job still shows what was typed on it.
   const [jobNumber, setJobNumber] = useState(
-    initialValues?.jobNumber ?? initialJob?.jobNumber ?? "",
+    initialJob?.jobNumber ?? initialValues?.jobNumber ?? "",
   );
   const [projectName, setProjectName] = useState(
-    initialValues?.projectName ?? initialJob?.projectName ?? "",
+    initialJob?.projectName ?? initialValues?.projectName ?? "",
   );
   const [scopeLabel, setScopeLabel] = useState(
     initialValues?.scopeLabel ?? "",
@@ -464,8 +510,6 @@ export function QuoteForm({
     initialValues?.taxRate ?? String(initialTaxRate),
   );
   const [flashMessage, setFlashMessage] = useState<FlashMessage | null>(null);
-  const [activeLineType, setActiveLineType] =
-    useState<QuoteLineItemType>("STOCK_PRODUCT");
   const [addModalType, setAddModalType] = useState<AddLineModalType | null>(
     null,
   );
@@ -506,13 +550,6 @@ export function QuoteForm({
   const [serviceUnitPrice, setServiceUnitPrice] = useState(
     String(serviceOptionsState[0]?.defaultUnitPrice ?? 0),
   );
-  const [serviceTaxable, setServiceTaxable] = useState(
-    serviceOptionsState[0]?.taxable ?? false,
-  );
-
-  const activeHint =
-    quoteLineItemTypeOptions.find((option) => option.value === activeLineType)
-      ?.hint ?? "";
 
   const taxRatePercent = useMemo(() => {
     const parsed = Number.parseFloat(taxRate.replace(/[^0-9.]/g, ""));
@@ -675,7 +712,6 @@ export function QuoteForm({
       customerId,
       customerName,
       jobId,
-      projectName,
       lineItems,
       taxRatePercent,
     });
@@ -754,6 +790,7 @@ export function QuoteForm({
 
     if (!job) {
       setJobNumber("");
+      setProjectName("");
       return;
     }
 
@@ -840,7 +877,6 @@ export function QuoteForm({
   } = useCustomStructureBuilder({ lineItems, jobId, showFlash, addLineItems });
 
   function openAddModal(type: AddLineModalType) {
-    setActiveLineType(type);
     setAddModalType(type);
 
     if (type === "CONFIGURABLE_STRUCTURE") {
@@ -867,7 +903,6 @@ export function QuoteForm({
       if (service) {
         setServiceDescription(service.description);
         setServiceUnitPrice(String(service.defaultUnitPrice));
-        setServiceTaxable(service.taxable);
         setServiceUnit(service.unit);
       }
     }
@@ -1041,7 +1076,7 @@ export function QuoteForm({
       unitPrice: serviceUnitPrice || "0",
       weight: "",
       yards: "",
-      taxable: serviceTaxable,
+      taxable: true,
       productId: service?.id ?? null,
     });
   }
@@ -1081,7 +1116,6 @@ export function QuoteForm({
 
     setServiceDescription(service.description);
     setServiceUnitPrice(String(service.defaultUnitPrice));
-    setServiceTaxable(service.taxable);
     setServiceUnit(service.unit);
   }
 
@@ -1100,19 +1134,38 @@ export function QuoteForm({
   }
 
   return (
-    <>
-    {backHref ? (
-      <BackButton
-        href={backHref}
-        label={backLabel ?? "Back"}
-        onClick={(event) => {
-          if (isDirty) {
-            event.preventDefault();
-            setShowLeaveConfirm(true);
-          }
-        }}
-      />
-    ) : null}
+    // The page is full width for the preview; with the preview hidden the
+    // form goes back to the standard column it was laid out for.
+    <div className={previewHidden ? standardPageWidthClassName : undefined}>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+        {backHref ? (
+          <BackButton
+            href={backHref}
+            label={backLabel ?? "Back"}
+            onClick={(event) => {
+              if (isDirty) {
+                event.preventDefault();
+                setShowLeaveConfirm(true);
+              }
+            }}
+          />
+        ) : (
+          <span />
+        )}
+        {previewHidden || !previewDrawerOpen ? (
+          // Hidden by choice: offered at every width. Not hidden: only a
+          // narrow window needs it, where the preview waits to be opened.
+          <button
+            type="button"
+            onClick={showPreview}
+            className={`rounded-md btn-plain px-3 py-1.5 text-xs font-medium ${
+              previewHidden ? "" : previewDrawerOnlyClassName
+            }`}
+          >
+            Show quote preview
+          </button>
+        ) : null}
+    </div>
 
     {showLeaveConfirm && backHref ? (
       <QuoteFormLeaveDialog
@@ -1130,10 +1183,13 @@ export function QuoteForm({
       />
     ) : null}
 
+    <div
+      className={`mt-4 ${previewHidden ? "" : portraitPreviewWideInputsSplitClassName}`}
+    >
     <form
       onSubmit={handleSubmit}
       onChange={() => setIsDirty(true)}
-      className={backHref ? "mt-4" : undefined}
+      className="min-w-0"
     >
       {flashMessage ? (
         <div
@@ -1171,12 +1227,22 @@ export function QuoteForm({
         selectedCustomer={selectedCustomer}
         onCustomerSelect={handleCustomerSelect}
         onCustomerNameChange={setCustomerName}
+        jobId={jobId}
+        initialJob={initialJob}
+        onJobSelect={(job) => {
+          setSelectedJobLabel(job?.label ?? "");
+          handleJobSelect(job);
+          if (job) {
+            // The "pick a job" message has been answered.
+            setFlashMessage((current) =>
+              current?.text === QUOTE_NEEDS_JOB_MESSAGE ? null : current,
+            );
+          }
+        }}
+        jobNumber={jobNumber}
         projectName={projectName}
-        onProjectNameChange={setProjectName}
         scopeLabel={scopeLabel}
         onScopeLabelChange={setScopeLabel}
-        jobNumber={jobNumber}
-        onJobNumberChange={setJobNumber}
         totals={totals}
         isPending={isPending}
         isEditing={isEditing}
@@ -1187,8 +1253,6 @@ export function QuoteForm({
 
       <div className="space-y-4">
           <QuoteLineItemsSection
-            activeLineType={activeLineType}
-            activeHint={activeHint}
             onOpenAddModal={openAddModal}
             onOpenRingBuilder={() => setRingBuilderModalOpen(true)}
             onOpenPipeModal={setPipeModalType}
@@ -1247,15 +1311,6 @@ export function QuoteForm({
               />
 
               <QuoteJobContactFields
-                jobId={jobId}
-                selectedJobLabel={selectedJobLabel}
-                jobNumber={jobNumber}
-                projectName={projectName}
-                initialJob={initialJob}
-                onJobSelect={(job) => {
-                  setSelectedJobLabel(job?.label ?? "");
-                  handleJobSelect(job);
-                }}
                 projectAddress={projectAddress}
                 onProjectAddressChange={setProjectAddress}
                 onAddressSuggestionSelect={handleAddressSuggestionSelect}
@@ -1336,17 +1391,19 @@ export function QuoteForm({
       {addModalType ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
           <div
-            className={`w-full rounded-xl border border-slate-200 bg-white shadow-lg ${
+            className={`rounded-xl border border-slate-200 bg-white shadow-lg ${
               addModalType === "CUSTOM_STRUCTURE"
-                ? "flex max-h-[90vh] max-w-5xl flex-col"
+                ? // As wide as the quote's item table it holds.
+                  "flex max-h-[90vh] w-fit max-w-full flex-col"
                 : addModalType === "STOCK_PRODUCT"
-                  ? "flex max-h-[90vh] max-w-3xl flex-col"
-                  : "max-w-lg p-4"
+                  ? "flex max-h-[90vh] w-full max-w-3xl flex-col"
+                  : "w-full max-w-lg p-4"
             }`}
           >
             {addModalType === "CUSTOM_STRUCTURE" ? (
               <AddCustomStructurePanel
                 jobId={jobId}
+                quotePrintsDiscounts={showDiscount && hasDiscountedLine}
                 customStructureRows={customStructureRows}
                 setCustomStructureRows={setCustomStructureRows}
                 onOpenImport={openCustomStructureImport}
@@ -1411,8 +1468,6 @@ export function QuoteForm({
                 onServiceUnitChange={setServiceUnit}
                 serviceUnitPrice={serviceUnitPrice}
                 onServiceUnitPriceChange={setServiceUnitPrice}
-                serviceTaxable={serviceTaxable}
-                onServiceTaxableChange={setServiceTaxable}
                 onCancel={closeAddModal}
                 onAdd={handleAddService}
               />
@@ -1424,6 +1479,7 @@ export function QuoteForm({
       {editingCustomStructureDraft ? (
         <EditCustomStructureDialog
           draft={editingCustomStructureDraft}
+          printsDiscounts={showDiscount && hasDiscountedLine}
           onFieldChange={updateEditingCustomStructureDraft}
           onCostItemsChange={updateEditingCustomStructureCostItems}
           onCancel={closeEditCustomStructureLine}
@@ -1457,6 +1513,37 @@ export function QuoteForm({
         />
       ) : null}
     </form>
-    </>
+    {previewHidden ? null : (
+      <div
+        className={portraitPreviewDrawerPaneClassName(previewDrawerOpen)}
+        data-preview-drawer={previewDrawerOpen ? "open" : "closed"}
+      >
+        <QuoteLivePreview
+          quoteId={quoteId}
+          quoteNumber={quoteNumber}
+          fields={{
+            customerName,
+            projectName,
+            jobNumber,
+            projectAddress,
+            contactName,
+            contactEmail,
+            contactPhone,
+            estimator,
+            quoteDate,
+            expirationDate,
+            customerNotes,
+            termsAndConditions,
+            fob,
+          }}
+          lineItems={lineItems}
+          taxRatePercent={taxRatePercent}
+          showDiscount={showDiscount}
+          onHide={hidePreview}
+        />
+      </div>
+    )}
+    </div>
+    </div>
   );
 }

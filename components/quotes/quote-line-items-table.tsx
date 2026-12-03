@@ -41,10 +41,10 @@ const iconButtonClassName =
   "inline-flex h-6 w-6 items-center justify-center rounded text-xsm text-slate-500 hover:bg-slate-200/70 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-30";
 
 // Keyboard-navigable columns, in Tab/Enter order.
-// Description=0, Qty=1, Unit=2, List Price=3, Disc %=4, Weight=5, Tax=6.
+// Description=0, Qty=1, Unit=2, List Price=3, Disc %=4, Weight=5.
 // Rows expose only the columns that are editable for them (category rows only
 // col 0; custom structures skip cols 0 and 3), so navigation skips the gaps.
-const NAV_COLUMN_COUNT = 7;
+const NAV_COLUMN_COUNT = 6;
 
 type CellKeyDownHandler = (
   event: KeyboardEvent<HTMLElement>,
@@ -425,7 +425,7 @@ const QuoteLineItemRow = memo(function QuoteLineItemRow({
         <td className={tableCellClassName}>
           <StatusBadge label={line.typeLabel} variant="neutral" />
         </td>
-        <td className={`${tableCellBordersClassName} px-2`} colSpan={10}>
+        <td className={`${tableCellBordersClassName} px-2`} colSpan={9}>
           <div className="flex items-center gap-2 py-1.5 text-2xs font-medium uppercase tracking-wide text-slate-400">
             <span className="h-0 flex-1 border-t-2 border-dashed border-slate-300" />
             Everything below starts on a new page
@@ -462,7 +462,7 @@ const QuoteLineItemRow = memo(function QuoteLineItemRow({
         <td className={tableCellClassName}>
           <StatusBadge label={line.typeLabel} variant="neutral" />
         </td>
-        <td className={`${tableGridCellClassName} bg-slate-50/60`} colSpan={10}>
+        <td className={`${tableGridCellClassName} bg-slate-50/60`} colSpan={9}>
           <QuoteLineDescriptionTextarea
             value={line.description}
             onChange={(value) => onUpdateLine(line.id, "description", value)}
@@ -507,7 +507,7 @@ const QuoteLineItemRow = memo(function QuoteLineItemRow({
       >
         {line.item}
       </td>
-      <td className={`${tableGridCellClassName} min-w-[18rem]`}>
+      <td className={`${tableGridCellClassName} min-w-[15rem]`}>
         {line.type === "CUSTOM_STRUCTURE" ? (
           <RichTextContent
             value={line.description}
@@ -594,21 +594,6 @@ const QuoteLineItemRow = memo(function QuoteLineItemRow({
           placeholder="—"
           className={tableNumericCellInputClassName}
         />
-      </td>
-      <td className={tableGridCellClassName}>
-        <select
-          value={line.taxable ? "yes" : "no"}
-          data-qli-row={rowIndex}
-          data-qli-col={6}
-          onKeyDown={(event) => onCellKeyDown(event, rowIndex, 6)}
-          onChange={(event) =>
-            onUpdateLine(line.id, "taxable", event.target.value === "yes")
-          }
-          className={`${tableCellInputClassName} cursor-pointer`}
-        >
-          <option value="yes">Yes</option>
-          <option value="no">No</option>
-        </select>
       </td>
       <td className={tableComputedCellClassName}>
         {formatQuoteCurrency(getLineItemTotal(line))}
@@ -860,7 +845,7 @@ export const QuoteLineItemsTable = memo(function QuoteLineItemsTable({
             </th>
             <th className={tableHeaderCellClassName}>Type</th>
             <th className={tableHeaderCellClassName}>Item</th>
-            <th className={`${tableHeaderCellClassName} min-w-[18rem]`}>
+            <th className={`${tableHeaderCellClassName} min-w-[15rem]`}>
               Description
             </th>
             <th className={`${tableHeaderCellClassName} w-16 text-right`}>
@@ -879,7 +864,6 @@ export const QuoteLineItemsTable = memo(function QuoteLineItemsTable({
             <th className={`${tableHeaderCellClassName} w-20 text-right`}>
               Weight
             </th>
-            <th className={`${tableHeaderCellClassName} w-16`}>Tax</th>
             <th className={`${tableHeaderCellClassName} w-24 text-right`}>
               Total
             </th>
@@ -890,7 +874,7 @@ export const QuoteLineItemsTable = memo(function QuoteLineItemsTable({
           {lineItems.length === 0 ? (
             <tr>
               <td
-                colSpan={14}
+                colSpan={13}
                 className={`${tableCellBordersClassName} px-3 py-6 text-center text-slate-500`}
               >
                 No line items yet. Use the buttons above to add items.

@@ -86,6 +86,12 @@ export function getLineItemTotal(
   );
 }
 
+/**
+ * Totals of the quote form. The whole quote is taxed at its one tax rate:
+ * the form has no per-line tax choice, so every billable line counts as
+ * taxable here, whatever flag it carries (see `buildQuoteLineItemsInput`,
+ * which saves it that way).
+ */
 export function calculateQuoteTotals(
   lineItems: import("@/lib/quotes/types").EditableQuoteLineItem[],
   taxRatePercent: number,
@@ -97,7 +103,7 @@ export function calculateQuoteTotals(
       description: line.description,
       quantity: parseQuoteNumber(line.qty),
       unitPrice: getLineNetUnitPrice(line),
-      taxable: line.taxable,
+      taxable: true,
       weight: line.weight.trim() ? parseQuoteNumber(line.weight) : null,
       yards: line.yards.trim() ? parseQuoteNumber(line.yards) : null,
     })),

@@ -1,26 +1,27 @@
 "use client";
 
-import {
-  CustomStructureCostBreakdown,
-  CustomStructurePricingFooter,
-} from "@/components/quotes/custom-structure-cost-breakdown";
-import { RichTextEditor } from "@/components/ui/rich-text-editor";
-import { quoteInputClassName } from "@/components/quotes/quote-utils";
+import { CustomStructureQuoteTable } from "@/components/quotes/quote-form/custom-structure-quote-table";
 import type { CustomStructureCostItem } from "@/lib/quotes/types";
 import type {
   CustomStructureRow,
   CustomStructureRowField,
 } from "@/components/quotes/quote-form/quote-form-utils";
 
-/** "Edit Custom Structure" dialog for a custom structure line already on the quote. */
+/**
+ * "Edit Custom Structure" dialog for a custom structure line already on the
+ * quote: the same table the structure was added in.
+ */
 export function EditCustomStructureDialog({
   draft,
+  printsDiscounts,
   onFieldChange,
   onCostItemsChange,
   onCancel,
   onSave,
 }: {
   draft: CustomStructureRow;
+  /** The quote prints its List Price / Disc % / Net Price table. */
+  printsDiscounts: boolean;
   onFieldChange: (field: CustomStructureRowField, value: string) => void;
   onCostItemsChange: (costItems: CustomStructureCostItem[]) => void;
   onCancel: () => void;
@@ -28,115 +29,35 @@ export function EditCustomStructureDialog({
 }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-      <div className="flex max-h-[90vh] w-full max-w-5xl flex-col rounded-xl border border-slate-200 bg-white shadow-lg">
-        <div className="border-b border-slate-100 px-4 py-4">
+      <div className="flex max-h-[90vh] w-fit max-w-full flex-col rounded-xl border border-slate-200 bg-white shadow-lg">
+        <div className="border-b border-slate-200 px-4 py-3">
           <h3 className="text-sm font-semibold text-slate-900">
             Edit Custom Structure
           </h3>
-          <p className="mt-1 text-xs text-slate-500">
-            Update structure details, internal cost breakdown, and pricing.
+        </div>
+        <div className="flex-1 space-y-2 overflow-y-auto px-4 py-3">
+          <p className="text-3xs font-semibold uppercase tracking-wide text-slate-600">
+            As it prints on the quote
           </p>
-        </div>
-        <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div>
-              <label className="block text-xs font-medium text-slate-700">
-                Structure Number
-              </label>
-              <input
-                type="text"
-                value={draft.structureNumber}
-                onChange={(event) =>
-                  onFieldChange(
-                    "structureNumber",
-                    event.target.value,
-                  )
-                }
-                className={quoteInputClassName}
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700">
-                Quantity
-              </label>
-              <input
-                type="text"
-                value={draft.qty}
-                onChange={(event) =>
-                  onFieldChange("qty", event.target.value)
-                }
-                className={quoteInputClassName}
-              />
-            </div>
-            <div className="sm:col-span-2">
-              <label className="block text-xs font-medium text-slate-700">
-                Description
-              </label>
-              <RichTextEditor
-                value={draft.description}
-                onChange={(value) =>
-                  onFieldChange("description", value)
-                }
-                minHeightClassName="min-h-[7rem]"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700">
-                Weight (lb)
-              </label>
-              <input
-                type="text"
-                value={draft.weight}
-                onChange={(event) =>
-                  onFieldChange(
-                    "weight",
-                    event.target.value,
-                  )
-                }
-                className={quoteInputClassName}
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700">
-                Yards
-              </label>
-              <input
-                type="text"
-                value={draft.yards}
-                onChange={(event) =>
-                  onFieldChange("yards", event.target.value)
-                }
-                className={quoteInputClassName}
-              />
-            </div>
-          </div>
-
-          <CustomStructureCostBreakdown
-            items={draft.costItems}
-            onChange={onCostItemsChange}
-          />
-
-          <CustomStructurePricingFooter
-            qty={draft.qty}
-            unitPrice={draft.unitPrice}
-            costItems={draft.costItems}
-            onUnitPriceChange={(value) =>
-              onFieldChange("unitPrice", value)
-            }
+          <CustomStructureQuoteTable
+            rows={[draft]}
+            printsDiscounts={printsDiscounts}
+            onFieldChange={(_id, field, value) => onFieldChange(field, value)}
+            onCostItemsChange={(_id, costItems) => onCostItemsChange(costItems)}
           />
         </div>
-        <div className="flex justify-end gap-2 border-t border-slate-100 px-4 py-3">
+        <div className="flex justify-end gap-2 border-t border-slate-200 px-4 py-3">
           <button
             type="button"
             onClick={onCancel}
-            className="rounded-lg btn-plain px-3 py-1.5 text-xs font-semibold"
+            className="rounded-md btn-plain px-3 py-1.5 text-xs font-semibold"
           >
             Cancel
           </button>
           <button
             type="button"
             onClick={onSave}
-            className="rounded-lg btn-main px-3 py-1.5 text-xs font-semibold"
+            className="rounded-md btn-main px-3 py-1.5 text-xs font-semibold"
           >
             Save Changes
           </button>

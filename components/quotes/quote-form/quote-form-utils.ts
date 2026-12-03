@@ -11,18 +11,29 @@ import {
   parseQuoteNumber,
   resolveQuoteLineQuantityForStorage,
 } from "@/components/quotes/quote-utils";
-import { serializeCustomStructureConfig } from "@/lib/quotes/custom-structure";
+import { netUnitPrice } from "@/lib/pricing/line-discount";
+import {
+  resolveCustomStructureUnitPrice,
+  serializeCustomStructureConfig,
+} from "@/lib/quotes/custom-structure";
+import { computeLineItemTotal } from "@/lib/quotes/money-rules";
 import type { CustomStructureCostItem } from "@/lib/quotes/types";
-import { richTextHasContent } from "@/lib/rich-text";
 
 export type AddLineModalType = Exclude<QuoteLineItemType, "MISC" | "CATEGORY">;
 
 export type CustomStructureRow = {
   id: string;
   structureNumber: string;
+  /**
+   * Plain text, as typed in the popup. It becomes the line's rich text when
+   * the structure goes onto the quote (the quote PDF prints plain text).
+   */
   description: string;
   qty: string;
+  /** The list price: what the structure bills at before any discount. */
   unitPrice: string;
+  /** A discount typed for this structure, in percent; blank for none. */
+  discountPercent?: string;
   weight: string;
   yards: string;
   costItems: CustomStructureCostItem[];
@@ -84,6 +95,36 @@ export function createDefaultCustomStructureRow(
   };
 }
 
+/** What a row of the popup bills at each, before and after its discount. */
+export function customStructureRowPrices(row: CustomStructureRow): {
+  listPrice: number;
+  netPrice: number;
+  total: number;
+} {
+  const listPrice = parseQuoteNumber(
+    resolveCustomStructureUnitPrice(row.unitPrice, row.costItems),
+  );
+  const netPrice = netUnitPrice(listPrice, row.discountPercent);
+  return {
+    listPrice,
+    netPrice,
+    total: computeLineItemTotal(parseQuoteNumber(row.qty || "1"), netPrice),
+  };
+}
+
+/**
+ * The discount of a row of the popup as a quote line carries it: a blank box
+ * is no discount of its own, anything typed is this line's own discount.
+ */
+export function customStructureRowDiscount(
+  row: CustomStructureRow,
+): Pick<EditableQuoteLineItem, "discountPercent" | "discountTyped"> {
+  const text = (row.discountPercent ?? "").trim();
+  return text
+    ? { discountPercent: text, discountTyped: true }
+    : { discountPercent: undefined, discountTyped: false };
+}
+
 export function renumberLineItems(items: EditableQuoteLineItem[]) {
   return items.map((item, index) => ({
     ...item,
@@ -93,7 +134,7 @@ export function renumberLineItems(items: EditableQuoteLineItem[]) {
 
 export function isBlankCustomStructureRow(row: CustomStructureRow): boolean {
   return (
-    !richTextHasContent(row.description) &&
+    !row.description.trim() &&
     !row.unitPrice.trim() &&
     !row.weight.trim() &&
     !row.yards.trim() &&
@@ -183,18 +224,20 @@ export function productMeasureInputValue(
   return value == null ? "" : String(value);
 }
 
+/** Shown when a save is tried before the quote has its job. */
+export const QUOTE_NEEDS_JOB_MESSAGE =
+  "Pick the job this quote is for. Every quote belongs to a job.";
+
 export function validateQuoteForm({
   customerId,
   customerName,
   jobId,
-  projectName,
   lineItems,
   taxRatePercent,
 }: {
   customerId: string;
   customerName: string;
   jobId: string;
-  projectName: string;
   lineItems: EditableQuoteLineItem[];
   taxRatePercent: number;
 }): string | null {
@@ -202,8 +245,8 @@ export function validateQuoteForm({
     return "Customer is required. Select a customer or enter a customer name.";
   }
 
-  if (!jobId && !projectName.trim()) {
-    return "Project name or job is required.";
+  if (!jobId) {
+    return QUOTE_NEEDS_JOB_MESSAGE;
   }
 
   if (lineItems.length === 0) {
@@ -276,7 +319,9 @@ export function buildQuoteLineItemsInput(
       ? parseQuoteNumber(line.weight)
       : null,
     yards: line.yards.trim() ? parseQuoteNumber(line.yards) : null,
-    taxable: line.taxable,
+    // The form has no per-line tax choice: the quote's tax rate applies to
+    // every billable line (a category, note or page break bills nothing).
+    taxable: !isNonBillableLineItem(line.type),
     total: isCategoryLineItem(line.type) ? 0 : getLineItemTotal(line),
     statusNote: line.statusNote ?? null,
     notes: null,

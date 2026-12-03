@@ -19,6 +19,7 @@ import { plainTextToRichText, sanitizeRichText } from "@/lib/rich-text";
 import {
   createDefaultCustomStructureRow,
   createLineId,
+  customStructureRowDiscount,
   findDuplicateStructureNumbers,
   formatDuplicatePasteMessage,
   formatStructureNumberList,
@@ -166,9 +167,7 @@ export function useCustomStructureBuilder({
     const importedRows: CustomStructureRow[] = picked.map((candidate) => ({
       id: createLineId(),
       structureNumber: candidate.structureNumber,
-      description: candidate.description
-        ? plainTextToRichText(candidate.description)
-        : "",
+      description: candidate.description,
       qty: candidate.qty,
       unitPrice: "",
       weight: candidate.weight,
@@ -220,7 +219,7 @@ export function useCustomStructureBuilder({
       pastedRows.push({
         id: createLineId(),
         structureNumber: row.entry.structureNumber,
-        description: plainTextToRichText(row.entry.description),
+        description: row.entry.description,
         qty: String(row.entry.quantity),
         unitPrice:
           row.entry.unitPriceEach != null ? String(row.entry.unitPriceEach) : "",
@@ -292,10 +291,12 @@ export function useCustomStructureBuilder({
         type: "CUSTOM_STRUCTURE",
         typeLabel: quoteLineItemTypeLabels.CUSTOM_STRUCTURE,
         item: row.structureNumber.trim() || "Custom Structure",
-        description: sanitizeRichText(row.description),
+        // Typed as plain text, the way the quote PDF prints it.
+        description: sanitizeRichText(plainTextToRichText(row.description)),
         qty: row.qty || "1",
         unit: "EA",
         unitPrice: resolveCustomStructureUnitPrice(row.unitPrice, row.costItems),
+        ...customStructureRowDiscount(row),
         weight: row.weight,
         yards: row.yards,
         taxable: true,
