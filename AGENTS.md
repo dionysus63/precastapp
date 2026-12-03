@@ -45,7 +45,7 @@ intended for public internet exposure.
 - **Two-step password sign-in** at `/login`: pick your account, then enter
   your password (`signInWithPassword` in `app/login/actions.ts`)
 - **First sign-in sets the password**: accounts without a `passwordHash`
-  create one at login (min 8 chars, scrypt-hashed — `lib/auth/password.ts`);
+  create one at login (min 3 chars, scrypt-hashed — `lib/auth/password.ts`);
   `mustChangePassword` forces a reset on next sign-in
 - **Database-backed sessions** (8-hour sliding expiry, httpOnly cookie; set
   `SESSION_COOKIE_SECURE=true` when serving over HTTPS)

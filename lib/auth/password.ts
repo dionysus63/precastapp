@@ -4,7 +4,8 @@ import { promisify } from "util";
 const scryptAsync = promisify(scrypt);
 
 const SCRYPT_KEY_LENGTH = 64;
-const MIN_PASSWORD_LENGTH = 8;
+// The office asked for a short minimum: this app stays on the office network.
+export const MIN_PASSWORD_LENGTH = 3;
 
 export function validatePasswordStrength(password: string): string | null {
   if (password.length < MIN_PASSWORD_LENGTH) {
