@@ -10,6 +10,7 @@ import {
 } from "@/app/settings/users/actions";
 import { requireAuth } from "@/lib/auth/session";
 import { ROLE_LABELS } from "@/lib/auth/constants";
+import { MIN_PASSWORD_LENGTH } from "@/lib/auth/password";
 import { prisma } from "@/lib/prisma";
 
 export default async function ProfilePage() {
@@ -144,7 +145,7 @@ export default async function ProfilePage() {
               type="password"
               required
               autoComplete="new-password"
-              minLength={8}
+              minLength={MIN_PASSWORD_LENGTH}
               className={customerInputClassName}
             />
           </div>
@@ -162,7 +163,7 @@ export default async function ProfilePage() {
               type="password"
               required
               autoComplete="new-password"
-              minLength={8}
+              minLength={MIN_PASSWORD_LENGTH}
               className={customerInputClassName}
             />
           </div>
