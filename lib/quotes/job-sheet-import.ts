@@ -55,7 +55,7 @@ export type StoredSheetForImport = {
     topSlabOpeningSide: string | null;
     stepsPosition?: string | null;
   } | null;
-  castings: { castingProductId: string | null }[];
+  castings: { castingProductId: string | null; byOthers?: boolean | null }[];
   openings: {
     label: string | null;
     wall: string | null;
@@ -119,6 +119,7 @@ export function mapRectSheetToWorkbookRow(
       sheet.dimensions?.insideWidth ?? sheet.calc?.insideWidthFeet,
     ),
     castingProductId: sheet.castings[0]?.castingProductId ?? "",
+    ...(sheet.castings[0]?.byOthers ? { castingByOthers: true } : {}),
     rimElevation: decimalToInput(sheet.calc?.rimElevation),
     lowInvertElevation: lowestInvertText(sheet),
     hasTopSlab: sheet.dimensions?.hasTopSlab ?? true,
@@ -174,6 +175,7 @@ export function mapCircularSheetToWorkbookRow(
     templateId: sheet.structureTemplateId ?? "",
     diameterFeet: decimalToInput(sheet.calc?.insideDiameterFeet),
     castingProductId: sheet.castings[0]?.castingProductId ?? "",
+    ...(sheet.castings[0]?.byOthers ? { castingByOthers: true } : {}),
     rimElevation: decimalToInput(sheet.calc?.rimElevation),
     lowInvertElevation: lowestInvertText(sheet),
     pipeMaterial: firstOpening

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { isActionError, type ActionError } from "@/lib/action-result";
+import { castingNameForSheet } from "@/lib/casting-by-others";
 import { formatSheetDateInput } from "@/lib/date-only";
 import { randomId } from "@/lib/random-id";
 import { useMemo, useState } from "react";
@@ -252,6 +253,9 @@ export function DrillSheetForm({
       selectedTemplate?.defaultCastingProductId ??
       "",
   );
+  const [castingByOthers, setCastingByOthers] = useState(
+    initialValues?.castingByOthers === true,
+  );
   const [jobId, setJobId] = useState(
     initialValues?.jobId ?? defaultJobId ?? "",
   );
@@ -315,6 +319,7 @@ export function DrillSheetForm({
         templateId,
         diameterId,
         castingProductId: castingId || null,
+        castingByOthers: Boolean(castingId) && castingByOthers,
         jobId: jobId || null,
         manholeNumber,
         contractor,
@@ -342,6 +347,7 @@ export function DrillSheetForm({
       templateId,
       diameterId,
       castingId,
+      castingByOthers,
       jobId,
       manholeNumber,
       contractor,
@@ -434,7 +440,7 @@ export function DrillSheetForm({
     project,
     // The field holds yyyy-mm-dd; the sheet prints mm-dd-yyyy.
     date: formatSheetDateInput(date),
-    castingName: selectedCasting?.name ?? "",
+    castingName: castingNameForSheet(selectedCasting?.name, castingByOthers),
     insideDiameterFeet: selectedDiameter?.insideDiameterFeet ?? null,
     sheetDiameter: moldSheetDiameter,
     hasSteps,
@@ -654,6 +660,16 @@ export function DrillSheetForm({
                 </option>
               ))}
             </select>
+            {castingId ? (
+              <label className="mt-1 flex items-center gap-1.5 text-xs text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={castingByOthers}
+                  onChange={(e) => setCastingByOthers(e.target.checked)}
+                />
+                Casting by others (not on the quote)
+              </label>
+            ) : null}
           </div>
           <div>
             <label className="block text-xs font-medium text-slate-700">

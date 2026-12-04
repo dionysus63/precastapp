@@ -7,6 +7,7 @@
 // field. Each workbook passes the other shape's lines through untouched so
 // applying one never wipes the other.
 
+import { CASTING_BY_OTHERS_NOTE } from "@/lib/casting-by-others";
 import type {
   RectSheetCastingOption,
   RectSheetOpeningSizeOption,
@@ -64,6 +65,11 @@ export type RectQuoteStructureConfig = {
   insideLengthFeet: number;
   insideWidthFeet: number;
   castingProductId?: string | null;
+  /**
+   * The contractor supplies the casting: it sets the wall height but is not
+   * sold on the quote. Only Quick Build sets it.
+   */
+  castingByOthers?: boolean;
   rimElevation: number;
   lowInvertElevation: number;
   hasTopSlab: boolean;
@@ -120,6 +126,8 @@ export type RectWorkbookRow = {
   insideLengthFeet: string;
   insideWidthFeet: string;
   castingProductId: string;
+  /** See RectQuoteStructureConfig.castingByOthers. */
+  castingByOthers?: boolean;
   rimElevation: string;
   /** Quote-only mode input; derived from openings in full mode. */
   lowInvertElevation: string;
@@ -714,6 +722,9 @@ function buildRectQuoteConfig(
     insideLengthFeet: result.insideLengthFeet ?? 0,
     insideWidthFeet: result.insideWidthFeet ?? 0,
     castingProductId: row.castingProductId || null,
+    ...(row.castingProductId && row.castingByOthers
+      ? { castingByOthers: true }
+      : {}),
     rimElevation: rim,
     lowInvertElevation: result.lowInvertElevation ?? rim,
     hasTopSlab: row.hasTopSlab,
@@ -768,7 +779,7 @@ export function formatRectStructureDescription(
     .filter((opening) => opening.pipeSizeInches != null)
     .map((opening) => `${opening.pipeSizeInches}" ${opening.pipeMaterial ?? ""}`.trim())
     .join(", ");
-  return `${size} ${config.templateName ?? "Rect Structure"} (${slabs}) — Rim ${config.rimElevation.toFixed(2)}' / Inv ${config.lowInvertElevation.toFixed(2)}'${wall}${pipeSummary ? ` — Pipes: ${pipeSummary}` : ""}`;
+  return `${size} ${config.templateName ?? "Rect Structure"} (${slabs}) — Rim ${config.rimElevation.toFixed(2)}' / Inv ${config.lowInvertElevation.toFixed(2)}'${wall}${pipeSummary ? ` — Pipes: ${pipeSummary}` : ""}${config.castingByOthers ? ` — ${CASTING_BY_OTHERS_NOTE}` : ""}`;
 }
 
 export function rectWorkbookRowToLineItem(
@@ -848,6 +859,7 @@ export function rectLineItemToWorkbookRow(
     insideLengthFeet: String(config.insideLengthFeet),
     insideWidthFeet: String(config.insideWidthFeet),
     castingProductId: config.castingProductId ?? "",
+    ...(config.castingByOthers ? { castingByOthers: true } : {}),
     rimElevation: String(config.rimElevation),
     lowInvertElevation: String(config.lowInvertElevation),
     penetrations:
@@ -1057,6 +1069,7 @@ export function parseRectStructureConfigJson(
     insideWidthFeet: data.insideWidthFeet,
     castingProductId:
       typeof data.castingProductId === "string" ? data.castingProductId : null,
+    ...(data.castingByOthers === true ? { castingByOthers: true } : {}),
     rimElevation: data.rimElevation,
     lowInvertElevation:
       typeof data.lowInvertElevation === "number"

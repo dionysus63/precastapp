@@ -21,6 +21,7 @@ describe("oneOffRowPrices", () => {
       structure: 1236,
       casting: 385,
       castingUnpriced: false,
+      castingByOthers: false,
       structureUnpriced: false,
     });
   });
@@ -32,6 +33,7 @@ describe("oneOffRowPrices", () => {
       structure: null,
       casting: 412.5,
       castingUnpriced: false,
+      castingByOthers: false,
       structureUnpriced: false,
     });
     expect(oneOffRowPrices({ castingProductId: "grate" }, undefined, prices).casting).toBe(412.5);
@@ -44,6 +46,37 @@ describe("oneOffRowPrices", () => {
     expect(
       oneOffRowPrices({ castingProductId: "free" }, { unitPrice: 900 }, prices),
     ).toMatchObject({ casting: null, castingUnpriced: true });
+  });
+
+  it("gives a casting by others no price and does not call it unpriced", () => {
+    expect(
+      oneOffRowPrices(
+        { castingProductId: "cover", castingByOthers: true },
+        { unitPrice: 1236 },
+        prices,
+      ),
+    ).toEqual({
+      structure: 1236,
+      casting: null,
+      castingUnpriced: false,
+      castingByOthers: true,
+      structureUnpriced: false,
+    });
+    // Nothing picked: nothing is "by others".
+    expect(
+      oneOffRowPrices({ castingProductId: "", castingByOthers: true }, undefined, prices)
+        .castingByOthers,
+    ).toBe(false);
+    expect(
+      oneOffPriceTotals(
+        [
+          { castingProductId: "cover" },
+          { castingProductId: "cover", castingByOthers: true },
+        ],
+        [{ unitPrice: 1000 }, { unitPrice: 1000 }],
+        prices,
+      ),
+    ).toMatchObject({ structures: 2000, castings: 385, total: 2385, unpriced: 0 });
   });
 
   it("does not flag a row with no casting picked", () => {

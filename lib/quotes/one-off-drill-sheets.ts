@@ -135,6 +135,11 @@ export type OneOffRow = {
   /** Circular only. */
   diameterFeet: string;
   castingProductId: string;
+  /**
+   * The contractor supplies the casting: its height still sets the wall,
+   * but it is not put on the quote. Unset = no.
+   */
+  castingByOthers?: boolean;
   /** Default pipe type: what new inlets start at and blank inlet cells use. */
   pipeType: string;
   /** Default pipe size, likewise. */
@@ -734,6 +739,7 @@ export function computeCircularOneOffRow(
     templateId: row.templateId,
     diameterFeet: row.diameterFeet,
     castingProductId: row.castingProductId,
+    castingByOthers: row.castingByOthers === true,
     rimElevation: row.rimElevation,
     lowInvertElevation: "",
     pipeMaterial: openings[0]?.pipeMaterial ?? row.pipeType,
@@ -841,6 +847,7 @@ export function computeRectOneOffRow(
     insideLengthFeet,
     insideWidthFeet,
     castingProductId: row.castingProductId,
+    castingByOthers: row.castingByOthers === true,
     rimElevation: row.rimElevation,
     lowInvertElevation: "",
     hasTopSlab: template.topSlabThicknessInches > 0,
@@ -990,6 +997,7 @@ export function circularRowFromSheet(
         ? String(values.unmatchedDiameterFeet)
         : "",
     castingProductId: values.castingProductId,
+    castingByOthers: values.castingByOthers === true,
     ...firstPipe(values.openings),
     rimElevation: values.rimElevation,
     openings: values.openings.map((opening, index) => ({
@@ -1085,6 +1093,7 @@ export function rectRowFromSheet(
     templateId: values.templateId,
     diameterFeet: "",
     castingProductId: values.castingProductId,
+    castingByOthers: values.castingByOthers === true,
     ...firstPipe(values.openings),
     rimElevation: values.rimElevation,
     openings: values.openings.map((opening, index) => {
@@ -1152,6 +1161,7 @@ export function isRowChanged(row: OneOffRow, loaded: OneOffRow): boolean {
     row.templateId !== loaded.templateId ||
     row.diameterFeet !== loaded.diameterFeet ||
     row.castingProductId !== loaded.castingProductId ||
+    (row.castingByOthers === true) !== (loaded.castingByOthers === true) ||
     (row.wallHeightAdjustInches ?? 0) !== (loaded.wallHeightAdjustInches ?? 0) ||
     (row.stepsPosition ?? "") !== (loaded.stepsPosition ?? "") ||
     !sameNumberText(row.rimElevation, loaded.rimElevation) ||
@@ -1229,6 +1239,7 @@ export function mergeCircularRow(
       diameterId: diameter.id,
       unmatchedDiameterFeet: null,
       castingProductId: row.castingProductId,
+      castingByOthers: row.castingByOthers === true,
       manholeNumber: row.structureNumber.trim(),
       date: values.date || today,
       rimElevation: row.rimElevation.trim(),
@@ -1322,6 +1333,7 @@ export function mergeRectRow(
       ...slabs,
       templateId: template.id,
       castingProductId: row.castingProductId,
+      castingByOthers: row.castingByOthers === true,
       structureNumber: row.structureNumber.trim(),
       date: values.date || today,
       rimElevation: row.rimElevation.trim(),

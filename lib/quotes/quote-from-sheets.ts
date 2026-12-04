@@ -59,6 +59,8 @@ export type SheetForQuote = StoredSheetForImport & {
     description: string | null;
     /** Castings on one structure. */
     quantity: number;
+    /** The contractor supplies it: not put on the quote. */
+    byOthers?: boolean | null;
   }[];
   /** Set when one of the job's quotes already has this structure. */
   onQuote: SheetQuoteRef | null;
@@ -213,6 +215,11 @@ export function castingLinesForSheets(
     for (const casting of sheet.castings) {
       const description = casting.description?.trim() ?? "";
       if (!casting.castingProductId && !description) {
+        continue;
+      }
+      // Supplied by the contractor: named on the structure's own line, and
+      // not sold here.
+      if (casting.byOthers) {
         continue;
       }
       // A casting whose product was since deleted still counts: it groups

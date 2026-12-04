@@ -67,6 +67,8 @@ import {
   applySheetChanges,
   findSheetChanges,
   hasSheetChanges,
+  removedStructureNote,
+  removeLineWithCasting,
   renameSavedSheetLines,
   sheetChangesNotes,
 } from "@/lib/quotes/quote-sheet-changes";
@@ -1380,9 +1382,16 @@ export function QuoteForm({
     [setLineItems],
   );
 
+  // A Quick Build structure takes its casting out of the count with it.
   const removeLineItem = useCallback((id: string) => {
-    setLineItems((current) => renumberLineItems(current.filter((line) => line.id !== id)));
-  }, [setLineItems]);
+    const removed = removeLineWithCasting(storedLineItemsRef.current, id);
+    setLineItems((current) => removeLineWithCasting(current, id).lineItems);
+    if (removed.casting) {
+      setLinesNote(
+        removedStructureNote(removed.structureNumber ?? "", removed.casting),
+      );
+    }
+  }, [setLineItems, setLinesNote]);
 
   const moveLineItem = useCallback((id: string, direction: "up" | "down") => {
     setLineItems((current) => moveLineByStep(current, id, direction));

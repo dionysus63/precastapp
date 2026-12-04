@@ -1087,6 +1087,9 @@ model JobStructureCasting {
   castingProductId   String?
   castingType        String?
   castingDescription String?
+  /// The contractor supplies this casting: its height still sets the wall,
+  /// but it is not sold on the quote.
+  byOthers           Boolean  @default(false)
   frameSize          String?
   coverType          String?
   grateType          String?

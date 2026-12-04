@@ -1,5 +1,6 @@
 "use client";
 
+import { castingNameForSheet } from "@/lib/casting-by-others";
 import Link from "next/link";
 import { isActionError, type ActionError } from "@/lib/action-result";
 import { randomId } from "@/lib/random-id";
@@ -116,6 +117,8 @@ export type RectSectionField = {
 export type RectSheetFormValues = {
   templateId: string;
   castingProductId: string;
+  /** The contractor supplies the casting. Missing = no. */
+  castingByOthers?: boolean;
   jobId: string;
   structureNumber: string;
   contractor: string;
@@ -211,6 +214,9 @@ export function RectSheetForm({
     defaultValues?.castingProductId ??
       initialTemplate?.defaultCastingProductId ??
       "",
+  );
+  const [castingByOthers, setCastingByOthers] = useState(
+    defaultValues?.castingByOthers === true,
   );
   const [jobId, setJobId] = useState(
     defaultValues?.jobId ?? defaultJobId ?? "",
@@ -378,6 +384,7 @@ export function RectSheetForm({
       JSON.stringify({
         templateId,
         castingProductId: castingProductId || null,
+        castingByOthers: Boolean(castingProductId) && castingByOthers,
         jobId: jobId || null,
         structureNumber,
         contractor,
@@ -412,6 +419,7 @@ export function RectSheetForm({
     [
       templateId,
       castingProductId,
+      castingByOthers,
       jobId,
       structureNumber,
       contractor,
@@ -449,7 +457,7 @@ export function RectSheetForm({
     contractor,
     project,
     templateName: template?.name ?? "",
-    castingName: casting?.name ?? null,
+    castingName: castingNameForSheet(casting?.name, castingByOthers) || null,
   };
 
   const maxPick = parseNum(maxPickWeightLbs);
@@ -692,6 +700,16 @@ export function RectSheetForm({
                     </option>
                   ))}
                 </select>
+                {castingProductId ? (
+                  <label className="mt-1 flex items-center gap-1.5 text-xs text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={castingByOthers}
+                      onChange={(e) => setCastingByOthers(e.target.checked)}
+                    />
+                    Casting by others (not on the quote)
+                  </label>
+                ) : null}
               </div>
               <div className="pb-1">
                 <p className="block text-xs font-medium text-slate-700">

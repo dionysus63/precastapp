@@ -14,6 +14,7 @@ export function circularPayloadFromValues(
     templateId: values.templateId,
     diameterId: values.diameterId,
     castingProductId: values.castingProductId || null,
+    castingByOthers: values.castingByOthers === true,
     jobId: values.jobId || null,
     manholeNumber: values.manholeNumber,
     contractor: values.contractor,
@@ -42,6 +43,7 @@ export function rectPayloadFromValues(values: RectSheetFormValues): unknown {
   return {
     templateId: values.templateId,
     castingProductId: values.castingProductId || null,
+    castingByOthers: values.castingByOthers === true,
     jobId: values.jobId || null,
     structureNumber: values.structureNumber,
     contractor: values.contractor,

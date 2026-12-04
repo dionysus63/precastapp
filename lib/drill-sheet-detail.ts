@@ -1,3 +1,4 @@
+import { castingNameForSheet } from "@/lib/casting-by-others";
 import { Prisma } from "@/app/generated/prisma/client";
 import { formatSheetDate, toLocalDayInput } from "@/lib/date-only";
 import type { DrillSheetPreviewMeta } from "@/components/drill-sheets/drill-sheet-preview";
@@ -66,6 +67,8 @@ export type DrillSheetFormValues = {
    */
   unmatchedDiameterFeet?: number | null;
   castingProductId: string;
+  /** The contractor supplies the casting. Missing = no. */
+  castingByOthers?: boolean;
   jobId: string;
   manholeNumber: string;
   contractor: string;
@@ -122,6 +125,7 @@ export function buildDrillSheetFormValues(
     unmatchedDiameterFeet:
       insideDiameter != null && !matchedDiameter ? insideDiameter : null,
     castingProductId: sheet.castings[0]?.castingProductId ?? "",
+    castingByOthers: sheet.castings[0]?.byOthers === true,
     jobId: sheet.jobId ?? "",
     manholeNumber: sheet.structureNumber ?? "",
     contractor: calc?.contractorName ?? "",
@@ -261,7 +265,10 @@ export function buildDrillSheetDetail(
     contractor: calc.contractorName ?? "",
     project: calc.projectName ?? "",
     date: calc.sheetDate ? formatSheetDate(calc.sheetDate) : "",
-    castingName: sheet.castings[0]?.castingDescription ?? "",
+    castingName: castingNameForSheet(
+      sheet.castings[0]?.castingDescription,
+      sheet.castings[0]?.byOthers,
+    ),
     insideDiameterFeet,
     sheetDiameter: resolveSheetDiameter(insideDiameterFeet, mold),
     hasSteps: calc.hasSteps,

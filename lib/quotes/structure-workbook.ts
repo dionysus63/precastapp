@@ -1,3 +1,4 @@
+import { CASTING_BY_OTHERS_NOTE } from "@/lib/casting-by-others";
 import type { DrillSheetTemplateOption } from "@/components/drill-sheets/drill-sheet-form";
 import type { EditableQuoteLineItem } from "@/lib/quotes/types";
 import { quoteLineItemTypeLabels } from "@/lib/quotes/constants";
@@ -60,6 +61,11 @@ export type QuoteStructureConfig = {
   templateName?: string;
   diameterFeet: number;
   castingProductId?: string | null;
+  /**
+   * The contractor supplies the casting: it sets the wall height but is not
+   * sold on the quote. Only Quick Build sets it.
+   */
+  castingByOthers?: boolean;
   rimElevation: number;
   lowInvertElevation: number;
   pipeMaterial?: string;
@@ -90,6 +96,8 @@ export type StructureWorkbookRow = {
   templateId: string;
   diameterFeet: string;
   castingProductId: string;
+  /** See QuoteStructureConfig.castingByOthers. */
+  castingByOthers?: boolean;
   rimElevation: string;
   lowInvertElevation: string;
   pipeMaterial: string;
@@ -994,6 +1002,9 @@ export function computeWorkbookRowPrice(
     templateName: template.name,
     diameterFeet,
     castingProductId: row.castingProductId || null,
+    ...(row.castingProductId && row.castingByOthers
+      ? { castingByOthers: true }
+      : {}),
     rimElevation: rim,
     lowInvertElevation: lowInvert,
     pipeMaterial: hasPipe ? workingRow.pipeMaterial : undefined,
@@ -1065,7 +1076,10 @@ export function formatStructureDescription(
   const inv = config.lowInvertElevation.toFixed(2);
   const pipes = formatPenetrationsSummary(config.penetrations);
   const base = `${templateName} — Rim ${rim}' / Inv ${inv}'${wall ? ` — ${wall}` : ""}`.trim();
-  return pipes ? `${base} — Pipes: ${pipes}` : base;
+  const described = pipes ? `${base} — Pipes: ${pipes}` : base;
+  return config.castingByOthers
+    ? `${described} — ${CASTING_BY_OTHERS_NOTE}`
+    : described;
 }
 
 export function workbookRowToLineItem(
@@ -1162,6 +1176,7 @@ export function lineItemToWorkbookRow(
     templateId: config?.templateId ?? template?.id ?? "",
     diameterFeet: config?.diameterFeet?.toString() ?? "",
     castingProductId: config?.castingProductId ?? template?.defaultCastingProductId ?? "",
+    ...(config?.castingByOthers ? { castingByOthers: true } : {}),
     rimElevation: config?.rimElevation?.toString() ?? "",
     lowInvertElevation: config?.lowInvertElevation?.toString() ?? "",
     pipeMaterial: config?.pipeMaterial ?? "",
@@ -1367,6 +1382,7 @@ export function parseStructureConfigJson(
     diameterFeet: data.diameterFeet,
     castingProductId:
       typeof data.castingProductId === "string" ? data.castingProductId : null,
+    ...(data.castingByOthers === true ? { castingByOthers: true } : {}),
     rimElevation: data.rimElevation,
     lowInvertElevation: data.lowInvertElevation,
     pipeMaterial:

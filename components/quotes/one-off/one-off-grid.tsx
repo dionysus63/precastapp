@@ -493,6 +493,27 @@ export function OneOffGrid({
       }
     }
 
+    // Last, so a block pasted from Excel (casting, rim, inverts) still lines
+    // up with the rows above.
+    result.push({
+      key: "casting-by",
+      header: "Supplied By",
+      kind: "select",
+      allowBlank: true,
+      groupStart: true,
+      groupLabel: "Casting",
+      get: (row) => (row.castingByOthers ? "OTHERS" : ""),
+      options: () => [
+        { value: "", label: "Us" },
+        { value: "OTHERS", label: "Others" },
+      ],
+      set: (row, value) => ({ ...row, castingByOthers: value === "OTHERS" }),
+      titleFor: (row) =>
+        row.castingByOthers
+          ? "The contractor supplies this casting. Its height still sets the wall, and it is left off the quote."
+          : "We supply this casting, and it goes on the quote. Pick Others when the contractor supplies it.",
+    });
+
     return result;
   }, [
     circularOptions,
@@ -1280,26 +1301,31 @@ export function OneOffGrid({
                     const rowPrices = summaries[rowIndex].prices;
                     const amount = rowPrices?.casting ?? null;
                     const unpriced = rowPrices?.castingUnpriced ?? false;
+                    const byOthers = rowPrices?.castingByOthers ?? false;
                     return (
                       <td
                         key={row.id}
                         onClick={() => onActiveRowChange?.(row.id)}
                         title={
-                          amount != null
-                            ? `${formatOneOffPrice(amount)} list price for the casting`
-                            : unpriced
-                              ? "The price list has no price for this casting"
-                              : "Pick a casting"
+                          byOthers
+                            ? "Casting by others: not on the quote"
+                            : amount != null
+                              ? `${formatOneOffPrice(amount)} list price for the casting`
+                              : unpriced
+                                ? "The price list has no price for this casting"
+                                : "Pick a casting"
                         }
                         className={`${structureCellClass(rowIndex)} h-8 overflow-hidden whitespace-nowrap px-1 text-2xs font-semibold tabular-nums ${
                           unpriced ? "text-amber-700" : "text-slate-900"
                         }`}
                       >
-                        {amount != null
-                          ? formatOneOffPrice(amount).slice(1)
-                          : unpriced
-                            ? "No price"
-                            : "—"}
+                        {byOthers
+                          ? "Others"
+                          : amount != null
+                            ? formatOneOffPrice(amount).slice(1)
+                            : unpriced
+                              ? "No price"
+                              : "—"}
                       </td>
                     );
                   })}

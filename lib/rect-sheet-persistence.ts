@@ -36,6 +36,11 @@ export type RectOpeningPayload = {
 export type RectSheetPayload = {
   templateId: string;
   castingProductId: string | null;
+  /**
+   * The contractor supplies the casting: its height still sets the wall,
+   * but it is not sold on the quote. Missing = no.
+   */
+  castingByOthers?: boolean;
   jobId: string | null;
   structureNumber: string;
   contractor: string;
@@ -146,6 +151,7 @@ export function parseRectSheetPayloadData(parsed: unknown): RectSheetPayload {
     castingProductId: data.castingProductId
       ? String(data.castingProductId)
       : null,
+    castingByOthers: data.castingByOthers === true,
     jobId: data.jobId ? String(data.jobId) : null,
     structureNumber: String(data.structureNumber ?? "").trim(),
     contractor: String(data.contractor ?? "").trim(),
@@ -479,6 +485,7 @@ export async function createRectJobStructureFromPayload(
             create: {
               castingProductId: casting.id,
               castingDescription: casting.name,
+              byOthers: payload.castingByOthers === true,
               quantity: new Prisma.Decimal("1"),
             },
           }
@@ -513,6 +520,7 @@ export async function createRectJobStructureFromQuoteConfig(
   const payload: RectSheetPayload = {
     templateId: config.templateId,
     castingProductId: config.castingProductId ?? null,
+    castingByOthers: config.castingByOthers === true,
     jobId: options.jobId ?? null,
     structureNumber: options.structureNumber ?? "",
     contractor: options.contractorName ?? "",
@@ -660,6 +668,7 @@ export async function updateRectJobStructureFromPayload(
               create: {
                 castingProductId: casting.id,
                 castingDescription: casting.name,
+                byOthers: payload.castingByOthers === true,
                 quantity: new Prisma.Decimal("1"),
               },
             }

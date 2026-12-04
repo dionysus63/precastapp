@@ -175,6 +175,7 @@ export function parseOneOffRow(
     templateId: str(value.templateId),
     diameterFeet: str(value.diameterFeet),
     castingProductId: str(value.castingProductId),
+    ...(value.castingByOthers === true ? { castingByOthers: true } : {}),
     pipeType: str(value.pipeType),
     pipeSize: str(value.pipeSize),
     rimElevation: str(value.rimElevation),

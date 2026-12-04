@@ -422,6 +422,7 @@ describe("prices in the Quick Build grid", () => {
       structure: 1100,
       casting: CASTING_PRICE,
       castingUnpriced: false,
+      castingByOthers: false,
       structureUnpriced: false,
     });
 
@@ -601,5 +602,58 @@ describe("a quote whose drill sheets changed later", () => {
       });
       await prisma.product.deleteMany({ where: { id: otherCasting.id } });
     }
+  });
+});
+
+describe("a casting supplied by others", () => {
+  it("is saved with the sheet, named on the structure line and left off the quote", async () => {
+    const created = await createOneOffDrillSheets({
+      job: { mode: "existing", jobId },
+      sheets: [
+        {
+          shape: "CIRCULAR" as const,
+          structureNumber: "MH-20",
+          config: { ...built.get("MH-2")!, castingByOthers: true },
+        },
+      ],
+    });
+    if ("error" in created) {
+      throw new Error(created.error);
+    }
+    expect(created.errors).toEqual([]);
+    const sheetId = created.sheets[0].id;
+
+    const saved = await prisma.jobStructureCasting.findMany({
+      where: { jobStructureId: sheetId },
+      select: { castingProductId: true, byOthers: true },
+    });
+    expect(saved).toEqual([{ castingProductId: castingId, byOthers: true }]);
+
+    const result = await loadQuoteLinesFromJobSheets(jobId, [sheetId], priceListId, {
+      includeOnQuote: true,
+    });
+    // The structure alone: its casting is not sold here.
+    expect(result.lineItems.map((line) => [line.type, line.item])).toEqual([
+      ["CONFIGURABLE_STRUCTURE", "MH-20"],
+    ]);
+    const line = result.lineItems[0];
+    expect(line.description.endsWith("— Casting by others")).toBe(true);
+    expect(line.structureConfig).toMatchObject({
+      castingProductId: castingId,
+      castingByOthers: true,
+      // The casting still sets the wall: same height and price as MH-2.
+      wallHeightFeet: built.get("MH-2")!.wallHeightFeet,
+    });
+    expect(Number(line.unitPrice)).toBeCloseTo(built.get("MH-2")!.totalPrice!, 2);
+
+    // With the job's other sheets the count is theirs only.
+    const all = await loadQuoteLinesFromJobSheets(jobId, null, priceListId, {
+      includeOnQuote: true,
+    });
+    const casting = all.lineItems.find((entry) => entry.productId === castingId);
+    const structures = all.lineItems.filter(
+      (entry) => entry.type === "CONFIGURABLE_STRUCTURE",
+    );
+    expect(Number(casting?.qty)).toBe(structures.length - 1);
   });
 });

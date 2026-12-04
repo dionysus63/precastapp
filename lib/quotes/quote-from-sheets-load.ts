@@ -141,6 +141,7 @@ export async function loadSheetsForQuote(
         castingProductId: casting.castingProductId,
         description: casting.castingDescription ?? casting.castingType,
         quantity: toNumber(casting.quantity) ?? 1,
+        byOthers: casting.byOthers,
       })),
       onQuote:
         (sheet.quote && sheet.quote.id !== excludeQuoteId

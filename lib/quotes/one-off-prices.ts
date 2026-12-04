@@ -29,6 +29,8 @@ export type OneOffRowPrices = {
   casting: number | null;
   /** A casting is picked but the price list has no price for it. */
   castingUnpriced: boolean;
+  /** The contractor supplies the casting, so it has no price here. */
+  castingByOthers: boolean;
   /** The row calculates but the price list gives the structure no price. */
   structureUnpriced: boolean;
 };
@@ -39,19 +41,22 @@ function priced(value: number | null | undefined): value is number {
 
 /** One structure's prices as the grid shows them. */
 export function oneOffRowPrices(
-  row: Pick<OneOffRow, "castingProductId">,
+  row: Pick<OneOffRow, "castingProductId" | "castingByOthers">,
   result: Pick<OneOffRowResult, "unitPrice"> | undefined,
   prices: OneOffPrices,
 ): OneOffRowPrices {
   const calculated = result?.unitPrice != null;
   const structure = priced(result?.unitPrice) ? result.unitPrice : null;
   const castingId = row.castingProductId.trim();
-  const listed = castingId ? prices.castingPrices[castingId] : undefined;
+  const castingByOthers = castingId !== "" && row.castingByOthers === true;
+  const listed =
+    castingId && !castingByOthers ? prices.castingPrices[castingId] : undefined;
   const casting = priced(listed) ? listed : null;
   return {
     structure,
     casting,
-    castingUnpriced: castingId !== "" && casting == null,
+    castingByOthers,
+    castingUnpriced: castingId !== "" && !castingByOthers && casting == null,
     structureUnpriced: calculated && structure == null,
   };
 }
@@ -73,7 +78,7 @@ export type OneOffPriceTotals = {
  * casting, so the total never mixes in half-typed structures.
  */
 export function oneOffPriceTotals(
-  rows: Pick<OneOffRow, "castingProductId">[],
+  rows: Pick<OneOffRow, "castingProductId" | "castingByOthers">[],
   results: (Pick<OneOffRowResult, "unitPrice"> | undefined)[],
   prices: OneOffPrices,
 ): OneOffPriceTotals {

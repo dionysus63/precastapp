@@ -96,6 +96,7 @@ export function buildRectSheetFormValues(
   return {
     templateId: sheet.structureTemplateId ?? "",
     castingProductId: sheet.castings[0]?.castingProductId ?? "",
+    castingByOthers: sheet.castings[0]?.byOthers === true,
     jobId: sheet.jobId ?? "",
     structureNumber: sheet.structureNumber ?? "",
     contractor: calc?.contractorName ?? "",
@@ -252,6 +253,7 @@ export function buildRectSheetFormValuesFromQuoteConfig(
   return {
     templateId: config.templateId,
     castingProductId: config.castingProductId ?? "",
+    castingByOthers: config.castingByOthers === true,
     jobId: seed.jobId ?? "",
     structureNumber: seed.structureNumber ?? "",
     contractor: seed.contractor,
@@ -293,6 +295,7 @@ export function rectPayloadFromFormValues(
   return {
     templateId: values.templateId,
     castingProductId: values.castingProductId || null,
+    castingByOthers: values.castingByOthers === true,
     jobId: values.jobId || null,
     structureNumber: values.structureNumber,
     contractor: values.contractor,

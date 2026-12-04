@@ -27,6 +27,11 @@ export type DrillSheetPayload = {
   templateId: string;
   diameterId: string;
   castingProductId: string | null;
+  /**
+   * The contractor supplies the casting: its height still sets the wall,
+   * but it is not sold on the quote. Missing = no.
+   */
+  castingByOthers?: boolean;
   jobId: string | null;
   manholeNumber: string;
   contractor: string;
@@ -123,6 +128,7 @@ export function parseDrillSheetPayloadData(parsed: unknown): DrillSheetPayload {
     castingProductId: data.castingProductId
       ? String(data.castingProductId)
       : null,
+    castingByOthers: data.castingByOthers === true,
     jobId: data.jobId ? String(data.jobId) : null,
     manholeNumber: String(data.manholeNumber ?? "").trim(),
     contractor: String(data.contractor ?? "").trim(),
@@ -361,13 +367,17 @@ export function buildSectionsCreate(result: DrillSheetResult) {
   }));
 }
 
-export function buildCastingCreate(casting: { id: string; name: string } | null) {
+export function buildCastingCreate(
+  casting: { id: string; name: string } | null,
+  byOthers = false,
+) {
   if (!casting) {
     return undefined;
   }
   return {
     castingProductId: casting.id,
     castingDescription: casting.name,
+    byOthers,
     quantity: new Prisma.Decimal("1"),
   };
 }
@@ -380,7 +390,10 @@ export async function createJobStructureFromPayload(
     await loadAndComputeDrillSheet(payload, {
       priceListId: options.priceListId ?? null,
     });
-  const castingCreate = buildCastingCreate(casting);
+  const castingCreate = buildCastingCreate(
+    casting,
+    payload.castingByOthers === true,
+  );
 
   const created = await prisma.jobStructure.create({
     data: {
@@ -431,7 +444,10 @@ export async function updateJobStructureFromPayload(
   const { template, insideDiameterFeet, casting, result, pricing } =
     await loadAndComputeDrillSheet(payload, { priceListId });
   const calcData = buildCalcData(payload, result, insideDiameterFeet, pricing);
-  const castingCreate = buildCastingCreate(casting);
+  const castingCreate = buildCastingCreate(
+    casting,
+    payload.castingByOthers === true,
+  );
 
   await prisma.$transaction(async (tx) => {
     if (expectedUpdatedAtRaw) {
@@ -495,7 +511,10 @@ export async function upgradeJobStructureFromPayload(
   const priceListId = await getPriceListIdForStructure(jobStructureId);
   const { template, insideDiameterFeet, casting, result, pricing } =
     await loadAndComputeDrillSheet(payload, { priceListId });
-  const castingCreate = buildCastingCreate(casting);
+  const castingCreate = buildCastingCreate(
+    casting,
+    payload.castingByOthers === true,
+  );
   const calcData = buildCalcData(payload, result, insideDiameterFeet, pricing);
 
   await prisma.jobStructure.update({
@@ -554,6 +573,7 @@ export async function createJobStructureFromQuoteConfig(
     templateId: config.templateId,
     diameterId: diameter.id,
     castingProductId: config.castingProductId ?? null,
+    castingByOthers: config.castingByOthers === true,
     jobId: options.jobId ?? null,
     manholeNumber: options.structureNumber ?? "",
     contractor: options.contractorName ?? "",

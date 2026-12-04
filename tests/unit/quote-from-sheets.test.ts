@@ -138,6 +138,24 @@ describe("castingLinesForSheets", () => {
     expect(lines[1]).toMatchObject({ item: "GR-1", qty: "1", unitPrice: "465.5", weight: "" });
   });
 
+  it("leaves out a casting the contractor supplies", () => {
+    const lines = castingLinesForSheets(
+      [
+        sheet({ id: "a", structureNumber: "MH-1" }),
+        sheet({
+          id: "b",
+          structureNumber: "MH-2",
+          castings: [
+            { castingProductId: "frame", description: "Frame", quantity: 1, byOthers: true },
+          ],
+        }),
+      ],
+      new Map([["frame", product()]]),
+    );
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatchObject({ item: "FC-24", qty: "1" });
+  });
+
   it("keeps a casting whose product is gone, at no price", () => {
     const lines = castingLinesForSheets(
       [
