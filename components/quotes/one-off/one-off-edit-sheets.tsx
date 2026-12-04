@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
+import { createPortal } from "react-dom";
 import {
   bulkUpdateDrillSheets,
   bulkUpdateRectSheets,
@@ -58,6 +59,29 @@ function paddedRows(sheets: OneOffEditSheet<unknown>[]) {
   return { rows: resizeRowOpenings(rows, openingCount), openingCount };
 }
 
+/** A drill sheet the edit grid saved, and the number it had before. */
+export type OneOffEditSavedSheet = {
+  id: string;
+  structureNumber: string;
+  previousNumber: string;
+};
+
+export type OneOffEditForQuote = {
+  /** Where the Save and Update Quote button is drawn (the bar on top). */
+  actionsSlot: HTMLElement | null;
+  /**
+   * Changed sheets were saved on the job: bring the quote's lines up to
+   * date. `complete` is false when some rows could not be saved and stay in
+   * the grid to be fixed.
+   */
+  onSheetsSaved: (
+    sheets: OneOffEditSavedSheet[],
+    complete: boolean,
+  ) => void | Promise<void>;
+  /** Whether changes are typed that would be lost by going back. */
+  onUnsavedChange?: (unsaved: boolean) => void;
+};
+
 /**
  * Quick Build, edit mode: a job's saved drill sheets in the same grids
  * used to create them. Only changed rows are saved; everything the grid
@@ -68,12 +92,22 @@ export function OneOffEditSheets({
   circularOptions,
   rectOptions,
   prices = null,
+  forQuote = null,
+  initialActiveId = null,
 }: {
   data: OneOffEditData;
   circularOptions: OneOffCircularOptions;
   rectOptions: OneOffRectOptions;
   /** Set for an account that may see quote prices; see OneOffGrid. */
   prices?: OneOffPrices | null;
+  /**
+   * Set when this is open on top of the quote form (the edit button of a
+   * Quick Build structure line): saving hands the changed sheets to the
+   * quote and the page never leaves it.
+   */
+  forQuote?: OneOffEditForQuote | null;
+  /** The sheet whose drawing the preview starts on. */
+  initialActiveId?: string | null;
 }) {
   const [circularBaseline, setCircularBaseline] = useState(() =>
     toBaseline(data.circular),
@@ -85,7 +119,14 @@ export function OneOffEditSheets({
   /** Per grid, the row whose sheet the preview shows. */
   const [activeRowIds, setActiveRowIds] = useState<
     Record<OneOffShape, string | null>
-  >({ CIRCULAR: null, RECTANGULAR: null });
+  >(() => ({
+    CIRCULAR: data.circular.some((sheet) => sheet.structureId === initialActiveId)
+      ? initialActiveId
+      : null,
+    RECTANGULAR: data.rect.some((sheet) => sheet.structureId === initialActiveId)
+      ? initialActiveId
+      : null,
+  }));
   const [saveError, setSaveError] = useState<string | null>(null);
   const [result, setResult] = useState<OneOffCreateResult | null>(null);
   const [saving, startSaving] = useTransition();
@@ -145,7 +186,13 @@ export function OneOffEditSheets({
   useUnsavedChangesWarning(isDirty);
   // In-app links skip beforeunload, so they open a dialog that can save first.
   const [leaveHref, setLeaveHref] = useState<string | null>(null);
-  useLeaveGuard(isDirty && leaveHref == null, setLeaveHref);
+  // On top of the quote form nothing behind this screen can be clicked, and
+  // going back is the bar's own button, which asks first.
+  useLeaveGuard(isDirty && leaveHref == null && !forQuote, setLeaveHref);
+  const reportUnsaved = forQuote?.onUnsavedChange;
+  useEffect(() => {
+    reportUnsaved?.(isDirty);
+  }, [isDirty, reportUnsaved]);
 
   const changedNotReady = [
     ...circular.rows.filter(
@@ -280,6 +327,31 @@ export function OneOffEditSheets({
             failed.set(saved.structureId, saved.error ?? "Could not save.");
           }
         }
+        if (forQuote) {
+          const savedIds = new Set(
+            [...circularSaved, ...rectSaved]
+              .filter((saved) => saved.ok)
+              .map((saved) => saved.structureId),
+          );
+          const savedSheets = [...circularMerged, ...rectMerged]
+            .filter((entry) => savedIds.has(entry.row.id))
+            .map((entry) => ({
+              id: entry.row.id,
+              structureNumber: entry.row.structureNumber.trim(),
+              previousNumber: entry.loaded.row.structureNumber.trim(),
+            }));
+          if (failed.size > 0) {
+            setRowErrors(failed);
+            setSaveError(
+              `${failed.size} row${failed.size === 1 ? "" : "s"} could not be saved (see Status). The others were saved and the quote was updated.`,
+            );
+          }
+          if (savedSheets.length > 0) {
+            await forQuote.onSheetsSaved(savedSheets, failed.size === 0);
+          }
+          return;
+        }
+
         if (failed.size > 0) {
           setRowErrors(failed);
           setSaveError(
@@ -429,6 +501,38 @@ export function OneOffEditSheets({
     );
   }
 
+  const saveBar = (
+    <>
+      <button
+        type="button"
+        onClick={() => handleSave()}
+        disabled={!canSave || saving}
+        data-quick-build-save-changes
+        className={
+          forQuote
+            ? "inline-flex items-center justify-center rounded-lg btn-main px-4 py-2 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-50"
+            : "inline-flex items-center justify-center rounded-lg bg-sky-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-sky-800 disabled:cursor-not-allowed disabled:opacity-50"
+        }
+      >
+        {saving
+          ? "Saving…"
+          : `${forQuote ? "Save and Update Quote" : "Save Changes"}${changedIds.size > 0 ? ` (${changedIds.size})` : ""}`}
+      </button>
+      <span className="text-xs text-slate-500">
+        {changedIds.size === 0
+          ? "Change a cell to edit that sheet."
+          : duplicateNumbers.size > 0
+            ? "Fix the structure numbers marked in red."
+            : changedNotReady > 0
+              ? `${changedNotReady} changed row${changedNotReady === 1 ? "" : "s"} still need${changedNotReady === 1 ? "s" : ""} attention (see Status).`
+              : "Only the highlighted rows are saved."}
+      </span>
+      {saveError ? (
+        <p className="w-full text-xs text-red-600">{saveError}</p>
+      ) : null}
+    </>
+  );
+
   return (
     <div className="space-y-4">
       {totalRows === 0 ? (
@@ -457,32 +561,17 @@ export function OneOffEditSheets({
         </details>
       ) : null}
 
-      {totalRows > 0 ? (
-        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
-          <button
-            type="button"
-            onClick={() => handleSave()}
-            disabled={!canSave || saving}
-            className="inline-flex items-center justify-center rounded-lg bg-sky-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-sky-800 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {saving
-              ? "Saving…"
-              : `Save Changes${changedIds.size > 0 ? ` (${changedIds.size})` : ""}`}
-          </button>
-          <span className="text-xs text-slate-500">
-            {changedIds.size === 0
-              ? "Change a cell to edit that sheet."
-              : duplicateNumbers.size > 0
-                ? "Fix the structure numbers marked in red."
-                : changedNotReady > 0
-                  ? `${changedNotReady} changed row${changedNotReady === 1 ? "" : "s"} still need${changedNotReady === 1 ? "s" : ""} attention (see Status).`
-                  : "Only the highlighted rows are saved."}
-          </span>
-          {saveError ? (
-            <p className="w-full text-xs text-red-600">{saveError}</p>
-          ) : null}
-        </div>
-      ) : null}
+      {totalRows === 0
+        ? null
+        : forQuote
+          ? forQuote.actionsSlot
+            ? createPortal(saveBar, forQuote.actionsSlot)
+            : null
+          : (
+            <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+              {saveBar}
+            </div>
+          )}
 
       {leaveHref ? (
         <OneOffLeaveDialog

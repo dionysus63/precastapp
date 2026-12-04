@@ -11,6 +11,7 @@
 // Pure, so the rules are unit-testable; the database side is in
 // quote-from-sheets-load.ts.
 
+import { SHEET_ON_JOB_NOTE } from "@/lib/quotes/saved-sheet-line";
 import {
   mapCircularSheetToWorkbookRow,
   mapRectSheetToWorkbookRow,
@@ -125,11 +126,7 @@ export function sheetsToInclude(
     : splitSheetsForQuote(sheets);
 }
 
-/**
- * The workbook's own note says to create the sheet after award. These
- * structures already have theirs.
- */
-const SHEET_ON_JOB_NOTE = "Drill sheet saved on the job.";
+export { SHEET_ON_JOB_NOTE };
 
 function quantityText(quantity: number): string {
   return Number.isFinite(quantity) && quantity > 0 ? String(quantity) : "1";

@@ -2,6 +2,10 @@ import type { DrillSheetTemplateOption } from "@/components/drill-sheets/drill-s
 import type { EditableQuoteLineItem } from "@/lib/quotes/types";
 import { quoteLineItemTypeLabels } from "@/lib/quotes/constants";
 import {
+  isSavedSheetLine,
+  withoutSavedSheetLines,
+} from "@/lib/quotes/saved-sheet-line";
+import {
   computeDrillSheet,
   lookupPipeOpeningSize,
   normalizeWallHeightAdjustInches,
@@ -1181,13 +1185,18 @@ export function mergeWorkbookLineItems(
   // Both workbooks (circular and rectangular) return the FULL set of
   // workbook-managed structure lines — each passes the other shape's lines
   // through untouched — so every configured structure line here is replaced
-  // by the incoming batch.
+  // by the incoming batch. A structure from a saved Quick Build sheet is
+  // never the workbooks' to manage: it stays as it is on the quote.
   const nonWorkbookStructures = existingLineItems.filter(
     (line) =>
       line.type !== "CONFIGURABLE_STRUCTURE" ||
-      (!line.structureConfig && !line.rectStructureConfig),
+      (!line.structureConfig && !line.rectStructureConfig) ||
+      isSavedSheetLine(line),
   );
-  const merged = [...nonWorkbookStructures, ...workbookLines];
+  const merged = [
+    ...nonWorkbookStructures,
+    ...withoutSavedSheetLines(workbookLines),
+  ];
   return merged.map((line, index) => ({
     ...line,
     lineNumber: index + 1,

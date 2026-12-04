@@ -9,7 +9,11 @@ import type {
   OneOffCircularOptions,
   OneOffRectOptions,
 } from "@/lib/quotes/one-off-drill-sheets";
-import { loadOneOffOptions } from "@/lib/quotes/one-off-page-data";
+import { loadOneOffEditData, type OneOffEditData } from "@/lib/quotes/one-off-edit";
+import {
+  jobTemplateIds,
+  loadOneOffOptions,
+} from "@/lib/quotes/one-off-page-data";
 import type { OneOffPrices } from "@/lib/quotes/one-off-prices";
 import { loadOneOffPrices } from "@/lib/quotes/one-off-prices-load";
 import type { SavedSheetChoice } from "@/lib/quotes/quote-add-sheets";
@@ -116,5 +120,57 @@ export async function loadQuickBuildForQuote(
       loadOneOffPrices(user, listId),
     ]);
     return { job, ...options, prices };
+  });
+}
+
+export type QuickBuildEditForQuoteData = {
+  data: OneOffEditData;
+  circularOptions: OneOffCircularOptions;
+  rectOptions: OneOffRectOptions;
+  /** The grid's prices, read from the quote's price list. */
+  prices: OneOffPrices | null;
+};
+
+/**
+ * What Quick Build's edit grids need to open on top of the quote form: the
+ * saved drill sheets behind the quote's Quick Build structure lines, with
+ * the templates, castings and opening sizes. Prices come from the quote's
+ * price list. Reads only; saving goes through the same actions as the job's
+ * Quick Build tab.
+ */
+export async function loadQuickBuildEditForQuote(input: {
+  jobId: unknown;
+  sheetIds: unknown;
+  priceListId?: unknown;
+}) {
+  return returnActionError(async (): Promise<QuickBuildEditForQuoteData> => {
+    const user = await requirePermission(AppPermission.QUOTES_MANAGE);
+    if (!(await hasPermission(user, AppPermission.STRUCTURES_MANAGE))) {
+      throw new Error(
+        "Quick Build needs the Structures permission. Ask an admin to grant it under Settings, Users & Access.",
+      );
+    }
+    const jobId = cleanId(input.jobId);
+    const sheetIds = cleanIds(input.sheetIds);
+    if (!jobId || sheetIds.length === 0) {
+      throw new Error("There is no saved drill sheet to open.");
+    }
+    const listId = cleanId(input.priceListId) || null;
+    const [options, prices] = await Promise.all([
+      // Templates retired since the sheets were made stay pickable.
+      loadOneOffOptions(await jobTemplateIds(jobId), listId),
+      loadOneOffPrices(user, listId),
+    ]);
+    const data = await loadOneOffEditData(
+      jobId,
+      sheetIds,
+      options.circularOptions.templates,
+      options.rectOptions.templates,
+      options.rectOptions.openingSizes,
+    );
+    if (!data) {
+      throw new Error("That job was not found. It may have been deleted.");
+    }
+    return { data, ...options, prices };
   });
 }
