@@ -62,6 +62,9 @@ export function QuoteLineItemsSection({
   onOpenAddModal,
   onOpenRingBuilder,
   onOpenPipeModal,
+  onOpenQuickBuild,
+  savedSheetCount,
+  onOpenSavedSheets,
   onOpenStructureWorkbook,
   onOpenRectStructureWorkbook,
   onAddCategoryLine,
@@ -78,6 +81,11 @@ export function QuoteLineItemsSection({
   onOpenAddModal: (type: AddLineModalType) => void;
   onOpenRingBuilder: () => void;
   onOpenPipeModal: (type: PipeQuoteProductType) => void;
+  /** Opens the job's Quick Build on top of the form. */
+  onOpenQuickBuild: () => void;
+  /** Saved Quick Build sheets of the job that are not on this quote yet. */
+  savedSheetCount: number;
+  onOpenSavedSheets: () => void;
   onOpenStructureWorkbook: () => void;
   onOpenRectStructureWorkbook: () => void;
   onAddCategoryLine: () => void;
@@ -114,6 +122,21 @@ export function QuoteLineItemsSection({
     },
   ];
   const structures: AddButton[] = [
+    {
+      label: "Quick Build",
+      hint: "Build structures in the job's Quick Build grid beside the live drill sheet. Their drill sheets are saved on the job and they come back here as lines, with their castings.",
+      onClick: onOpenQuickBuild,
+    },
+    // Only when the job has saved sheets this quote does not carry yet.
+    ...(savedSheetCount > 0
+      ? [
+          {
+            label: `Add Saved Sheets (${savedSheetCount})`,
+            hint: "Pick from the Quick Build sheets already saved on this job. The ones you tick come in as structure lines, with their castings.",
+            onClick: onOpenSavedSheets,
+          },
+        ]
+      : []),
     {
       label: "Circular Workbook",
       hint: "Enter round structures in the circular structure workbook and bring them back as lines.",

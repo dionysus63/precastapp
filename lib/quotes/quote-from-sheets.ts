@@ -51,6 +51,8 @@ export type SheetForQuote = StoredSheetForImport & {
   /** The price worked out when the sheet was last saved. */
   storedPrice: number | null;
   weightLbs: number | null;
+  /** The wall height worked out when the sheet was last saved. */
+  wallHeightFeet?: number | null;
   castings: {
     castingProductId: string | null;
     description: string | null;
@@ -101,6 +103,26 @@ export function splitSheetsForQuote(sheets: SheetForQuote[]): {
     }
   }
   return { included, leftOut };
+}
+
+/** How a set of sheets is turned into lines. */
+export type QuoteFromSheetsBuild = {
+  /**
+   * Take every sheet given, also one that another quote already has. Set
+   * when the sheets were picked one by one (the quote form's Add Saved
+   * Sheets list): each bidder's quote can carry the same structures.
+   */
+  includeOnQuote?: boolean;
+};
+
+/** The sheets that become lines, by the rule `build` asks for. */
+export function sheetsToInclude(
+  sheets: SheetForQuote[],
+  build: QuoteFromSheetsBuild = {},
+): { included: SheetForQuote[]; leftOut: LeftOutSheet[] } {
+  return build.includeOnQuote
+    ? { included: sheets, leftOut: [] }
+    : splitSheetsForQuote(sheets);
 }
 
 /**
@@ -268,8 +290,9 @@ function isUnpriced(line: EditableQuoteLineItem): boolean {
 export function buildQuoteLinesFromSheets(
   sheets: SheetForQuote[],
   options: QuoteFromSheetsOptions,
+  build: QuoteFromSheetsBuild = {},
 ): QuoteFromSheetsResult {
-  const { included, leftOut } = splitSheetsForQuote(sheets);
+  const { included, leftOut } = sheetsToInclude(sheets, build);
   const structureLines = included.map((sheet) =>
     sheetToQuoteLine(sheet, options),
   );

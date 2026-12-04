@@ -52,6 +52,21 @@ import {
   quoteTermsFormOptions,
 } from "@/components/quotes/quote-utils";
 import { BackButton } from "@/components/dashboard/back-button";
+import { describeActionFailure, isActionError } from "@/lib/action-result";
+import type { OneOffCreatedSheet } from "@/app/quotes/one-off-actions";
+import {
+  loadQuoteLinesForSheets,
+  loadSavedSheetChoices,
+} from "@/app/quotes/quote-sheets-actions";
+import { AddSavedSheetsDialog } from "@/components/quotes/quote-form/add-saved-sheets-dialog";
+import { QuoteQuickBuild } from "@/components/quotes/quote-form/quote-quick-build";
+import {
+  addedSheetsNotes,
+  mergeSheetLinesIntoQuote,
+  quoteStructureNumbers,
+  sheetsNotOnQuote,
+  type SavedSheetChoice,
+} from "@/lib/quotes/quote-add-sheets";
 import type { StagedStockProduct } from "@/components/quotes/stock-product-picker";
 import type { ProductTaxonomyCategory } from "@/lib/product-taxonomy";
 import type { RingBuilderConfig } from "@/lib/ring-builder-settings";
@@ -614,6 +629,112 @@ export function QuoteForm({
     setProjectAddress,
   });
 
+  // Structures from the job's Quick Build: built from here (the Quick Build
+  // button) or picked from the sheets the job already has saved.
+  const [linesNote, setLinesNote] = useState(initialLinesNote);
+  const [savedSheets, setSavedSheets] = useState<SavedSheetChoice[]>([]);
+  const [savedSheetsVersion, setSavedSheetsVersion] = useState(0);
+  const [quickBuildOpen, setQuickBuildOpen] = useState(false);
+  const [sheetPickerOpen, setSheetPickerOpen] = useState(false);
+  const [addingSheets, setAddingSheets] = useState(false);
+  const [addSheetsError, setAddSheetsError] = useState<string | null>(null);
+  const storedLineItemsRef = useRef(storedLineItems);
+  useEffect(() => {
+    storedLineItemsRef.current = storedLineItems;
+  }, [storedLineItems]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const load: Promise<SavedSheetChoice[] | { error: string }> = jobId
+      ? loadSavedSheetChoices(jobId, quoteId ?? null)
+      : Promise.resolve([]);
+    load
+      .then((result) => {
+        if (!cancelled) {
+          setSavedSheets(Array.isArray(result) ? result : []);
+        }
+      })
+      .catch(() => {
+        // Without the list the Add Saved Sheets button stays away.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [jobId, quoteId, savedSheetsVersion]);
+
+  /** Saved sheets of the job whose structure is not on this quote yet. */
+  const addableSheets = useMemo(
+    () => sheetsNotOnQuote(savedSheets, lineItems),
+    [savedSheets, lineItems],
+  );
+
+  /**
+   * Puts those saved sheets on the quote: their structure lines, then their
+   * castings. Returns what went wrong, or null.
+   */
+  async function addSheetsToQuote(sheetIds: string[]): Promise<string | null> {
+    let result: Awaited<ReturnType<typeof loadQuoteLinesForSheets>>;
+    try {
+      result = await loadQuoteLinesForSheets({
+        jobId,
+        sheetIds,
+        priceListId: priceListId || null,
+      });
+    } catch (error) {
+      return describeActionFailure(error, "Could not load the saved sheets.");
+    }
+    if (isActionError(result)) {
+      return result.error;
+    }
+    const incoming = result.lineItems;
+    const merge = mergeSheetLinesIntoQuote(storedLineItemsRef.current, incoming);
+    setLineItems((current) => mergeSheetLinesIntoQuote(current, incoming).lineItems);
+    setLinesNote(addedSheetsNotes(merge, jobNumber));
+    setFlashMessage(null);
+    setIsDirty(true);
+    return null;
+  }
+
+  function openQuickBuild() {
+    if (!jobId) {
+      showFlash("error", QUOTE_NEEDS_JOB_MESSAGE);
+      return;
+    }
+    setQuickBuildOpen(true);
+  }
+
+  async function handlePickedSheets(sheetIds: string[]) {
+    setAddingSheets(true);
+    setAddSheetsError(null);
+    const error = await addSheetsToQuote(sheetIds);
+    setAddingSheets(false);
+    if (error) {
+      setAddSheetsError(error);
+      return;
+    }
+    setSheetPickerOpen(false);
+  }
+
+  async function handleQuickBuildSaved(
+    sheets: OneOffCreatedSheet[],
+    complete: boolean,
+  ) {
+    const error = await addSheetsToQuote(sheets.map((sheet) => sheet.id));
+    // The job has new saved sheets either way.
+    setSavedSheetsVersion((version) => version + 1);
+    if (error) {
+      setQuickBuildOpen(false);
+      showFlash(
+        "error",
+        `${sheets.length === 1 ? "The drill sheet was" : `The ${sheets.length} drill sheets were`} saved on the job, but could not be put on this quote: ${error} Use Add Saved Sheets to add ${sheets.length === 1 ? "it" : "them"}.`,
+      );
+      return;
+    }
+    if (complete) {
+      setQuickBuildOpen(false);
+    }
+  }
+
   function applyContactSelection(contact: QuoteFormCustomerContactOption | null) {
     if (!contact) {
       setContactId("");
@@ -1167,6 +1288,27 @@ export function QuoteForm({
         ) : null}
     </div>
 
+    {quickBuildOpen && jobId ? (
+      <QuoteQuickBuild
+        jobId={jobId}
+        quoteLabel={quoteNumber ? `quote ${quoteNumber}` : "this new quote"}
+        quoteStructureNumbers={[...quoteStructureNumbers(lineItems)]}
+        onSheetsSaved={handleQuickBuildSaved}
+        onClose={() => setQuickBuildOpen(false)}
+      />
+    ) : null}
+
+    {sheetPickerOpen ? (
+      <AddSavedSheetsDialog
+        choices={addableSheets}
+        jobLabel={jobNumber}
+        adding={addingSheets}
+        error={addSheetsError}
+        onAdd={(sheetIds) => void handlePickedSheets(sheetIds)}
+        onClose={() => setSheetPickerOpen(false)}
+      />
+    ) : null}
+
     {showLeaveConfirm && backHref ? (
       <QuoteFormLeaveDialog
         isPending={isPending}
@@ -1205,12 +1347,12 @@ export function QuoteForm({
         </div>
       ) : null}
 
-      {initialLinesNote ? (
+      {linesNote ? (
         <div className="mb-4 space-y-2" data-quote-lines-note>
           <div className="rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-xs text-sky-800">
-            {initialLinesNote.info}
+            {linesNote.info}
           </div>
-          {initialLinesNote.warnings.map((warning) => (
+          {linesNote.warnings.map((warning) => (
             <div
               key={warning}
               className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900"
@@ -1256,6 +1398,12 @@ export function QuoteForm({
             onOpenAddModal={openAddModal}
             onOpenRingBuilder={() => setRingBuilderModalOpen(true)}
             onOpenPipeModal={setPipeModalType}
+            onOpenQuickBuild={openQuickBuild}
+            savedSheetCount={addableSheets.length}
+            onOpenSavedSheets={() => {
+              setAddSheetsError(null);
+              setSheetPickerOpen(true);
+            }}
             onOpenStructureWorkbook={openStructureWorkbook}
             onOpenRectStructureWorkbook={openRectStructureWorkbook}
             onAddCategoryLine={addCategoryLine}

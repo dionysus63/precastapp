@@ -10,17 +10,14 @@ import {
 } from "@/lib/approve-drawing/current";
 import { formatDateShort } from "@/lib/format";
 import { resolveCreateDrillSheetHref } from "@/lib/needs-drill-sheet";
+import Link from "next/link";
+import {
+  hiddenOnQuotingJobsWhere,
+  needsDrillSheetWhere,
+  notSubmittedQueueWheres,
+} from "@/lib/production-queues";
 import { parseRectStructureConfigJson } from "@/lib/quotes/rect-structure-workbook";
 import { withDatabaseRetry } from "@/lib/prisma";
-
-// Quote-only placeholders: quoted structures whose drill sheet hasn't been
-// created yet. Scoped to CONFIGURABLE_PRODUCT — custom structures never get
-// templates (their drawings are submittals).
-const needsDrillSheetWhere = {
-  needsCutSheet: true,
-  structureTemplateId: null,
-  structureType: "CONFIGURABLE_PRODUCT",
-} as const;
 
 function mapStructure(row: {
   id: string;
@@ -93,9 +90,11 @@ const structureInclude = {
 export default async function ProductionPage({
   searchParams,
 }: {
-  searchParams: Promise<{ tab?: string }>;
+  searchParams: Promise<{ tab?: string; quoting?: string }>;
 }) {
-  const { tab } = await searchParams;
+  const { tab, quoting } = await searchParams;
+  // Structures on jobs still in Quoting are bids: off the board unless asked.
+  const showQuoting = quoting === "show";
 
   // Each queue loads at most QUEUE_LIMIT rows to keep the board fast; the
   // counts below are the true totals, so the board can say when a queue is
@@ -104,17 +103,10 @@ export default async function ProductionPage({
   const inProductionWhere = { status: "IN_PRODUCTION" } as const;
   const readyToShipWhere = { status: "MADE" } as const;
   const awaitingWhere = { status: "SUBMITTED" } as const;
-  const needsSubmittalWhere = {
-    status: "NOT_SUBMITTED",
-    needsSubmittal: true,
-  } as const;
-  // Genuinely approval-ready: excludes quote-only placeholders, which get
-  // their own "Needs drill sheet" queue.
-  const skippableApprovalWhere = {
-    status: "NOT_SUBMITTED",
-    needsSubmittal: false,
-    NOT: needsDrillSheetWhere,
-  } as const;
+  const {
+    needsSubmittal: needsSubmittalWhere,
+    skippableApproval: skippableApprovalWhere,
+  } = notSubmittedQueueWheres(showQuoting);
   const needsDrillSheetQueueWhere = {
     status: "NOT_SUBMITTED",
     ...needsDrillSheetWhere,
@@ -202,6 +194,7 @@ export default async function ProductionPage({
         prisma.jobStructure.count({ where: needsDrillSheetQueueWhere }),
         prisma.jobStructure.count({ where: awaitingWhere }),
         prisma.jobStructure.count({ where: skippableApprovalWhere }),
+        prisma.jobStructure.count({ where: hiddenOnQuotingJobsWhere }),
       ]),
     ),
   ]);
@@ -213,7 +206,9 @@ export default async function ProductionPage({
     needsDrillSheetTotal,
     awaitingTotal,
     skippableApprovalTotal,
+    onQuotingJobsTotal,
   ] = totals;
+  const tabQuery = tab ? `tab=${encodeURIComponent(tab)}` : "";
 
   const awaitingApproval: ProductionQueueItem[] = [
     ...awaiting.map(mapStructure),
@@ -247,6 +242,26 @@ export default async function ProductionPage({
     <DashboardShell
       title="Production"
     >
+      {onQuotingJobsTotal > 0 ? (
+        <p
+          className="mb-3 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700"
+          data-quoting-structures-note
+        >
+          {showQuoting
+            ? `Showing ${onQuotingJobsTotal} structure${onQuotingJobsTotal === 1 ? "" : "s"} on jobs still in Quoting.`
+            : `${onQuotingJobsTotal} structure${onQuotingJobsTotal === 1 ? "" : "s"} on jobs still in Quoting ${onQuotingJobsTotal === 1 ? "is" : "are"} not shown. ${onQuotingJobsTotal === 1 ? "It shows" : "They show"} here once a quote for the job is marked Won.`}{" "}
+          <Link
+            href={
+              showQuoting
+                ? `/production${tabQuery ? `?${tabQuery}` : ""}`
+                : `/production?${tabQuery ? `${tabQuery}&` : ""}quoting=show`
+            }
+            className="font-semibold text-sky-600 hover:underline"
+          >
+            {showQuoting ? "Hide them" : "Show them"}
+          </Link>
+        </p>
+      ) : null}
       <ProductionBoard
         approved={approvedQueue.map(mapStructure)}
         inProduction={inProductionQueue.map(mapStructure)}

@@ -20,6 +20,10 @@ import { createDrillSheetsFromQuote } from "@/app/quotes/structure-actions";
 import { loadDrillSheetFormOptions } from "@/lib/drill-sheet-options";
 import { prisma } from "@/lib/prisma";
 import {
+  hiddenOnQuotingJobsWhere,
+  notSubmittedQueueWheres,
+} from "@/lib/production-queues";
+import {
   buildRowsFromSetup,
   computeCircularOneOffRow,
   createEmptySetup,
@@ -285,6 +289,97 @@ describe("a quote from a job's saved Quick Build sheets", () => {
       expect((await summarizeSheetsForQuote(jobId)).quotableCount).toBe(3);
     } finally {
       await prisma.quote.delete({ where: { id: quote.id } });
+    }
+  });
+});
+
+describe("saved sheets picked on the quote form", () => {
+  it("takes a picked sheet even when another quote of the job has it", async () => {
+    const other = await createQuote(["MH-2"], "Q3");
+    try {
+      const sheets = await loadSheetsForQuote(jobId);
+      const picked = sheets
+        .filter((sheet) => sheet.structureNumber !== "MH-10")
+        .map((sheet) => sheet.id);
+      const result = await loadQuoteLinesFromJobSheets(jobId, picked, priceListId, {
+        includeOnQuote: true,
+      });
+      expect(result.leftOut).toEqual([]);
+      expect(result.lineItems.map((line) => [line.item, line.qty])).toEqual([
+        ["MH-1", "1"],
+        ["MH-2", "1"],
+        [`${tag}-FC`, "2"],
+      ]);
+    } finally {
+      await prisma.quote.delete({ where: { id: other.id } });
+    }
+  });
+
+  it("does not count the quote being edited as another quote", async () => {
+    const mine = await createQuote(["MH-1"], "Q4");
+    const other = await createQuote(["MH-2"], "Q5");
+    try {
+      const onQuote = async (excludeQuoteId: string | null) =>
+        Object.fromEntries(
+          (await loadSheetsForQuote(jobId, null, excludeQuoteId)).map((sheet) => [
+            sheet.structureNumber,
+            sheet.onQuote?.quoteNumber ?? null,
+          ]),
+        );
+      expect(await onQuote(null)).toEqual({
+        "MH-1": mine.quoteNumber,
+        "MH-2": other.quoteNumber,
+        "MH-10": null,
+      });
+      expect(await onQuote(mine.id)).toEqual({
+        "MH-1": null,
+        "MH-2": other.quoteNumber,
+        "MH-10": null,
+      });
+    } finally {
+      await prisma.quote.deleteMany({ where: { id: { in: [mine.id, other.id] } } });
+    }
+  });
+});
+
+describe("the Production board and a job still in Quoting", () => {
+  const onJob = (where: object) =>
+    prisma.jobStructure.count({ where: { AND: [where, { jobId }] } });
+
+  it("keeps the job's unsubmitted structures off the board until the job is won", async () => {
+    // Quick Build's own new job starts Awarded: its structures show.
+    const shown = notSubmittedQueueWheres(false);
+    const before =
+      (await onJob(shown.needsSubmittal)) + (await onJob(shown.skippableApproval));
+    expect(before).toBe(3);
+    expect(await onJob(hiddenOnQuotingJobsWhere)).toBe(0);
+
+    await prisma.job.update({ where: { id: jobId }, data: { status: "QUOTING" } });
+    try {
+      expect(await onJob(shown.needsSubmittal)).toBe(0);
+      expect(await onJob(shown.skippableApproval)).toBe(0);
+      expect(await onJob(hiddenOnQuotingJobsWhere)).toBe(3);
+
+      // "Show them" on the board brings them back.
+      const all = notSubmittedQueueWheres(true);
+      expect(
+        (await onJob(all.needsSubmittal)) + (await onJob(all.skippableApproval)),
+      ).toBe(3);
+
+      // A structure someone moved forward is real work: no longer hidden.
+      const first = await prisma.jobStructure.findFirstOrThrow({ where: { jobId } });
+      await prisma.jobStructure.update({
+        where: { id: first.id },
+        data: { status: "APPROVED" },
+      });
+      expect(await onJob(hiddenOnQuotingJobsWhere)).toBe(2);
+      expect(await onJob({ status: "APPROVED" })).toBe(1);
+      await prisma.jobStructure.update({
+        where: { id: first.id },
+        data: { status: "NOT_SUBMITTED" },
+      });
+    } finally {
+      await prisma.job.update({ where: { id: jobId }, data: { status: "AWARDED" } });
     }
   });
 });

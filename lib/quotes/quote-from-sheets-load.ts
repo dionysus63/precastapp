@@ -17,8 +17,10 @@ import { withDatabaseRetry } from "@/lib/prisma";
 import { mapProductToQuoteFormOption } from "@/lib/quote-mapper";
 import {
   buildQuoteLinesFromSheets,
+  sheetsToInclude,
   splitSheetsForQuote,
   type LeftOutSheet,
+  type QuoteFromSheetsBuild,
   type QuoteFromSheetsResult,
   type SheetForQuote,
   type SheetQuoteRef,
@@ -52,11 +54,16 @@ function toNumber(value: { toString(): string } | null | undefined): number | nu
  * was won, or its sheets were made from the quote), or when a quote on the
  * job that is still alive has a structure line with the sheet's number: that
  * line takes the sheet over when the quote is won.
+ *
+ * `excludeQuoteId` is the quote being edited: what is already on it does not
+ * count, since the form knows its own lines.
  */
 export async function loadSheetsForQuote(
   jobId: string,
   sheetIds: string[] | null = null,
+  excludeQuoteId: string | null = null,
 ): Promise<SheetForQuote[]> {
+  const otherQuote = excludeQuoteId ? { id: { not: excludeQuoteId } } : {};
   const [sheets, quotedLines] = await withDatabaseRetry((client) =>
     Promise.all([
       client.jobStructure.findMany({
@@ -75,6 +82,7 @@ export async function loadSheetsForQuote(
           castings: { orderBy: { createdAt: "asc" } },
           quote: { select: { id: true, quoteNumber: true } },
           quoteLineItems: {
+            where: excludeQuoteId ? { quoteId: { not: excludeQuoteId } } : {},
             select: { quote: { select: { id: true, quoteNumber: true } } },
             take: 1,
           },
@@ -84,7 +92,11 @@ export async function loadSheetsForQuote(
         where: {
           lineType: { in: STRUCTURE_LINE_TYPES },
           jobStructureId: null,
-          quote: { jobId, status: { notIn: DEAD_QUOTE_STATUSES } },
+          quote: {
+            jobId,
+            status: { notIn: DEAD_QUOTE_STATUSES },
+            ...otherQuote,
+          },
         },
         // Oldest first, so the newest quote with a number is the one named.
         orderBy: { quote: { createdAt: "asc" } },
@@ -121,6 +133,7 @@ export async function loadSheetsForQuote(
       quantity: toNumber(sheet.quantity) ?? 1,
       storedPrice: toNumber(sheet.calc?.totalPrice),
       weightLbs: toNumber(sheet.weight),
+      wallHeightFeet: toNumber(sheet.calc?.wallHeightFeet),
       calc: sheet.calc,
       dimensions: sheet.dimensions,
       openings: sheet.openings,
@@ -130,7 +143,9 @@ export async function loadSheetsForQuote(
         quantity: toNumber(casting.quantity) ?? 1,
       })),
       onQuote:
-        sheet.quote ??
+        (sheet.quote && sheet.quote.id !== excludeQuoteId
+          ? sheet.quote
+          : null) ??
         sheet.quoteLineItems[0]?.quote ??
         (number ? (quoteByNumber.get(number) ?? null) : null),
     });
@@ -236,9 +251,10 @@ export async function loadQuoteLinesFromJobSheets(
   jobId: string,
   sheetIds: string[] | null,
   priceListId: string | null,
+  build: QuoteFromSheetsBuild = {},
 ): Promise<QuoteFromSheetsResult> {
   const sheets = await loadSheetsForQuote(jobId, sheetIds);
-  const { included } = splitSheetsForQuote(sheets);
+  const { included } = sheetsToInclude(sheets, build);
   const templateIds = [
     ...new Set(
       included
@@ -277,5 +293,5 @@ export async function loadQuoteLinesFromJobSheets(
       openingSizes: rect.openingSizes,
     },
     castingProducts: castings.options,
-  });
+  }, build);
 }
