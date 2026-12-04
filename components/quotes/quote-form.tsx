@@ -58,8 +58,23 @@ import {
   loadQuoteLinesForSheets,
   loadSavedSheetChoices,
 } from "@/app/quotes/quote-sheets-actions";
+import { SheetChangesNotice } from "@/components/quotes/quote-form/sheet-changes-notice";
 import { AddSavedSheetsDialog } from "@/components/quotes/quote-form/add-saved-sheets-dialog";
 import { QuoteQuickBuild } from "@/components/quotes/quote-form/quote-quick-build";
+import { QuoteQuickBuildEdit } from "@/components/quotes/quote-form/quote-quick-build-edit";
+import type { OneOffEditSavedSheet } from "@/components/quotes/one-off/one-off-edit-sheets";
+import {
+  applySheetChanges,
+  findSheetChanges,
+  hasSheetChanges,
+  renameSavedSheetLines,
+  sheetChangesNotes,
+} from "@/lib/quotes/quote-sheet-changes";
+import {
+  isSavedSheetLine,
+  savedSheetLineNumbers,
+  withoutSavedSheetLines,
+} from "@/lib/quotes/saved-sheet-line";
 import {
   addedSheetsNotes,
   mergeSheetLinesIntoQuote,
@@ -735,6 +750,156 @@ export function QuoteForm({
     }
   }
 
+  // The quote keeps a copy of each Quick Build structure. These are the
+  // saved sheets behind those lines, and the lines the sheets give now, so
+  // a sheet changed after the quote was made can be pointed out.
+  const quoteSheetKey = useMemo(() => {
+    const numbers = new Set(savedSheetLineNumbers(storedLineItems));
+    return savedSheets
+      .filter((sheet) => numbers.has(sheet.structureNumber.trim().toLowerCase()))
+      .map((sheet) => sheet.id)
+      .sort()
+      .join(",");
+  }, [savedSheets, storedLineItems]);
+  const [freshSheetLines, setFreshSheetLines] = useState<
+    EditableQuoteLineItem[]
+  >([]);
+  useEffect(() => {
+    if (!jobId || !quoteSheetKey) {
+      return;
+    }
+    let cancelled = false;
+    loadQuoteLinesForSheets({
+      jobId,
+      sheetIds: quoteSheetKey.split(","),
+      priceListId: priceListId || null,
+    })
+      .then((result) => {
+        if (!cancelled && !isActionError(result)) {
+          setFreshSheetLines(result.lineItems);
+        }
+      })
+      .catch(() => {
+        // Without the sheets' lines there is nothing to point out.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [jobId, priceListId, quoteSheetKey, savedSheetsVersion]);
+
+  const sheetChanges = useMemo(
+    () => findSheetChanges(storedLineItems, freshSheetLines),
+    [storedLineItems, freshSheetLines],
+  );
+  // "Not Now" hides the notice until the list of changes is a different one.
+  const sheetChangesKey = useMemo(
+    () => (hasSheetChanges(sheetChanges) ? JSON.stringify(sheetChanges) : ""),
+    [sheetChanges],
+  );
+  const [dismissedSheetChanges, setDismissedSheetChanges] = useState("");
+
+  function takeSheetChanges() {
+    const fresh = freshSheetLines;
+    const changes = findSheetChanges(storedLineItemsRef.current, fresh);
+    setLineItems((current) => applySheetChanges(current, fresh));
+    setLinesNote(sheetChangesNotes(changes, jobNumber));
+    setFlashMessage(null);
+    setIsDirty(true);
+  }
+
+  // The edit button of a Quick Build structure line: the quote's sheets in
+  // the Quick Build grids, on top of the form.
+  const [sheetEdit, setSheetEdit] = useState<{
+    sheetIds: string[];
+    activeSheetId: string | null;
+  } | null>(null);
+  const savedSheetsRef = useRef(savedSheets);
+  useEffect(() => {
+    savedSheetsRef.current = savedSheets;
+  }, [savedSheets]);
+  const quoteSheetKeyRef = useRef(quoteSheetKey);
+  useEffect(() => {
+    quoteSheetKeyRef.current = quoteSheetKey;
+  }, [quoteSheetKey]);
+
+  const editStructureLine = useCallback(
+    (line: EditableQuoteLineItem) => {
+      if (!isSavedSheetLine(line)) {
+        openEditCustomStructureLine(line);
+        return;
+      }
+      const number = line.item.trim().toLowerCase();
+      const sheet = savedSheetsRef.current.find(
+        (entry) => entry.structureNumber.trim().toLowerCase() === number,
+      );
+      if (!sheet) {
+        setFlashMessage({
+          type: "error",
+          text: `No saved drill sheet numbered ${line.item.trim() || "like this line"} was found on the job. It may have been renamed or deleted on the job's Quick Build tab.`,
+        });
+        return;
+      }
+      setSheetEdit({
+        sheetIds: quoteSheetKeyRef.current.split(",").filter(Boolean),
+        activeSheetId: sheet.id,
+      });
+    },
+    [openEditCustomStructureLine, setSheetEdit],
+  );
+
+  async function handleSheetEditSaved(
+    sheets: OneOffEditSavedSheet[],
+    complete: boolean,
+  ) {
+    const renames = sheets.map((sheet) => ({
+      from: sheet.previousNumber,
+      to: sheet.structureNumber,
+    }));
+    let fresh: EditableQuoteLineItem[] | null = null;
+    let error: string | null = null;
+    try {
+      // Only the sheets just saved: a change made elsewhere before stays in
+      // the notice for its own Update Quote.
+      const result = await loadQuoteLinesForSheets({
+        jobId,
+        sheetIds: sheets.map((sheet) => sheet.id),
+        priceListId: priceListId || null,
+      });
+      if (isActionError(result)) {
+        error = result.error;
+      } else {
+        fresh = result.lineItems;
+      }
+    } catch (caught) {
+      error = describeActionFailure(caught, "Could not load the saved sheets.");
+    }
+    // The job's sheets changed either way. What was read from them before
+    // is out of date, so nothing is compared until they are read again.
+    setFreshSheetLines([]);
+    setSavedSheetsVersion((version) => version + 1);
+    setLineItems((current) => renameSavedSheetLines(current, renames));
+    if (!fresh) {
+      setSheetEdit(null);
+      showFlash(
+        "error",
+        `${sheets.length === 1 ? "The drill sheet was" : `The ${sheets.length} drill sheets were`} saved on the job, but the quote's lines could not be updated: ${error}`,
+      );
+      return;
+    }
+    const taken = fresh;
+    const changes = findSheetChanges(
+      renameSavedSheetLines(storedLineItemsRef.current, renames),
+      taken,
+    );
+    setLineItems((current) => applySheetChanges(current, taken));
+    setLinesNote(sheetChangesNotes(changes, jobNumber));
+    setFlashMessage(null);
+    setIsDirty(true);
+    if (complete) {
+      setSheetEdit(null);
+    }
+  }
+
   function applyContactSelection(contact: QuoteFormCustomerContactOption | null) {
     if (!contact) {
       setContactId("");
@@ -1078,7 +1243,7 @@ export function QuoteForm({
     writeWorkbookSession(quoteId, {
       rows: [],
       returnPath,
-      pendingLineItems: lineItems,
+      pendingLineItems: withoutSavedSheetLines(lineItems),
       pendingFormState: buildWorkbookFormSnapshot(),
     });
 
@@ -1101,7 +1266,7 @@ export function QuoteForm({
     writeWorkbookSession(quoteId, {
       rows: [],
       returnPath,
-      pendingLineItems: lineItems,
+      pendingLineItems: withoutSavedSheetLines(lineItems),
       pendingFormState: buildWorkbookFormSnapshot(),
     });
     clearRectWorkbookSession(quoteId);
@@ -1299,6 +1464,18 @@ export function QuoteForm({
       />
     ) : null}
 
+    {sheetEdit && jobId ? (
+      <QuoteQuickBuildEdit
+        jobId={jobId}
+        sheetIds={sheetEdit.sheetIds}
+        activeSheetId={sheetEdit.activeSheetId}
+        priceListId={priceListId || null}
+        quoteLabel={quoteNumber ? `quote ${quoteNumber}` : "this new quote"}
+        onSheetsSaved={handleSheetEditSaved}
+        onClose={() => setSheetEdit(null)}
+      />
+    ) : null}
+
     {sheetPickerOpen ? (
       <AddSavedSheetsDialog
         choices={addableSheets}
@@ -1362,6 +1539,15 @@ export function QuoteForm({
             </div>
           ))}
         </div>
+      ) : null}
+
+      {sheetChangesKey && sheetChangesKey !== dismissedSheetChanges ? (
+        <SheetChangesNotice
+          changes={sheetChanges}
+          jobNumber={jobNumber}
+          onUpdate={takeSheetChanges}
+          onDismiss={() => setDismissedSheetChanges(sheetChangesKey)}
+        />
       ) : null}
 
       <QuoteFormStickyHeader
@@ -1436,7 +1622,7 @@ export function QuoteForm({
             onRemoveLine={removeLineItem}
             onMoveLine={moveLineItem}
             onMoveLineTo={moveLineItemToIndex}
-            onEditCustomStructure={openEditCustomStructureLine}
+            onEditStructureLine={editStructureLine}
           />
 
         <div className="grid items-start gap-4 xl:grid-cols-2">

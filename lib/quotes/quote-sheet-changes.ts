@@ -1,0 +1,409 @@
+// A quote keeps a copy of each Quick Build structure it lists. When the
+// drill sheet is changed later (a rim, an invert, the casting), the copy on
+// the quote is out of date. This works out what is different and what the
+// quote's lines become when the changes are taken.
+//
+// Nothing here changes a quote by itself: the quote form shows the list and
+// its Update Quote button applies it. A price, description or casting count
+// typed by hand on the quote is kept.
+//
+// Pure, so the rules are unit-testable. The fresh lines come from
+// quote-from-sheets.ts through loadQuoteLinesForSheets.
+
+import { joinNames } from "@/lib/quotes/quote-from-sheets";
+import {
+  formatRectStructureDescription,
+  type RectQuoteStructureConfig,
+} from "@/lib/quotes/rect-structure-workbook";
+import {
+  formatStructureDescription,
+  type QuoteStructureConfig,
+} from "@/lib/quotes/structure-workbook";
+import {
+  isSavedSheetLine,
+  savedSheetLineNumbers,
+} from "@/lib/quotes/saved-sheet-line";
+import type { EditableQuoteLineItem } from "@/lib/quotes/types";
+
+function numberKey(value: string | null | undefined): string {
+  return (value ?? "").trim().toLowerCase();
+}
+
+function toNumber(value: string | number | null | undefined): number {
+  const parsed = typeof value === "number" ? value : Number.parseFloat(value ?? "");
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function sameMoney(first: number, second: number): boolean {
+  return Math.abs(first - second) < 0.005;
+}
+
+export { isSavedSheetLine, savedSheetLineNumbers };
+
+type AnyConfig = QuoteStructureConfig | RectQuoteStructureConfig;
+
+function lineConfig(line: EditableQuoteLineItem): AnyConfig | null {
+  return line.rectStructureConfig ?? line.structureConfig ?? null;
+}
+
+function isRectConfig(config: AnyConfig): config is RectQuoteStructureConfig {
+  return (config as RectQuoteStructureConfig).shape === "RECTANGULAR";
+}
+
+/** What the line said and cost when it was last taken from its sheet. */
+function lineAsCalculated(line: EditableQuoteLineItem): {
+  price: number;
+  description: string;
+  castingProductId: string;
+} {
+  const config = lineConfig(line);
+  if (!config) {
+    return {
+      price: toNumber(line.unitPrice),
+      description: line.description,
+      castingProductId: "",
+    };
+  }
+  return {
+    price: config.totalPrice ?? toNumber(line.unitPrice),
+    description: isRectConfig(config)
+      ? formatRectStructureDescription(config)
+      : formatStructureDescription(config),
+    castingProductId: config.castingProductId?.trim() ?? "",
+  };
+}
+
+function feet(value: number | null | undefined): string {
+  return value == null ? "none" : `${value.toFixed(2)}'`;
+}
+
+function pipeCount(config: AnyConfig): number {
+  if (isRectConfig(config)) {
+    return config.openings.filter((opening) => opening.pipeSizeInches != null)
+      .length;
+  }
+  return config.openings?.length ?? config.bootCount ?? 0;
+}
+
+/** The differences worth naming, in the order the office reads a sheet. */
+function describeDifferences(
+  before: AnyConfig | null,
+  after: AnyConfig | null,
+): string[] {
+  if (!before || !after) {
+    return [];
+  }
+  const what: string[] = [];
+  if ((before.templateName ?? "") !== (after.templateName ?? "")) {
+    what.push(`Template ${before.templateName ?? "none"} to ${after.templateName ?? "none"}`);
+  }
+  if (isRectConfig(before) && isRectConfig(after)) {
+    if (
+      before.insideLengthFeet !== after.insideLengthFeet ||
+      before.insideWidthFeet !== after.insideWidthFeet
+    ) {
+      what.push("Inside size");
+    }
+  }
+  if (feet(before.rimElevation) !== feet(after.rimElevation)) {
+    what.push(`Rim ${feet(before.rimElevation)} to ${feet(after.rimElevation)}`);
+  }
+  if (feet(before.lowInvertElevation) !== feet(after.lowInvertElevation)) {
+    what.push(
+      `Low invert ${feet(before.lowInvertElevation)} to ${feet(after.lowInvertElevation)}`,
+    );
+  }
+  if (feet(before.wallHeightFeet) !== feet(after.wallHeightFeet)) {
+    what.push(`Wall ${feet(before.wallHeightFeet)} to ${feet(after.wallHeightFeet)}`);
+  }
+  if (pipeCount(before) !== pipeCount(after)) {
+    what.push(`Pipes ${pipeCount(before)} to ${pipeCount(after)}`);
+  }
+  return what;
+}
+
+export type SheetStructureChange = {
+  lineId: string;
+  structureNumber: string;
+  /** What is different on the sheet, such as "Rim 24.50' to 25.00'". */
+  what: string[];
+  /** The line's price on the quote now. */
+  oldPrice: number;
+  /** What the sheet works out to now. */
+  sheetPrice: number;
+  /** The price the line has after Update Quote. */
+  newPrice: number;
+  /** The price was typed by hand on the quote, so it stays. */
+  priceKept: boolean;
+  /** The description was typed by hand on the quote, so it stays. */
+  descriptionKept: boolean;
+};
+
+export type SheetCastingChange = {
+  /** The casting line on the quote, or null when a line is added. */
+  lineId: string | null;
+  productId: string;
+  name: string;
+  oldQty: number;
+  /** 0 takes the casting line off the quote. */
+  newQty: number;
+  /** A line is added and the price list has no price for the casting. */
+  unpriced?: boolean;
+};
+
+export type SheetChanges = {
+  structures: SheetStructureChange[];
+  castings: SheetCastingChange[];
+};
+
+export function hasSheetChanges(changes: SheetChanges): boolean {
+  return changes.structures.length > 0 || changes.castings.length > 0;
+}
+
+type Plan = { changes: SheetChanges; lineItems: EditableQuoteLineItem[] };
+
+function planSheetChanges(
+  current: EditableQuoteLineItem[],
+  fresh: EditableQuoteLineItem[],
+): Plan {
+  const freshByNumber = new Map<string, EditableQuoteLineItem>();
+  for (const line of fresh) {
+    const key = numberKey(line.item);
+    if (key && line.type === "CONFIGURABLE_STRUCTURE" && !freshByNumber.has(key)) {
+      freshByNumber.set(key, line);
+    }
+  }
+
+  const structures: SheetStructureChange[] = [];
+  // Castings the quote's sheet structures called for before and call for
+  // now, by product. Only the difference is applied to a casting line, so a
+  // count changed by hand on the quote keeps its difference.
+  const castingBefore = new Map<string, number>();
+  const castingAfter = new Map<string, number>();
+  const bump = (map: Map<string, number>, id: string, by: number) => {
+    if (id) {
+      map.set(id, (map.get(id) ?? 0) + by);
+    }
+  };
+
+  let lineItems = current.map((line) => {
+    const sheetLine = isSavedSheetLine(line)
+      ? freshByNumber.get(numberKey(line.item))
+      : undefined;
+    if (!sheetLine) {
+      return line;
+    }
+    const before = lineAsCalculated(line);
+    const after = lineAsCalculated(sheetLine);
+    const sheetPrice = toNumber(sheetLine.unitPrice);
+    const quantity = Math.max(1, Math.round(toNumber(line.qty)) || 1);
+    bump(castingBefore, before.castingProductId, quantity);
+    bump(castingAfter, after.castingProductId, quantity);
+
+    // Both sides are read the same way (from the stored calculation), so a
+    // line that has taken its sheet's calculation never shows as changed.
+    const priceChanged = !sameMoney(before.price, after.price);
+    const descriptionChanged =
+      before.description.trim() !== after.description.trim();
+    const castingChanged = before.castingProductId !== after.castingProductId;
+    if (!priceChanged && !descriptionChanged && !castingChanged) {
+      return line;
+    }
+
+    // Typed by hand on the quote: no longer what the sheet gave the line.
+    const oldPrice = toNumber(line.unitPrice);
+    const priceTyped = !sameMoney(oldPrice, before.price);
+    const descriptionTyped =
+      line.description.trim() !== before.description.trim();
+    const priceKept = priceChanged && priceTyped;
+    const descriptionKept = descriptionChanged && descriptionTyped;
+    const what = describeDifferences(lineConfig(line), lineConfig(sheetLine));
+    if (castingChanged) {
+      what.push("Casting");
+    }
+    if (what.length === 0) {
+      what.push(priceChanged ? "Price on the price list" : "Details");
+    }
+    structures.push({
+      lineId: line.id,
+      structureNumber: line.item.trim(),
+      what,
+      oldPrice,
+      sheetPrice,
+      newPrice: priceTyped ? oldPrice : sheetPrice,
+      priceKept,
+      descriptionKept,
+    });
+    const updated: EditableQuoteLineItem = {
+      ...line,
+      description: descriptionTyped ? line.description : sheetLine.description,
+      unitPrice: priceTyped ? line.unitPrice : sheetLine.unitPrice,
+      weight: sheetLine.weight,
+    };
+    // The stored calculation always follows the sheet, also under a typed
+    // price, so the next comparison starts from here.
+    delete updated.structureConfig;
+    delete updated.rectStructureConfig;
+    if (sheetLine.rectStructureConfig) {
+      updated.rectStructureConfig = sheetLine.rectStructureConfig;
+    } else if (sheetLine.structureConfig) {
+      updated.structureConfig = sheetLine.structureConfig;
+    }
+    return updated;
+  });
+
+  const castings: SheetCastingChange[] = [];
+  const productIds = new Set([...castingBefore.keys(), ...castingAfter.keys()]);
+  const additions: EditableQuoteLineItem[] = [];
+  const removals = new Set<string>();
+  for (const productId of productIds) {
+    const difference =
+      (castingAfter.get(productId) ?? 0) - (castingBefore.get(productId) ?? 0);
+    if (difference === 0) {
+      continue;
+    }
+    const onQuote = lineItems.find(
+      (line) => line.type === "STOCK_PRODUCT" && line.productId === productId,
+    );
+    const template = fresh.find(
+      (line) => line.type === "STOCK_PRODUCT" && line.productId === productId,
+    );
+    if (onQuote) {
+      const oldQty = toNumber(onQuote.qty);
+      const newQty = Math.max(0, oldQty + difference);
+      castings.push({
+        lineId: onQuote.id,
+        productId,
+        name: onQuote.description || onQuote.item || "Casting",
+        oldQty,
+        newQty,
+      });
+      if (newQty === 0) {
+        removals.add(onQuote.id);
+      } else {
+        lineItems = lineItems.map((line) =>
+          line.id === onQuote.id ? { ...line, qty: String(newQty) } : line,
+        );
+      }
+    } else if (difference > 0 && template) {
+      // A casting the quote does not list yet comes in at the list price,
+      // for the structures that now use it.
+      castings.push({
+        lineId: null,
+        productId,
+        name: template.description || template.item || "Casting",
+        oldQty: 0,
+        newQty: difference,
+        ...(toNumber(template.unitPrice) === 0 ? { unpriced: true } : {}),
+      });
+      additions.push({ ...template, qty: String(difference) });
+    }
+    // A casting line taken off the quote by hand stays off.
+  }
+
+  if (removals.size > 0 || additions.length > 0) {
+    lineItems = [
+      ...lineItems.filter((line) => !removals.has(line.id)),
+      ...additions,
+    ];
+  }
+  lineItems = lineItems.map((line, index) =>
+    line.lineNumber === index + 1 ? line : { ...line, lineNumber: index + 1 },
+  );
+
+  return { changes: { structures, castings }, lineItems };
+}
+
+/**
+ * What changed on the drill sheets since the quote's lines were taken from
+ * them. `fresh` holds the lines the quote's sheets give now: one structure
+ * line per sheet and their casting lines.
+ */
+export function findSheetChanges(
+  current: EditableQuoteLineItem[],
+  fresh: EditableQuoteLineItem[],
+): SheetChanges {
+  return planSheetChanges(current, fresh).changes;
+}
+
+/**
+ * The quote's lines with the sheet changes taken: descriptions, prices and
+ * weights of the changed structures, and the casting counts. Typed prices
+ * and descriptions stay. Taking the changes twice changes nothing more.
+ */
+export function applySheetChanges(
+  current: EditableQuoteLineItem[],
+  fresh: EditableQuoteLineItem[],
+): EditableQuoteLineItem[] {
+  return planSheetChanges(current, fresh).lineItems;
+}
+
+const money = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+});
+
+/** The notes shown above the quote form after the changes were taken. */
+export function sheetChangesNotes(
+  changes: SheetChanges,
+  jobNumber: string,
+): { info: string; warnings: string[] } {
+  const job = jobNumber.trim() ? ` on ${jobNumber.trim()}` : "";
+  const numbers = changes.structures.map((change) => change.structureNumber);
+  const castings =
+    changes.castings.length > 0
+      ? numbers.length > 0
+        ? ", with the casting counts,"
+        : "the casting counts"
+      : "";
+  const info = hasSheetChanges(changes)
+    ? `Updated ${numbers.length > 0 ? joinNames(numbers) : ""}${castings} from the drill sheets${job}. Nothing is saved on this quote until you save it.`
+    : "Nothing to update: the quote's lines already match the drill sheets.";
+  const warnings: string[] = [];
+  for (const change of changes.structures) {
+    if (change.priceKept) {
+      warnings.push(
+        `${change.structureNumber} keeps the price typed on this quote, ${money.format(change.oldPrice)}. Its drill sheet now gives ${money.format(change.sheetPrice)}.`,
+      );
+    }
+    if (change.descriptionKept) {
+      warnings.push(
+        `${change.structureNumber} keeps the description typed on this quote.`,
+      );
+    }
+  }
+  const unpriced = changes.castings
+    .filter((change) => change.unpriced)
+    .map((change) => change.name);
+  if (unpriced.length > 0) {
+    warnings.push(
+      `No price was found for ${joinNames(unpriced)}. ${unpriced.length === 1 ? "That line is" : "Those lines are"} at $0.00: type the price in.`,
+    );
+  }
+  return { info, warnings };
+}
+
+/**
+ * Drill sheets were given new structure numbers in Quick Build: their lines
+ * on the quote take the new numbers, so they stay tied to their sheets.
+ */
+export function renameSavedSheetLines(
+  lineItems: EditableQuoteLineItem[],
+  renames: { from: string; to: string }[],
+): EditableQuoteLineItem[] {
+  const next = new Map<string, string>();
+  for (const rename of renames) {
+    const from = numberKey(rename.from);
+    const to = rename.to.trim();
+    if (from && to && from !== numberKey(to)) {
+      next.set(from, to);
+    }
+  }
+  if (next.size === 0) {
+    return lineItems;
+  }
+  return lineItems.map((line) => {
+    const to = isSavedSheetLine(line) ? next.get(numberKey(line.item)) : undefined;
+    return to ? { ...line, item: to } : line;
+  });
+}

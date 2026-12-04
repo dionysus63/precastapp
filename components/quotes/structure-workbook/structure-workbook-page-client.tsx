@@ -5,6 +5,7 @@ import type { PlanSheetRecord } from "@/app/quotes/plan-sheet-actions";
 import { BackButton } from "@/components/dashboard/back-button";
 import type { DrillSheetTemplateOption } from "@/components/drill-sheets/drill-sheet-form";
 import { StructureWorkbook } from "@/components/quotes/structure-workbook/structure-workbook";
+import { withoutSavedSheetLines } from "@/lib/quotes/saved-sheet-line";
 import type { EditableQuoteLineItem } from "@/lib/quotes/types";
 import { readWorkbookSession } from "@/lib/quotes/structure-workbook";
 import type { StructureWorkbookOptions } from "@/lib/quotes/structure-workbook";
@@ -34,10 +35,13 @@ export function StructureWorkbookPageClient({
 }: StructureWorkbookPageClientProps) {
   const initialLineItems = useMemo(() => {
     const session = readWorkbookSession(quoteId);
-    if (session?.pendingLineItems?.length) {
-      return session.pendingLineItems;
-    }
-    return serverLineItems;
+    // Structures from saved Quick Build sheets are edited in Quick Build;
+    // the workbook neither shows them nor hands them back.
+    return withoutSavedSheetLines(
+      session?.pendingLineItems?.length
+        ? session.pendingLineItems
+        : serverLineItems,
+    );
   }, [quoteId, serverLineItems]);
 
   const effectiveReturnPath =

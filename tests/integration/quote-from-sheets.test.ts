@@ -37,6 +37,12 @@ import {
   loadSheetsForQuote,
   summarizeSheetsForQuote,
 } from "@/lib/quotes/quote-from-sheets-load";
+import {
+  applySheetChanges,
+  findSheetChanges,
+  hasSheetChanges,
+  isSavedSheetLine,
+} from "@/lib/quotes/quote-sheet-changes";
 import type { QuoteStructureConfig } from "@/lib/quotes/structure-workbook";
 
 const tag = `QFS-${Date.now()}`;
@@ -481,5 +487,119 @@ describe("Create Drill Sheets on a quote made from saved sheets", () => {
     const summary = await summarizeSheetsForQuote(jobId);
     expect(summary.quotableCount).toBe(0);
     expect(summary.leftOut).toHaveLength(3);
+  });
+});
+
+// Last, because it changes the job's sheets.
+describe("a quote whose drill sheets changed later", () => {
+  const load = () =>
+    loadQuoteLinesFromJobSheets(jobId, null, priceListId, { includeOnQuote: true });
+
+  it("sees no change while the sheets are as the quote has them", async () => {
+    const onQuote = (await load()).lineItems;
+    const structures = onQuote.filter((line) => line.type === "CONFIGURABLE_STRUCTURE");
+    expect(structures).toHaveLength(3);
+    for (const line of structures) {
+      expect(isSavedSheetLine(line)).toBe(true);
+      // The casting is how the count on the quote follows the sheets.
+      expect(line.structureConfig?.castingProductId).toBe(castingId);
+    }
+    // Read again: other line ids, same structures.
+    const fresh = (await load()).lineItems;
+    expect(hasSheetChanges(findSheetChanges(onQuote, fresh))).toBe(false);
+    expect(applySheetChanges(onQuote, fresh)).toEqual(onQuote);
+  });
+
+  it("lists a sheet with a new rim and another casting, and takes both on Update Quote", async () => {
+    const onQuote = (await load()).lineItems;
+    // A price typed by hand on MH-10's line of the quote.
+    const typed = onQuote.map((line) =>
+      line.item === "MH-10" ? { ...line, unitPrice: "999.00" } : line,
+    );
+
+    const otherCasting = await prisma.product.create({
+      data: {
+        productCode: `${tag}-FG`,
+        name: `${tag} Frame & Grate`,
+        productType: "CASTING",
+        categoryId,
+        isCasting: true,
+        heightFeet: 0.5,
+        priceListItems: { create: { priceListId, unitPrice: 410 } },
+      },
+    });
+    try {
+      const sheets = await prisma.jobStructure.findMany({
+        where: { jobId },
+        select: { id: true, structureNumber: true, calc: { select: { id: true } } },
+      });
+      const sheet = (number: string) =>
+        sheets.find((entry) => entry.structureNumber === number)!;
+      // MH-1: the rim comes up a foot. MH-2: a grate in place of the cover.
+      // MH-10: the rim comes up too, under the typed price.
+      for (const number of ["MH-1", "MH-10"]) {
+        const calc = await prisma.jobStructureCalc.findUniqueOrThrow({
+          where: { id: sheet(number).calc!.id },
+          select: { id: true, rimElevation: true },
+        });
+        await prisma.jobStructureCalc.update({
+          where: { id: calc.id },
+          data: { rimElevation: Number(calc.rimElevation) + 1 },
+        });
+      }
+      await prisma.jobStructureCasting.updateMany({
+        where: { jobStructureId: sheet("MH-2").id },
+        data: { castingProductId: otherCasting.id },
+      });
+
+      const fresh = (await load()).lineItems;
+      const changes = findSheetChanges(typed, fresh);
+      expect(changes.structures.map((change) => change.structureNumber)).toEqual([
+        "MH-1",
+        "MH-2",
+        "MH-10",
+      ]);
+      const [first, second, third] = changes.structures;
+      const freshPrice = (number: string) =>
+        Number(fresh.find((line) => line.item === number)!.unitPrice);
+      // MH-1 is the third row built: rim 102, and the wall follows the rim.
+      expect(first.what).toEqual(["Rim 102.00' to 103.00'", "Wall 6.50' to 7.50'"]);
+      // A foot more wall at the list's price per foot.
+      expect(first.newPrice).toBeCloseTo(first.oldPrice + WALL_PER_FOOT, 2);
+      expect(first.newPrice).toBeCloseTo(freshPrice("MH-1"), 2);
+      expect(first.priceKept).toBe(false);
+      expect(second.what).toEqual(["Casting"]);
+      expect(second.newPrice).toBeCloseTo(second.oldPrice, 2);
+      expect(third).toMatchObject({ oldPrice: 999, newPrice: 999, priceKept: true });
+      expect(third.sheetPrice).toBeCloseTo(freshPrice("MH-10"), 2);
+      expect(
+        changes.castings.map((change) => [change.productId, change.oldQty, change.newQty]),
+      ).toEqual([
+        [castingId, 3, 2],
+        [otherCasting.id, 0, 1],
+      ]);
+
+      const updated = applySheetChanges(typed, fresh);
+      expect(updated.map((line) => [line.lineNumber, line.item, line.qty, line.unitPrice])).toEqual([
+        [1, "MH-1", "1", freshPrice("MH-1").toFixed(2)],
+        [2, "MH-2", "1", freshPrice("MH-2").toFixed(2)],
+        [3, "MH-10", "1", "999.00"],
+        [4, `${tag}-FC`, "2", String(CASTING_PRICE)],
+        [5, `${tag}-FG`, "1", "410"],
+      ]);
+      expect(updated[0].structureConfig?.rimElevation).toBe(103);
+      expect(updated[1].structureConfig?.castingProductId).toBe(otherCasting.id);
+      // Nothing more to take, also when the sheets are read again.
+      expect(hasSheetChanges(findSheetChanges(updated, fresh))).toBe(false);
+      expect(
+        hasSheetChanges(findSheetChanges(updated, (await load()).lineItems)),
+      ).toBe(false);
+    } finally {
+      await prisma.jobStructureCasting.updateMany({
+        where: { castingProductId: otherCasting.id },
+        data: { castingProductId: castingId },
+      });
+      await prisma.product.deleteMany({ where: { id: otherCasting.id } });
+    }
   });
 });

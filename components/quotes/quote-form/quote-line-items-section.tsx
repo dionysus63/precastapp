@@ -76,7 +76,7 @@ export function QuoteLineItemsSection({
   onRemoveLine,
   onMoveLine,
   onMoveLineTo,
-  onEditCustomStructure,
+  onEditStructureLine,
 }: {
   onOpenAddModal: (type: AddLineModalType) => void;
   onOpenRingBuilder: () => void;
@@ -193,7 +193,7 @@ export function QuoteLineItemsSection({
           onRemoveLine={onRemoveLine}
           onMoveLine={onMoveLine}
           onMoveLineTo={onMoveLineTo}
-          onEditCustomStructure={onEditCustomStructure}
+          onEditStructureLine={onEditStructureLine}
         />
       </div>
     </SectionCard>

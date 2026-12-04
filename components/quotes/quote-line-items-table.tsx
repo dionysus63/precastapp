@@ -20,6 +20,7 @@ import {
   isCategoryLineItem,
 } from "@/components/quotes/quote-utils";
 import { hasCostBreakdown } from "@/lib/quotes/custom-structure";
+import { isSavedSheetLine } from "@/lib/quotes/saved-sheet-line";
 import { RichTextContent } from "@/components/ui/rich-text-content";
 import {
   tableBodyClassName,
@@ -193,7 +194,11 @@ export type QuoteLineItemsTableProps = {
   onMoveLine: (id: string, direction: "up" | "down") => void;
   /** Place the line at an exact index (drag-drop / jump-to-position). */
   onMoveLineTo: (id: string, targetIndex: number) => void;
-  onEditCustomStructure: (line: EditableQuoteLineItem) => void;
+  /**
+   * The row's edit button: a custom structure opens its popup, a structure
+   * from a saved Quick Build sheet opens in Quick Build.
+   */
+  onEditStructureLine: (line: EditableQuoteLineItem) => void;
 };
 
 type RowDragHandlers = {
@@ -221,7 +226,7 @@ type QuoteLineItemRowProps = {
   onRemoveLine: QuoteLineItemsTableProps["onRemoveLine"];
   onMoveLine: QuoteLineItemsTableProps["onMoveLine"];
   onMoveLineTo: QuoteLineItemsTableProps["onMoveLineTo"];
-  onEditCustomStructure: QuoteLineItemsTableProps["onEditCustomStructure"];
+  onEditStructureLine: QuoteLineItemsTableProps["onEditStructureLine"];
   onCellKeyDown: CellKeyDownHandler;
 };
 
@@ -333,7 +338,7 @@ function MoveRemoveButtons({
   isLast,
   onRemoveLine,
   onMoveLine,
-  onEditCustomStructure,
+  onEditStructureLine,
 }: Pick<
   QuoteLineItemRowProps,
   | "line"
@@ -341,7 +346,7 @@ function MoveRemoveButtons({
   | "isLast"
   | "onRemoveLine"
   | "onMoveLine"
-  | "onEditCustomStructure"
+  | "onEditStructureLine"
 >) {
   return (
     <div className="flex items-center gap-0.5">
@@ -366,9 +371,20 @@ function MoveRemoveButtons({
       {line.type === "CUSTOM_STRUCTURE" ? (
         <button
           type="button"
-          onClick={() => onEditCustomStructure(line)}
+          onClick={() => onEditStructureLine(line)}
           className={iconButtonClassName}
           aria-label={`Edit custom structure on line ${line.lineNumber}`}
+        >
+          ✎
+        </button>
+      ) : isSavedSheetLine(line) ? (
+        <button
+          type="button"
+          onClick={() => onEditStructureLine(line)}
+          className={iconButtonClassName}
+          data-edit-sheet-line={line.item}
+          title="Edit this structure in Quick Build"
+          aria-label={`Edit ${line.item || `line ${line.lineNumber}`} in Quick Build`}
         >
           ✎
         </button>
@@ -398,7 +414,7 @@ const QuoteLineItemRow = memo(function QuoteLineItemRow({
   onRemoveLine,
   onMoveLine,
   onMoveLineTo,
-  onEditCustomStructure,
+  onEditStructureLine,
   onCellKeyDown,
 }: QuoteLineItemRowProps) {
   const rowProps = {
@@ -439,7 +455,7 @@ const QuoteLineItemRow = memo(function QuoteLineItemRow({
             isLast={isLast}
             onRemoveLine={onRemoveLine}
             onMoveLine={onMoveLine}
-            onEditCustomStructure={onEditCustomStructure}
+            onEditStructureLine={onEditStructureLine}
           />
         </td>
       </tr>
@@ -480,7 +496,7 @@ const QuoteLineItemRow = memo(function QuoteLineItemRow({
             isLast={isLast}
             onRemoveLine={onRemoveLine}
             onMoveLine={onMoveLine}
-            onEditCustomStructure={onEditCustomStructure}
+            onEditStructureLine={onEditStructureLine}
           />
         </td>
       </tr>
@@ -605,7 +621,7 @@ const QuoteLineItemRow = memo(function QuoteLineItemRow({
           isLast={isLast}
           onRemoveLine={onRemoveLine}
           onMoveLine={onMoveLine}
-          onEditCustomStructure={onEditCustomStructure}
+          onEditStructureLine={onEditStructureLine}
         />
       </td>
     </tr>
@@ -624,7 +640,7 @@ export const QuoteLineItemsTable = memo(function QuoteLineItemsTable({
   onRemoveLine,
   onMoveLine,
   onMoveLineTo,
-  onEditCustomStructure,
+  onEditStructureLine,
 }: QuoteLineItemsTableProps) {
   const tableRef = useRef<HTMLTableElement>(null);
   const rowCountRef = useRef(0);
@@ -904,7 +920,7 @@ export const QuoteLineItemsTable = memo(function QuoteLineItemsTable({
                   onRemoveLine={onRemoveLine}
                   onMoveLine={onMoveLine}
                   onMoveLineTo={onMoveLineTo}
-                  onEditCustomStructure={onEditCustomStructure}
+                  onEditStructureLine={onEditStructureLine}
                   onCellKeyDown={handleCellKeyDown}
                 />
               );

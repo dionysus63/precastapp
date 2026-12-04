@@ -9,6 +9,7 @@ import type {
 } from "@/components/drill-sheets/rect-sheet-form";
 import { RectStructureWorkbook } from "@/components/quotes/rect-structure-workbook/rect-structure-workbook";
 import { readWorkbookSession } from "@/lib/quotes/structure-workbook";
+import { withoutSavedSheetLines } from "@/lib/quotes/saved-sheet-line";
 import type { EditableQuoteLineItem } from "@/lib/quotes/types";
 
 type RectStructureWorkbookPageClientProps = {
@@ -32,10 +33,13 @@ export function RectStructureWorkbookPageClient({
 }: RectStructureWorkbookPageClientProps) {
   const initialLineItems = useMemo(() => {
     const session = readWorkbookSession(quoteId);
-    if (session?.pendingLineItems?.length) {
-      return session.pendingLineItems;
-    }
-    return serverLineItems;
+    // Structures from saved Quick Build sheets are edited in Quick Build;
+    // the workbook neither shows them nor hands them back.
+    return withoutSavedSheetLines(
+      session?.pendingLineItems?.length
+        ? session.pendingLineItems
+        : serverLineItems,
+    );
   }, [quoteId, serverLineItems]);
 
   const effectiveReturnPath =
