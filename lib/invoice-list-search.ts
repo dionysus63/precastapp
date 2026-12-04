@@ -1,5 +1,6 @@
 import type { Prisma } from "@/app/generated/prisma/client";
 import { parseLocalDay } from "@/lib/date-only";
+import { safeFilePart } from "@/lib/drill-sheets-packet";
 import {
   parseInvoiceListFilter,
   UNPAID_INVOICE_STATUSES,
@@ -358,16 +359,40 @@ export function selectedInvoicesPdfUrl(
   return `/api/invoices/selected/pdf?${query.toString()}`;
 }
 
+/** What the file name needs to know about each invoice in the PDF. */
+export type SelectedInvoiceForFileName = {
+  invoiceNumber: string;
+  customerName: string;
+};
+
 /**
- * The file name of that PDF: "invoice-I10212.pdf" for one invoice,
- * "invoices-3-selected-I10210-to-I10215.pdf" for several.
+ * The file name of that PDF: "invoice-I10212.pdf" for one invoice. Several
+ * invoices of one contractor are "Acme Paving - Invoices.pdf", so the file
+ * says whose they are once it sits in an email or a folder; invoices of
+ * more than one contractor (or with no contractor on them) are plain
+ * "Invoices.pdf".
  */
 export function selectedInvoicesFileName(
-  invoiceNumbers: readonly string[],
+  invoices: readonly SelectedInvoiceForFileName[],
 ): string {
-  const sorted = [...invoiceNumbers].sort((a, b) => a.localeCompare(b));
-  if (sorted.length <= 1) {
-    return `invoice-${sorted[0] ?? "selected"}.pdf`;
+  if (invoices.length <= 1) {
+    return `invoice-${invoices[0]?.invoiceNumber ?? "selected"}.pdf`;
   }
-  return `invoices-${sorted.length}-selected-${sorted[0]}-to-${sorted.at(-1)}.pdf`;
+  // By invoice number, so the screen and the server pick the same spelling.
+  const sorted = [...invoices].sort((a, b) =>
+    a.invoiceNumber.localeCompare(b.invoiceNumber),
+  );
+  const contractors = new Map<string, string>();
+  for (const invoice of sorted) {
+    const name = safeFilePart(invoice.customerName ?? "", 80);
+    // "ACME Paving" and "Acme  Paving" are the same contractor.
+    if (!contractors.has(name.toLowerCase())) {
+      contractors.set(name.toLowerCase(), name);
+    }
+  }
+  const [contractor] = contractors.values();
+  if (contractors.size !== 1 || !contractor) {
+    return "Invoices.pdf";
+  }
+  return `${contractor} - Invoices.pdf`;
 }

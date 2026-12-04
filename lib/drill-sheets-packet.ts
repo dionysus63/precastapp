@@ -3,7 +3,11 @@
 //
 // Safe to import from both server and client modules.
 
-function safeFilePart(value: string, maxLength: number): string {
+/**
+ * A piece of a file name with nothing in it Windows refuses (\ / : * ? " < >
+ * | and line breaks), cut to `maxLength`.
+ */
+export function safeFilePart(value: string, maxLength: number): string {
   return value
     .replace(/[\\/:*?"<>|\r\n]+/g, "-")
     .replace(/\s+/g, " ")

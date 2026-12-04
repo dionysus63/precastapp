@@ -46,9 +46,7 @@ export async function GET(request: Request) {
     }
 
     const pdfBytes = await generateInvoicesBatchPdfBytes(invoices);
-    const fileName = selectedInvoicesFileName(
-      invoices.map((invoice) => invoice.invoiceNumber),
-    );
+    const fileName = selectedInvoicesFileName(invoices);
     const download = url.searchParams.get("download") === "1";
     return new NextResponse(Buffer.from(pdfBytes), {
       status: 200,
