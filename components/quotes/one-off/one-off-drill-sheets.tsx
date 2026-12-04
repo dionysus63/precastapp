@@ -65,6 +65,12 @@ import {
   type OneOffShape,
   type OneOffShapeChoice,
 } from "@/lib/quotes/one-off-drill-sheets";
+import {
+  addOneOffPriceTotals,
+  formatOneOffPrice,
+  oneOffPriceTotals,
+  type OneOffPrices,
+} from "@/lib/quotes/one-off-prices";
 import { selectedClassName, selectedMutedTextClassName } from "@/lib/selected-styles";
 
 type OneOffDrillSheetsProps = {
@@ -88,6 +94,11 @@ type OneOffDrillSheetsProps = {
    * left to the job's own Quick Build tab.
    */
   forQuote?: OneOffForQuote | null;
+  /**
+   * Set for an account that may see quote prices: the grids show each
+   * structure's price, its casting's price and the totals.
+   */
+  prices?: OneOffPrices | null;
 };
 
 export type OneOffForQuote = {
@@ -210,6 +221,7 @@ export function OneOffDrillSheets({
   mount,
   fixedJob = null,
   forQuote = null,
+  prices = null,
 }: OneOffDrillSheetsProps) {
   const links = useMemo(() => quickBuildLinksFor(mount), [mount]);
   // With a fixed job (the job tab) the job step never shows and a resumed
@@ -784,6 +796,7 @@ export function OneOffDrillSheets({
                     duplicateNumbers={duplicateNumbers}
                     circularOptions={circularOptions}
                     rectOptions={rectOptions}
+                    prices={prices}
                     activeRowId={activeRow?.id ?? null}
                     onActiveRowChange={(rowId) =>
                       setActiveRowIds((current) =>
@@ -835,6 +848,19 @@ export function OneOffDrillSheets({
             : jobChoice?.mode === "new"
               ? "A new job is created along with the sheets."
               : "Every row is ready.";
+  // Both grids added up. Each grid shows its own total underneath, so this
+  // only shows where that is not enough: with both grids on the page, and in
+  // the bar on top of the quote, which stays in view.
+  const allPriceTotals = prices
+    ? addOneOffPriceTotals(
+        oneOffPriceTotals(circularRows, circularResults, prices),
+        oneOffPriceTotals(rectRows, rectResults, prices),
+      )
+    : null;
+  const showAllPriceTotal =
+    allPriceTotals != null &&
+    allPriceTotals.counted > 0 &&
+    (forQuote != null || shapeChoice === "BOTH");
   const createBar = (
     <>
       <button
@@ -857,6 +883,25 @@ export function OneOffDrillSheets({
             : `Create Drill Sheets${totalRows > 0 ? ` (${totalRows})` : ""}`}
       </button>
       <span className="text-xs text-slate-500">{createStatus}</span>
+      {showAllPriceTotal && allPriceTotals ? (
+        <span
+          data-quick-build-price-total="all"
+          title="Structures and castings at list price, before any discount on the quote"
+          className="text-xs font-semibold text-slate-900"
+        >
+          Total{" "}
+          <span className="tabular-nums">
+            {formatOneOffPrice(allPriceTotals.total)}
+          </span>
+          {allPriceTotals.waiting > 0 ? (
+            <span className="font-normal text-slate-500">
+              {" "}
+              ({allPriceTotals.counted} of{" "}
+              {allPriceTotals.counted + allPriceTotals.waiting} structures)
+            </span>
+          ) : null}
+        </span>
+      ) : null}
       {createError ? (
         <p className="w-full text-xs text-red-600">{createError}</p>
       ) : null}

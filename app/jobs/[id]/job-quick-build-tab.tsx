@@ -16,6 +16,7 @@ import {
   jobTemplateIds,
   loadOneOffOptions,
 } from "@/lib/quotes/one-off-page-data";
+import { loadOneOffPrices } from "@/lib/quotes/one-off-prices-load";
 import { joinNames } from "@/lib/quotes/quote-from-sheets";
 import {
   summarizeSheetsForQuote,
@@ -95,9 +96,10 @@ export async function JobQuickBuildTab({
     : resume
       ? draftTemplateIds(resume.state)
       : [];
-  const [{ circularOptions, rectOptions }, drafts, quoteSummary] =
+  const [{ circularOptions, rectOptions }, prices, drafts, quoteSummary] =
     await Promise.all([
       loadOneOffOptions(usedTemplateIds),
+      loadOneOffPrices(user),
       loadOneOffDraftSummaries({ jobId }),
       editing && user && (await hasPermission(user, AppPermission.QUOTES_MANAGE))
         ? summarizeSheetsForQuote(jobId, sheetIds.length > 0 ? sheetIds : null)
@@ -188,6 +190,7 @@ export async function JobQuickBuildTab({
             data={data}
             circularOptions={circularOptions}
             rectOptions={rectOptions}
+            prices={prices}
           />
         ) : (
           <p className="text-sm text-slate-600">
@@ -225,6 +228,7 @@ export async function JobQuickBuildTab({
         resume={resume}
         mount={{ kind: "job", jobId }}
         fixedJob={job}
+        prices={prices}
       />
     </div>
   );

@@ -1291,6 +1291,7 @@ export function QuoteForm({
     {quickBuildOpen && jobId ? (
       <QuoteQuickBuild
         jobId={jobId}
+        priceListId={priceListId || null}
         quoteLabel={quoteNumber ? `quote ${quoteNumber}` : "this new quote"}
         quoteStructureNumbers={[...quoteStructureNumbers(lineItems)]}
         onSheetsSaved={handleQuickBuildSaved}

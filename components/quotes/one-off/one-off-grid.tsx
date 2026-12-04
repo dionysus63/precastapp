@@ -52,6 +52,12 @@ import {
   createRowId,
   templateDiameterFeet,
 } from "@/lib/quotes/structure-workbook";
+import {
+  formatOneOffPrice,
+  oneOffPriceTotals,
+  oneOffRowPrices,
+  type OneOffPrices,
+} from "@/lib/quotes/one-off-prices";
 
 /** Width of each structure column, fixed so the grid stays compact. */
 const STRUCTURE_COLUMN_PX = 64;
@@ -126,6 +132,12 @@ type OneOffGridProps = {
   /** The row the sheet preview shows; clicking or typing in a row picks it. */
   activeRowId?: string | null;
   onActiveRowChange?: (rowId: string) => void;
+  /**
+   * Set for an account that may see quote prices: the grid then shows each
+   * structure's price, its casting's price and the totals. Null leaves the
+   * grid without prices.
+   */
+  prices?: OneOffPrices | null;
 };
 
 function setOpening(
@@ -173,6 +185,7 @@ export function OneOffGrid({
   changedRowIds,
   activeRowId = null,
   onActiveRowChange,
+  prices = null,
 }: OneOffGridProps) {
   const tableRef = useRef<HTMLTableElement>(null);
   const isCircular = shape === "CIRCULAR";
@@ -790,8 +803,15 @@ export function OneOffGrid({
           ? "ok"
           : "warn"
         : "idle";
-    return { result, isDuplicate, statusText, tone };
+    return {
+      result,
+      isDuplicate,
+      statusText,
+      tone,
+      prices: prices ? oneOffRowPrices(row, result, prices) : null,
+    };
   });
+  const priceTotals = prices ? oneOffPriceTotals(rows, results, prices) : null;
 
   function structureCellClass(rowIndex: number, extra = ""): string {
     const row = rows[rowIndex];
@@ -1218,6 +1238,74 @@ export function OneOffGrid({
                 })}
               </tr>
             )}
+            {prices ? (
+              <>
+                <tr data-quick-build-price-row="structure">
+                  <th scope="row" className={`${labelCellClassName} h-8`}>
+                    Price $
+                  </th>
+                  {rows.map((row, rowIndex) => {
+                    const rowPrices = summaries[rowIndex].prices;
+                    const amount = rowPrices?.structure ?? null;
+                    const unpriced = rowPrices?.structureUnpriced ?? false;
+                    return (
+                      <td
+                        key={row.id}
+                        onClick={() => onActiveRowChange?.(row.id)}
+                        title={
+                          amount != null
+                            ? `${formatOneOffPrice(amount)} for the structure, without its casting`
+                            : unpriced
+                              ? "The price list has no price for this structure"
+                              : "Shows once the structure calculates"
+                        }
+                        className={`${structureCellClass(rowIndex)} h-8 overflow-hidden whitespace-nowrap px-1 text-2xs font-semibold tabular-nums ${
+                          unpriced ? "text-amber-700" : "text-slate-900"
+                        }`}
+                      >
+                        {amount != null
+                          ? formatOneOffPrice(amount).slice(1)
+                          : unpriced
+                            ? "No price"
+                            : "—"}
+                      </td>
+                    );
+                  })}
+                </tr>
+                <tr data-quick-build-price-row="casting">
+                  <th scope="row" className={`${labelCellClassName} h-8`}>
+                    Casting $
+                  </th>
+                  {rows.map((row, rowIndex) => {
+                    const rowPrices = summaries[rowIndex].prices;
+                    const amount = rowPrices?.casting ?? null;
+                    const unpriced = rowPrices?.castingUnpriced ?? false;
+                    return (
+                      <td
+                        key={row.id}
+                        onClick={() => onActiveRowChange?.(row.id)}
+                        title={
+                          amount != null
+                            ? `${formatOneOffPrice(amount)} list price for the casting`
+                            : unpriced
+                              ? "The price list has no price for this casting"
+                              : "Pick a casting"
+                        }
+                        className={`${structureCellClass(rowIndex)} h-8 overflow-hidden whitespace-nowrap px-1 text-2xs font-semibold tabular-nums ${
+                          unpriced ? "text-amber-700" : "text-slate-900"
+                        }`}
+                      >
+                        {amount != null
+                          ? formatOneOffPrice(amount).slice(1)
+                          : unpriced
+                            ? "No price"
+                            : "—"}
+                      </td>
+                    );
+                  })}
+                </tr>
+              </>
+            ) : null}
             <tr>
               <th scope="row" className={`${labelCellClassName} h-8`}>
                 Status
@@ -1288,6 +1376,43 @@ export function OneOffGrid({
           </tbody>
         </table>
       </div>
+
+      {prices && priceTotals ? (
+        <div
+          data-quick-build-price-total
+          className="inline-flex max-w-full flex-wrap items-baseline gap-x-4 gap-y-1 rounded border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs text-slate-700"
+        >
+          <span>
+            Structures{" "}
+            <span className="font-semibold tabular-nums text-slate-900">
+              {formatOneOffPrice(priceTotals.structures)}
+            </span>
+          </span>
+          <span>
+            Castings{" "}
+            <span className="font-semibold tabular-nums text-slate-900">
+              {formatOneOffPrice(priceTotals.castings)}
+            </span>
+          </span>
+          <span className="text-sm font-semibold text-slate-900">
+            Total{" "}
+            <span className="tabular-nums">
+              {formatOneOffPrice(priceTotals.total)}
+            </span>
+          </span>
+          <span className="text-2xs text-slate-500">
+            {priceTotals.waiting > 0
+              ? `${priceTotals.counted} of ${rows.length} structures counted, the rest do not calculate yet. `
+              : ""}
+            {priceTotals.unpriced > 0
+              ? `${priceTotals.unpriced} with no price on the list. `
+              : ""}
+            List prices
+            {prices.priceListName ? ` from ${prices.priceListName}` : ""}, before
+            any discount on the quote.
+          </span>
+        </div>
+      ) : null}
 
       {editMode ? null : (
         <button

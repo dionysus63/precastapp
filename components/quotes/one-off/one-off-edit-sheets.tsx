@@ -26,6 +26,7 @@ import { useLeaveGuard } from "@/lib/hooks/use-leave-guard";
 import { useUnsavedChangesWarning } from "@/lib/hooks/use-unsaved-changes-warning";
 import { navigateAfterAction } from "@/lib/reload-after-action";
 import type { OneOffEditData, OneOffEditSheet } from "@/lib/quotes/one-off-edit";
+import type { OneOffPrices } from "@/lib/quotes/one-off-prices";
 import {
   circularPipeTypeChoices,
   computeCircularOneOffRow,
@@ -66,10 +67,13 @@ export function OneOffEditSheets({
   data,
   circularOptions,
   rectOptions,
+  prices = null,
 }: {
   data: OneOffEditData;
   circularOptions: OneOffCircularOptions;
   rectOptions: OneOffRectOptions;
+  /** Set for an account that may see quote prices; see OneOffGrid. */
+  prices?: OneOffPrices | null;
 }) {
   const [circularBaseline, setCircularBaseline] = useState(() =>
     toBaseline(data.circular),
@@ -391,6 +395,7 @@ export function OneOffEditSheets({
               circularOptions={circularOptions}
               rectOptions={rectOptions}
               editMode
+              prices={prices}
               changedRowIds={changedIds}
               activeRowId={activeRow?.id ?? null}
               onActiveRowChange={(rowId) =>

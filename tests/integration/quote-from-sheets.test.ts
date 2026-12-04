@@ -30,6 +30,8 @@ import {
   stepRowWallHeight,
   type OneOffCircularOptions,
 } from "@/lib/quotes/one-off-drill-sheets";
+import { oneOffRowPrices } from "@/lib/quotes/one-off-prices";
+import { loadOneOffPrices } from "@/lib/quotes/one-off-prices-load";
 import {
   loadQuoteLinesFromJobSheets,
   loadSheetsForQuote,
@@ -52,6 +54,8 @@ let castingId: string;
 let jobId: string;
 /** What Quick Build worked out for each row, by structure number. */
 const built = new Map<string, QuoteStructureConfig>();
+/** The price Quick Build's grid shows for each row, by structure number. */
+const gridPrices = new Map<string, number | null>();
 
 beforeAll(async () => {
   const user = await prisma.user.create({
@@ -138,6 +142,7 @@ beforeAll(async () => {
     const result = computeCircularOneOffRow(row, options);
     expect(result.ready, result.status).toBe(true);
     built.set(numbers[index], result.config as QuoteStructureConfig);
+    gridPrices.set(numbers[index], result.unitPrice ?? null);
     return {
       shape: "CIRCULAR" as const,
       structureNumber: numbers[index],
@@ -381,6 +386,61 @@ describe("the Production board and a job still in Quoting", () => {
     } finally {
       await prisma.job.update({ where: { id: jobId }, data: { status: "AWARDED" } });
     }
+  });
+});
+
+describe("prices in the Quick Build grid", () => {
+  it("shows each structure at the price its quote line gets", async () => {
+    const result = await loadQuoteLinesFromJobSheets(jobId, null, priceListId, {
+      includeOnQuote: true,
+    });
+    const structureLines = result.lineItems.filter(
+      (line) => line.type === "CONFIGURABLE_STRUCTURE",
+    );
+    expect(structureLines).toHaveLength(3);
+    for (const line of structureLines) {
+      const shown = gridPrices.get(line.item);
+      expect(shown, line.item).toBeGreaterThan(0);
+      expect(Number(line.unitPrice)).toBeCloseTo(shown!, 2);
+    }
+  });
+
+  it("reads the casting's price from the list asked for, for an account that may see quotes", async () => {
+    const manager = await prisma.user.findUniqueOrThrow({ where: { id: actor.id } });
+    const prices = await loadOneOffPrices(manager, priceListId);
+    expect(prices?.priceListName).toBe(`${tag} List`);
+    expect(prices?.castingPrices[castingId]).toBe(CASTING_PRICE);
+    expect(
+      oneOffRowPrices({ castingProductId: castingId }, { unitPrice: 1100 }, prices!),
+    ).toEqual({
+      structure: 1100,
+      casting: CASTING_PRICE,
+      castingUnpriced: false,
+      structureUnpriced: false,
+    });
+
+    // The scratch casting has no price on the default list.
+    const onDefault = await loadOneOffPrices(manager);
+    expect(onDefault).not.toBeNull();
+    expect(onDefault?.castingPrices[castingId]).toBeUndefined();
+  });
+
+  it("gives no prices to an account that may not see quotes", async () => {
+    const manager = await prisma.user.findUniqueOrThrow({ where: { id: actor.id } });
+    expect(
+      await loadOneOffPrices({ ...manager, role: "PRODUCTION" }, priceListId),
+    ).toBeNull();
+    expect(
+      await loadOneOffPrices(
+        { ...manager, deniedPermissions: ["QUOTES_VIEW", "QUOTES_MANAGE"] },
+        priceListId,
+      ),
+    ).toBeNull();
+    // Seeing quotes is enough; changing them is not needed.
+    expect(
+      await loadOneOffPrices({ ...manager, role: "OFFICE" }, priceListId),
+    ).not.toBeNull();
+    expect(await loadOneOffPrices(null, priceListId)).toBeNull();
   });
 });
 

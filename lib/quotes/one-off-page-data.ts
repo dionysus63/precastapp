@@ -48,14 +48,16 @@ export async function jobTemplateIds(jobId: string): Promise<string[]> {
  * Templates, castings and opening sizes for both Quick Build grids. Shared
  * by the Quotes → Quick Build page and the job page's Quick Build tab.
  * `includeTemplateIds` keeps since-retired circular templates that sheets
- * being edited, or a draft's rows, still refer to.
+ * being edited, or a draft's rows, still refer to. Structure prices come
+ * from `priceListId`, the default list when null.
  */
 export async function loadOneOffOptions(
   includeTemplateIds: string[] = [],
+  priceListId: string | null = null,
 ): Promise<OneOffOptions> {
   const [circular, rect] = await Promise.all([
-    loadDrillSheetFormOptions(null, { includeTemplateIds }),
-    loadRectSheetFormOptions(),
+    loadDrillSheetFormOptions(priceListId, { includeTemplateIds }),
+    loadRectSheetFormOptions(priceListId),
   ]);
   return {
     circularOptions: {
