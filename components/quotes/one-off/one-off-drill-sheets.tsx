@@ -1,8 +1,10 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
+import { createPortal } from "react-dom";
 import {
   createOneOffDrillSheets,
+  type OneOffCreatedSheet,
   type OneOffCreateInput,
   type OneOffCreateResult,
 } from "@/app/quotes/one-off-actions";
@@ -79,7 +81,43 @@ type OneOffDrillSheetsProps = {
    * skipped and every sheet is created for this job.
    */
   fixedJob?: OneOffJobDetails | null;
+  /**
+   * Set when the screen is open on top of the quote form (its Quick Build
+   * button): the sheets are saved on the job and then put on that quote, and
+   * the page never leaves the quote. Needs `fixedJob`. Saving for later is
+   * left to the job's own Quick Build tab.
+   */
+  forQuote?: OneOffForQuote | null;
 };
+
+export type OneOffForQuote = {
+  /** Where the Save and Add to Quote button is drawn (the bar on top). */
+  actionsSlot: HTMLElement | null;
+  /**
+   * Sheets were saved on the job: put them on the quote. `complete` is false
+   * when some rows could not be saved and stay in the grid to be fixed.
+   */
+  onSheetsSaved: (
+    sheets: OneOffCreatedSheet[],
+    complete: boolean,
+  ) => void | Promise<void>;
+  /** Whether rows are typed that would be lost by going back. */
+  onUnsavedChange?: (unsaved: boolean) => void;
+};
+
+/**
+ * A section with nothing typed. Start # is left blank so the rows are
+ * numbered after the structures the job already has (the box shows that
+ * number as its hint); a typed Start # still wins.
+ */
+function emptySection(shape: OneOffShape): OneOffSection {
+  const section = createEmptySection(shape);
+  return { ...section, setup: { ...section.setup, startNumber: "" } };
+}
+
+function numberKey(value: string): string {
+  return value.trim().toLowerCase();
+}
 
 /** The job step as a draft stores it: an existing job by id only. */
 function toDraftJob(choice: OneOffJobChoice | null): OneOffDraftJob | null {
@@ -171,6 +209,7 @@ export function OneOffDrillSheets({
   resume,
   mount,
   fixedJob = null,
+  forQuote = null,
 }: OneOffDrillSheetsProps) {
   const links = useMemo(() => quickBuildLinksFor(mount), [mount]);
   // With a fixed job (the job tab) the job step never shows and a resumed
@@ -190,10 +229,10 @@ export function OneOffDrillSheets({
     () => resume?.state.shapeChoice ?? null,
   );
   const [circular, setCircular] = useState<OneOffSection>(
-    () => resume?.state.circular ?? createEmptySection("CIRCULAR"),
+    () => resume?.state.circular ?? emptySection("CIRCULAR"),
   );
   const [rect, setRect] = useState<OneOffSection>(
-    () => resume?.state.rect ?? createEmptySection("RECTANGULAR"),
+    () => resume?.state.rect ?? emptySection("RECTANGULAR"),
   );
   /** Per grid, the row whose sheet the preview beside the setup shows. */
   /** The build/rebuild panel is open until rows exist, then folds away. */
@@ -336,7 +375,13 @@ export function OneOffDrillSheets({
   // In-app links (sidebar, job tabs, back pills) skip beforeunload, so they
   // open a dialog that can save the draft first.
   const [leaveHref, setLeaveHref] = useState<string | null>(null);
-  useLeaveGuard(isDirty && leaveHref == null, setLeaveHref);
+  // On top of the quote form nothing behind this screen can be clicked, and
+  // going back is the bar's own button, which asks first.
+  useLeaveGuard(isDirty && leaveHref == null && !forQuote, setLeaveHref);
+  const reportUnsaved = forQuote?.onUnsavedChange;
+  useEffect(() => {
+    reportUnsaved?.(isDirty);
+  }, [isDirty, reportUnsaved]);
 
   function takenFor(shape: OneOffShape): string[] {
     const other = shape === "CIRCULAR" ? rect.rows : circular.rows;
@@ -441,6 +486,47 @@ export function OneOffDrillSheets({
         // The server removed the draft along with creating the sheets.
         setDraft(null);
         setLastSavedSnapshot(null);
+        if (forQuote) {
+          const complete = response.errors.length === 0;
+          if (!complete) {
+            // The saved rows leave the grid (they are on the job now, so
+            // their numbers are taken); the rest stay to be fixed.
+            const saved = new Set(
+              response.sheets.map((sheet) => numberKey(sheet.structureNumber)),
+            );
+            const keep = (section: OneOffSection): OneOffSection => ({
+              ...section,
+              rows:
+                section.rows?.filter(
+                  (row) => !saved.has(numberKey(row.structureNumber)),
+                ) ?? null,
+            });
+            setCircular(keep);
+            setRect(keep);
+            setJobChoice((current) =>
+              current?.mode === "existing" && current.job
+                ? {
+                    ...current,
+                    job: {
+                      ...current.job,
+                      structureNumbers: [
+                        ...current.job.structureNumbers,
+                        ...response.sheets.map((sheet) => sheet.structureNumber),
+                      ],
+                    },
+                  }
+                : current,
+            );
+            const count = response.sheets.length;
+            setCreateError(
+              `${count === 0 ? "No drill sheet was saved." : `${count} drill sheet${count === 1 ? " was" : "s were"} saved and put on the quote.`} Not saved: ${response.errors.join(" ")}`,
+            );
+          }
+          if (response.sheets.length > 0) {
+            await forQuote.onSheetsSaved(response.sheets, complete);
+          }
+          return;
+        }
         if (response.sheets.length > 0 && response.errors.length === 0) {
           // Every sheet was made: go straight to the job's Quick Build tab,
           // Saved Sheets view, where the PDFs can be dragged out (all in one
@@ -477,8 +563,8 @@ export function OneOffDrillSheets({
     setJobChoice(fixedChoice);
     setJobConfirmed(fixedChoice != null);
     setShapeChoice(null);
-    setCircular(createEmptySection("CIRCULAR"));
-    setRect(createEmptySection("RECTANGULAR"));
+    setCircular(emptySection("CIRCULAR"));
+    setRect(emptySection("RECTANGULAR"));
     setResult(null);
     setCreateError(null);
     setDraft(null);
@@ -736,9 +822,50 @@ export function OneOffDrillSheets({
     );
   }
 
+  const createStatus = !anyBuilt
+    ? "Pick a structure type and build the rows."
+    : !allBuilt
+      ? `Build the ${circularBuilt ? "rectangular" : "circular"} rows too, or pick just ${circularBuilt ? "Circular" : "Rectangular"} under Structure Type.`
+      : totalRows === 0
+        ? "Add at least one row."
+        : duplicateNumbers.size > 0
+          ? "Fix the structure numbers marked in red."
+          : readyCount < totalRows
+            ? `${totalRows - readyCount} row${totalRows - readyCount === 1 ? " is" : "s are"} not ready yet (see Status).`
+            : jobChoice?.mode === "new"
+              ? "A new job is created along with the sheets."
+              : "Every row is ready.";
+  const createBar = (
+    <>
+      <button
+        type="button"
+        onClick={handleCreate}
+        disabled={!canCreate || creating || leavingForJob}
+        data-quick-build-create
+        className={
+          forQuote
+            ? "inline-flex items-center justify-center rounded-lg btn-main px-4 py-2 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-50"
+            : "inline-flex items-center justify-center rounded-lg bg-sky-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-sky-800 disabled:cursor-not-allowed disabled:opacity-50"
+        }
+      >
+        {forQuote
+          ? creating
+            ? "Saving…"
+            : `Save and Add to Quote${totalRows > 0 ? ` (${totalRows})` : ""}`
+          : creating
+            ? "Creating…"
+            : `Create Drill Sheets${totalRows > 0 ? ` (${totalRows})` : ""}`}
+      </button>
+      <span className="text-xs text-slate-500">{createStatus}</span>
+      {createError ? (
+        <p className="w-full text-xs text-red-600">{createError}</p>
+      ) : null}
+    </>
+  );
+
   return (
     <div className="space-y-4">
-      {!resume && !started ? (
+      {!resume && !started && !forQuote ? (
         <OneOffDraftsCard drafts={drafts} resumeHref={links.draft} />
       ) : null}
 
@@ -749,7 +876,7 @@ export function OneOffDrillSheets({
         </div>
       ) : null}
 
-      {started || draft ? (
+      {(started || draft) && !forQuote ? (
         <OneOffDraftBar
           draft={draft}
           name={draftName}
@@ -850,36 +977,17 @@ export function OneOffDrillSheets({
 
       {jobConfirmed && usesRect ? renderShapeSection("RECTANGULAR") : null}
 
-      {jobConfirmed && anyBuilt ? (
-        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
-          <button
-            type="button"
-            onClick={handleCreate}
-            disabled={!canCreate || creating || leavingForJob}
-            className="inline-flex items-center justify-center rounded-lg bg-sky-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-sky-800 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {creating
-              ? "Creating…"
-              : `Create Drill Sheets${totalRows > 0 ? ` (${totalRows})` : ""}`}
-          </button>
-          <span className="text-xs text-slate-500">
-            {!allBuilt
-              ? `Build the ${circularBuilt ? "rectangular" : "circular"} rows too, or pick just ${circularBuilt ? "Circular" : "Rectangular"} under Structure Type.`
-              : totalRows === 0
-              ? "Add at least one row."
-              : duplicateNumbers.size > 0
-                ? "Fix the structure numbers marked in red."
-                : readyCount < totalRows
-                  ? `${totalRows - readyCount} row${totalRows - readyCount === 1 ? " is" : "s are"} not ready yet (see Status).`
-                  : jobChoice?.mode === "new"
-                    ? "A new job is created along with the sheets."
-                    : "Every row is ready."}
-          </span>
-          {createError ? (
-            <p className="w-full text-xs text-red-600">{createError}</p>
-          ) : null}
-        </div>
-      ) : null}
+      {forQuote
+        ? forQuote.actionsSlot
+          ? createPortal(createBar, forQuote.actionsSlot)
+          : null
+        : jobConfirmed && anyBuilt
+          ? (
+            <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+              {createBar}
+            </div>
+          )
+          : null}
     </div>
   );
 }
