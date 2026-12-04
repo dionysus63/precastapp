@@ -623,7 +623,12 @@ export async function getInvoiceFilterCounts(
   ) as InvoiceFilterCounts;
 }
 
-export type InvoiceSelectionEntry = { id: string; invoiceNumber: string };
+export type InvoiceSelectionEntry = {
+  id: string;
+  invoiceNumber: string;
+  /** The contractor, which names the PDF of the ticked invoices. */
+  customerName: string;
+};
 
 /**
  * "Select all in this view": every invoice the chip and the search boxes
@@ -644,7 +649,7 @@ export async function listInvoiceSelectionForView(view: {
         where,
         orderBy: [{ createdAt: "desc" }],
         take: MAX_SELECTED_INVOICES + 1,
-        select: { id: true, invoiceNumber: true },
+        select: { id: true, invoiceNumber: true, customerName: true },
       }),
     );
     if (invoices.length > MAX_SELECTED_INVOICES) {

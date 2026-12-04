@@ -31,6 +31,7 @@ import {
   type InvoiceListSearch,
   type InvoiceListSort,
   type InvoiceListSortColumn,
+  type SelectedInvoiceForFileName,
 } from "@/lib/invoice-list-search";
 import {
   INVOICE_LIST_FILTERS,
@@ -383,8 +384,13 @@ export function InvoicesListTab({
   const [printDay, setPrintDay] = useState(localTodayInput);
   const [printPending, setPrintPending] = useState(false);
 
-  /** Ticked invoices, id -> invoice number, across pages and filters. */
-  const [ticked, setTicked] = useState<ReadonlyMap<string, string>>(new Map());
+  /**
+   * Ticked invoices across pages and filters, by id, with what names the
+   * PDF of them (invoice number and contractor).
+   */
+  const [ticked, setTicked] = useState<
+    ReadonlyMap<string, SelectedInvoiceForFileName>
+  >(new Map());
   const [selectingAll, setSelectingAll] = useState(false);
 
   const [previewHidden, setPreviewHidden] = useStoredFlag(
@@ -456,7 +462,10 @@ export function InvoicesListTab({
     setTicked((current) => {
       const next = new Map(current);
       if (on) {
-        next.set(row.id, row.invoiceNumber);
+        next.set(row.id, {
+          invoiceNumber: row.invoiceNumber,
+          customerName: row.customerName,
+        });
       } else {
         next.delete(row.id);
       }
@@ -469,7 +478,10 @@ export function InvoicesListTab({
       const next = new Map(current);
       for (const row of invoices) {
         if (on) {
-          next.set(row.id, row.invoiceNumber);
+          next.set(row.id, {
+            invoiceNumber: row.invoiceNumber,
+            customerName: row.customerName,
+          });
         } else {
           next.delete(row.id);
         }
@@ -493,7 +505,10 @@ export function InvoicesListTab({
       setTicked((current) => {
         const next = new Map(current);
         for (const invoice of result.invoices) {
-          next.set(invoice.id, invoice.invoiceNumber);
+          next.set(invoice.id, {
+            invoiceNumber: invoice.invoiceNumber,
+            customerName: invoice.customerName,
+          });
         }
         return next;
       });
