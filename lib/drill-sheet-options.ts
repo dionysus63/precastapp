@@ -76,6 +76,10 @@ export async function loadDrillSheetFormOptions(
           castingProduct: {
             select: { id: true, name: true, heightFeet: true },
           },
+          extraCastings: {
+            orderBy: { position: "asc" },
+            select: { castingProductId: true },
+          },
           diameters: { orderBy: { sortOrder: "asc" } },
         },
       }),
@@ -118,6 +122,9 @@ export async function loadDrillSheetFormOptions(
       ),
       topSlabOpeningInches: template.topSlabOpeningInches,
       defaultCastingProductId: template.castingProductId,
+      defaultExtraCastingProductIds: template.castingProductId
+        ? template.extraCastings.map((extra) => extra.castingProductId)
+        : [],
       defaultCastingHeightFeet: template.castingProduct?.heightFeet
         ? Number(template.castingProduct.heightFeet)
         : null,
@@ -194,6 +201,10 @@ export async function loadRectSheetFormOptions(
         castingProduct: {
           select: { id: true, name: true, heightFeet: true },
         },
+        extraCastings: {
+          orderBy: { position: "asc" },
+          select: { castingProductId: true },
+        },
         rectSizes: { orderBy: { sortOrder: "asc" } },
       },
     }),
@@ -254,6 +265,9 @@ export async function loadRectSheetFormOptions(
         priceMissing: !price,
         priceUsedFallback: price?.usedFallback ?? false,
         defaultCastingProductId: template.castingProductId,
+        defaultExtraCastingProductIds: template.castingProductId
+          ? template.extraCastings.map((extra) => extra.castingProductId)
+          : [],
         defaultCastingHeightFeet: template.castingProduct?.heightFeet
           ? Number(template.castingProduct.heightFeet)
           : null,

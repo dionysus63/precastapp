@@ -249,8 +249,14 @@ async function RectSheetDetail({ id }: { id: string }) {
             project: sheet.calc?.projectName ?? "",
             templateName: sheet.structureTemplate?.name ?? "",
             castingName:
-              castingNameForSheet(casting?.name, formValues.castingByOthers) ||
-              null,
+              castingNameForSheet(
+                casting?.name,
+                formValues.castingByOthers,
+                sheet.castings.slice(1).map((extra) => ({
+                  name: extra.castingDescription,
+                  byOthers: extra.byOthers,
+                })),
+              ) || null,
           }}
           agencyStandard={sheet.structureTemplate?.agencyStandard ?? null}
           dateText={

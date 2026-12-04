@@ -17,6 +17,11 @@ vi.mock("@/lib/job-folders", () => ({
 
 import { createOneOffDrillSheets } from "@/app/quotes/one-off-actions";
 import { createDrillSheetsFromQuote } from "@/app/quotes/structure-actions";
+import {
+  buildDrillSheetDetail,
+  buildDrillSheetFormValues,
+  drillSheetDetailInclude,
+} from "@/lib/drill-sheet-detail";
 import { loadDrillSheetFormOptions } from "@/lib/drill-sheet-options";
 import { prisma } from "@/lib/prisma";
 import {
@@ -42,6 +47,7 @@ import {
   findSheetChanges,
   hasSheetChanges,
   isSavedSheetLine,
+  removeLineWithCasting,
 } from "@/lib/quotes/quote-sheet-changes";
 import type { QuoteStructureConfig } from "@/lib/quotes/structure-workbook";
 
@@ -423,6 +429,7 @@ describe("prices in the Quick Build grid", () => {
       casting: CASTING_PRICE,
       castingUnpriced: false,
       castingByOthers: false,
+      castingCount: 1,
       structureUnpriced: false,
     });
 
@@ -655,5 +662,173 @@ describe("a casting supplied by others", () => {
       (entry) => entry.type === "CONFIGURABLE_STRUCTURE",
     );
     expect(Number(casting?.qty)).toBe(structures.length - 1);
+  });
+});
+
+describe("a structure with more than one casting", () => {
+  const GRATE_PRICE = 412;
+  let grateId = "";
+
+  beforeAll(async () => {
+    const grate = await prisma.product.create({
+      data: {
+        productCode: `${tag}-FG`,
+        name: `${tag} Frame & Grate`,
+        productType: "CASTING",
+        categoryId,
+        isCasting: true,
+        // Taller than the cover: were it to set the wall, the price moved.
+        heightFeet: 1.5,
+        priceListItems: { create: { priceListId, unitPrice: GRATE_PRICE } },
+      },
+    });
+    grateId = grate.id;
+  });
+
+  afterAll(async () => {
+    await prisma.structureTemplateCasting.deleteMany({
+      where: { structureTemplateId: templateId },
+    });
+    await prisma.jobStructureCasting.deleteMany({
+      where: { castingProductId: grateId },
+    });
+    await prisma.product.deleteMany({ where: { id: grateId } });
+  });
+
+  it("starts a new Quick Build structure with every casting of its template", async () => {
+    await prisma.structureTemplateCasting.createMany({
+      data: [
+        { structureTemplateId: templateId, castingProductId: grateId, position: 1 },
+        { structureTemplateId: templateId, castingProductId: castingId, position: 2 },
+      ],
+    });
+    const loaded = await loadDrillSheetFormOptions(priceListId);
+    const template = loaded.templateOptions.find((entry) => entry.id === templateId);
+    expect(template?.defaultCastingProductId).toBe(castingId);
+    expect(template?.defaultExtraCastingProductIds).toEqual([grateId, castingId]);
+
+    const [row] = buildRowsFromSetup(
+      {
+        ...createEmptySetup("CIRCULAR"),
+        templateId,
+        diameterFeet: String(DIAMETER),
+        castingProductId: castingId,
+        extraCastings: [
+          { castingProductId: grateId, byOthers: false },
+          { castingProductId: castingId, byOthers: false },
+        ],
+        pipeType: "PVC",
+        pipeSize: "8",
+        quantity: "1",
+      },
+      1,
+    );
+    expect(row.extraCastings).toEqual([
+      { castingProductId: grateId, byOthers: false },
+      { castingProductId: castingId, byOthers: false },
+    ]);
+  });
+
+  it("saves them in order, prints them, counts them on the quote and takes them off with the structure", async () => {
+    const extraCastings = [
+      { castingProductId: grateId, byOthers: false },
+      { castingProductId: castingId, byOthers: false },
+      { castingProductId: grateId, byOthers: true },
+    ];
+    const created = await createOneOffDrillSheets({
+      job: { mode: "existing", jobId },
+      sheets: [
+        {
+          shape: "CIRCULAR" as const,
+          structureNumber: "GT-30",
+          config: { ...built.get("MH-2")!, extraCastings },
+        },
+      ],
+    });
+    if ("error" in created) {
+      throw new Error(created.error);
+    }
+    expect(created.errors).toEqual([]);
+    const sheetId = created.sheets[0].id;
+
+    const saved = await prisma.jobStructureCasting.findMany({
+      where: { jobStructureId: sheetId },
+      orderBy: { position: "asc" },
+      select: { castingProductId: true, byOthers: true, position: true },
+    });
+    expect(saved).toEqual([
+      { castingProductId: castingId, byOthers: false, position: 0 },
+      { castingProductId: grateId, byOthers: false, position: 1 },
+      { castingProductId: castingId, byOthers: false, position: 2 },
+      { castingProductId: grateId, byOthers: true, position: 3 },
+    ]);
+
+    // The sheet's own page and edit form.
+    const sheet = await prisma.jobStructure.findUniqueOrThrow({
+      where: { id: sheetId },
+      include: drillSheetDetailInclude,
+    });
+    const loaded = await loadDrillSheetFormOptions(priceListId);
+    const values = buildDrillSheetFormValues(
+      sheet,
+      loaded.templateOptions.find((entry) => entry.id === templateId)?.diameters ?? [],
+    );
+    expect(values.castingProductId).toBe(castingId);
+    expect(values.extraCastings).toEqual(extraCastings);
+    expect(buildDrillSheetDetail(sheet, loaded.diameterConfigs)?.meta.castingName).toBe(
+      `(2) ${tag} Frame & Cover, ${tag} Frame & Grate, ${tag} Frame & Grate (by others)`,
+    );
+
+    // On a quote: the structure, then one line per casting we supply.
+    const result = await loadQuoteLinesFromJobSheets(jobId, [sheetId], priceListId, {
+      includeOnQuote: true,
+    });
+    expect(
+      result.lineItems.map((line) => [line.type, line.productId ?? line.item, line.qty]),
+    ).toEqual([
+      ["CONFIGURABLE_STRUCTURE", "GT-30", "1"],
+      ["STOCK_PRODUCT", castingId, "2"],
+      ["STOCK_PRODUCT", grateId, "1"],
+    ]);
+    const line = result.lineItems[0];
+    expect(line.description.endsWith("— 1 of 4 castings by others")).toBe(true);
+    expect(line.structureConfig).toMatchObject({
+      castingProductId: castingId,
+      extraCastings,
+      // Only the first casting sets the wall: same height and price as MH-2,
+      // whatever the taller grate would have done.
+      wallHeightFeet: built.get("MH-2")!.wallHeightFeet,
+    });
+    expect(Number(line.unitPrice)).toBeCloseTo(built.get("MH-2")!.totalPrice!, 2);
+    expect(Number(result.lineItems[2].unitPrice)).toBe(GRATE_PRICE);
+
+    // The grid's Casting $ for the row: the three we supply.
+    const manager = await prisma.user.findUniqueOrThrow({ where: { id: actor.id } });
+    const prices = await loadOneOffPrices(manager, priceListId);
+    expect(
+      oneOffRowPrices(
+        { castingProductId: castingId, extraCastings },
+        { unitPrice: 1100 },
+        prices!,
+      ),
+    ).toMatchObject({
+      casting: CASTING_PRICE * 2 + GRATE_PRICE,
+      castingCount: 3,
+      castingUnpriced: false,
+    });
+
+    // Taking the structure off the quote takes all three with it.
+    const numbered = result.lineItems.map((entry, index) => ({
+      ...entry,
+      lineNumber: index + 1,
+    }));
+    const removed = removeLineWithCasting(numbered, line.id);
+    expect(removed.lineItems).toEqual([]);
+    expect(
+      removed.castings.map((change) => [change.productId, change.oldQty, change.newQty]),
+    ).toEqual([
+      [castingId, 2, 0],
+      [grateId, 1, 0],
+    ]);
   });
 });

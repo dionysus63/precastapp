@@ -13,7 +13,15 @@ import {
 } from "@/lib/rect-steps";
 import type { RectQuoteStructureConfig } from "@/lib/quotes/rect-structure-workbook";
 import { normalizeWallHeightAdjustInches } from "@/lib/drill-sheet";
-import { decimal, parseNum } from "@/lib/drill-sheet-persistence";
+import {
+  buildCastingsCreate,
+  decimal,
+  parseNum,
+} from "@/lib/drill-sheet-persistence";
+import {
+  parseExtraCastings,
+  type ExtraCasting,
+} from "@/lib/structure-castings";
 import { localTodayInput, parseLocalDay } from "@/lib/date-only";
 import { prisma } from "@/lib/prisma";
 import {
@@ -41,6 +49,8 @@ export type RectSheetPayload = {
    * but it is not sold on the quote. Missing = no.
    */
   castingByOthers?: boolean;
+  /** See DrillSheetPayload.extraCastings. */
+  extraCastings?: ExtraCasting[];
   jobId: string | null;
   structureNumber: string;
   contractor: string;
@@ -152,6 +162,7 @@ export function parseRectSheetPayloadData(parsed: unknown): RectSheetPayload {
       ? String(data.castingProductId)
       : null,
     castingByOthers: data.castingByOthers === true,
+    extraCastings: parseExtraCastings(data.extraCastings),
     jobId: data.jobId ? String(data.jobId) : null,
     structureNumber: String(data.structureNumber ?? "").trim(),
     contractor: String(data.contractor ?? "").trim(),
@@ -461,6 +472,11 @@ export async function createRectJobStructureFromPayload(
     result.insideLengthFeet != null && result.insideWidthFeet != null
       ? `${result.insideLengthFeet}' x ${result.insideWidthFeet}' `
       : "";
+  const castingsCreate = await buildCastingsCreate(
+    casting,
+    payload.castingByOthers === true,
+    payload.extraCastings,
+  );
 
   const created = await prisma.jobStructure.create({
     data: {
@@ -480,16 +496,8 @@ export async function createRectJobStructureFromPayload(
       dimensions: { create: buildRectDimensionData(result) },
       openings: { create: buildRectOpeningsCreate(result) },
       sections: { create: buildRectSectionsCreate(result) },
-      castings: casting
-        ? {
-            create: {
-              castingProductId: casting.id,
-              castingDescription: casting.name,
-              byOthers: payload.castingByOthers === true,
-              quantity: new Prisma.Decimal("1"),
-            },
-          }
-        : undefined,
+      castings:
+        castingsCreate.length > 0 ? { create: castingsCreate } : undefined,
     },
   });
 
@@ -521,6 +529,7 @@ export async function createRectJobStructureFromQuoteConfig(
     templateId: config.templateId,
     castingProductId: config.castingProductId ?? null,
     castingByOthers: config.castingByOthers === true,
+    extraCastings: config.extraCastings ?? [],
     jobId: options.jobId ?? null,
     structureNumber: options.structureNumber ?? "",
     contractor: options.contractorName ?? "",
@@ -624,6 +633,11 @@ export async function updateRectJobStructureFromPayload(
     result.insideLengthFeet != null && result.insideWidthFeet != null
       ? `${result.insideLengthFeet}' x ${result.insideWidthFeet}' `
       : "";
+  const castingsCreate = await buildCastingsCreate(
+    casting,
+    payload.castingByOthers === true,
+    payload.extraCastings,
+  );
 
   await prisma.$transaction(async (tx) => {
     if (expectedUpdatedAtRaw) {
@@ -662,17 +676,7 @@ export async function updateRectJobStructureFromPayload(
           : { create: dimensionData },
         openings: { deleteMany: {}, create: buildRectOpeningsCreate(result) },
         sections: { deleteMany: {}, create: buildRectSectionsCreate(result) },
-        castings: casting
-          ? {
-              deleteMany: {},
-              create: {
-                castingProductId: casting.id,
-                castingDescription: casting.name,
-                byOthers: payload.castingByOthers === true,
-                quantity: new Prisma.Decimal("1"),
-              },
-            }
-          : { deleteMany: {} },
+        castings: { deleteMany: {}, create: castingsCreate },
       },
     });
   });

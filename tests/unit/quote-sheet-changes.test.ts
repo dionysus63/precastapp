@@ -574,7 +574,7 @@ describe("removeLineWithCasting", () => {
       [6, "GRATE", "1"],
     ]);
     expect(result.structureNumber).toBe("MH-2");
-    expect(removedStructureNote("MH-2", result.casting!).info).toBe(
+    expect(removedStructureNote("MH-2", result.castings).info).toBe(
       "Removed MH-2 from this quote. cover casting went from 2 to 1. Its drill sheet stays on the job.",
     );
   });
@@ -588,18 +588,18 @@ describe("removeLineWithCasting", () => {
       "MH-4",
       "COVER",
     ]);
-    expect(removedStructureNote("MH-3", result.casting!).info).toContain(
+    expect(removedStructureNote("MH-3", result.castings).info).toContain(
       "grate casting came off with it",
     );
   });
 
   it("leaves the counts alone for a casting by others, and for any other line", () => {
     const byOthers = removeLineWithCasting(lines, "line-MH-4");
-    expect(byOthers.casting).toBeNull();
+    expect(byOthers.castings).toEqual([]);
     expect(byOthers.lineItems.find((line) => line.item === "COVER")?.qty).toBe("2");
 
     const stockRemoved = removeLineWithCasting(lines, "stock");
-    expect(stockRemoved.casting).toBeNull();
+    expect(stockRemoved.castings).toEqual([]);
     expect(stockRemoved.structureNumber).toBeNull();
     expect(stockRemoved.lineItems).toHaveLength(lines.length - 1);
 
@@ -610,5 +610,130 @@ describe("removeLineWithCasting", () => {
     ]);
     expect(removeLineWithCasting(workbook, "line-CB-1").lineItems[0].qty).toBe("1");
     expect(removeLineWithCasting(lines, "nope").lineItems).toBe(lines);
+  });
+});
+
+describe("a structure with more than one casting", () => {
+  const twoCovers = config({
+    templateName: "8' Grease Trap",
+    extraCastings: [{ castingProductId: "cover", byOthers: false }],
+  });
+
+  it("says how many castings the contractor supplies", () => {
+    const plain = formatStructureDescription(twoCovers);
+    expect(plain).not.toContain("by others");
+    expect(
+      formatStructureDescription({
+        ...twoCovers,
+        extraCastings: [{ castingProductId: "cover", byOthers: true }],
+      }),
+    ).toBe(`${plain} — 1 of 2 castings by others`);
+    expect(
+      formatStructureDescription({
+        ...twoCovers,
+        castingByOthers: true,
+        extraCastings: [{ castingProductId: "cover", byOthers: true }],
+      }),
+    ).toBe(`${plain} — Castings by others`);
+  });
+
+  it("counts every casting we supply when a second one is added on the sheet", () => {
+    const current = numbered([
+      sheetLine("MH-1", config()),
+      sheetLine("GT-1", config({ templateName: "8' Grease Trap" })),
+      castingLine("cover", 2),
+    ]);
+    const fresh = [
+      sheetLine("MH-1", config()),
+      sheetLine("GT-1", twoCovers),
+      castingLine("cover", 3),
+    ];
+    const changes = findSheetChanges(current, fresh);
+    expect(changes.structures.map((change) => [change.structureNumber, change.what])).toEqual([
+      ["GT-1", ["Castings 1 to 2"]],
+    ]);
+    expect(
+      changes.castings.map((change) => [change.productId, change.oldQty, change.newQty]),
+    ).toEqual([["cover", 2, 3]]);
+
+    const updated = applySheetChanges(current, fresh);
+    expect(updated[2].qty).toBe("3");
+    expect(hasSheetChanges(findSheetChanges(updated, fresh))).toBe(false);
+  });
+
+  it("moves the counts when the second casting changes to another one or to by others", () => {
+    const current = numbered([sheetLine("GT-1", twoCovers), castingLine("cover", 2)]);
+    const toGrate = [
+      sheetLine(
+        "GT-1",
+        config({
+          templateName: "8' Grease Trap",
+          extraCastings: [{ castingProductId: "grate", byOthers: false }],
+        }),
+      ),
+      castingLine("cover", 1),
+      castingLine("grate", 1),
+    ];
+    const changes = findSheetChanges(current, toGrate);
+    expect(changes.structures[0].what).toEqual(["Castings"]);
+    expect(
+      applySheetChanges(current, toGrate).map((line) => [line.item, line.qty]),
+    ).toEqual([
+      ["GT-1", "1"],
+      ["COVER", "1"],
+      ["GRATE", "1"],
+    ]);
+
+    const toOthers = [
+      sheetLine(
+        "GT-1",
+        config({
+          templateName: "8' Grease Trap",
+          extraCastings: [{ castingProductId: "cover", byOthers: true }],
+        }),
+      ),
+      castingLine("cover", 1),
+    ];
+    const updated = applySheetChanges(current, toOthers);
+    expect(updated[0].description).toContain("1 of 2 castings by others");
+    expect(updated[1].qty).toBe("1");
+  });
+
+  it("takes both castings out of the count when the structure is removed", () => {
+    const lines = numbered([
+      sheetLine("MH-1", config()),
+      sheetLine("GT-1", twoCovers),
+      sheetLine(
+        "GT-2",
+        config({
+          extraCastings: [
+            { castingProductId: "grate", byOthers: false },
+            { castingProductId: "hatch", byOthers: true },
+          ],
+        }),
+      ),
+      castingLine("cover", 4),
+      castingLine("grate", 1),
+    ]);
+    const same = removeLineWithCasting(lines, "line-GT-1");
+    expect(same.lineItems.map((line) => [line.item, line.qty])).toEqual([
+      ["MH-1", "1"],
+      ["GT-2", "1"],
+      ["COVER", "2"],
+      ["GRATE", "1"],
+    ]);
+    expect(removedStructureNote("GT-1", same.castings).info).toBe(
+      "Removed GT-1 from this quote. cover casting went from 4 to 2. Its drill sheet stays on the job.",
+    );
+
+    const mixed = removeLineWithCasting(lines, "line-GT-2");
+    expect(mixed.lineItems.map((line) => [line.item, line.qty])).toEqual([
+      ["MH-1", "1"],
+      ["GT-1", "1"],
+      ["COVER", "3"],
+    ]);
+    expect(removedStructureNote("GT-2", mixed.castings).info).toBe(
+      "Removed GT-2 from this quote. cover casting went from 4 to 3. grate casting came off with it. Its drill sheet stays on the job.",
+    );
   });
 });

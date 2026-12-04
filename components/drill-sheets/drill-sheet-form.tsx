@@ -3,6 +3,13 @@
 import Link from "next/link";
 import { isActionError, type ActionError } from "@/lib/action-result";
 import { castingNameForSheet } from "@/lib/casting-by-others";
+import {
+  compactExtraCastings,
+  namedExtraCastings,
+  templateExtraCastings,
+  type ExtraCasting,
+} from "@/lib/structure-castings";
+import { ExtraCastingsField } from "@/components/drill-sheets/extra-castings-field";
 import { formatSheetDateInput } from "@/lib/date-only";
 import { randomId } from "@/lib/random-id";
 import { useMemo, useState } from "react";
@@ -50,6 +57,11 @@ export type DrillSheetTemplateOption = {
   /** Top slab clear opening in whole inches — printed on the drill sheet. */
   topSlabOpeningInches: number | null;
   defaultCastingProductId: string | null;
+  /**
+   * The template's other castings, after the default one (a grease trap
+   * takes two). A new structure starts with all of them. Missing = none.
+   */
+  defaultExtraCastingProductIds?: string[];
   defaultCastingHeightFeet: number | null;
   diameters: { id: string; insideDiameterFeet: number }[];
 };
@@ -256,6 +268,13 @@ export function DrillSheetForm({
   const [castingByOthers, setCastingByOthers] = useState(
     initialValues?.castingByOthers === true,
   );
+  // A saved sheet keeps its own castings; a new one starts with its
+  // template's.
+  const [extraCastings, setExtraCastings] = useState<ExtraCasting[]>(() =>
+    initialValues
+      ? (initialValues.extraCastings ?? [])
+      : templateExtraCastings(selectedTemplate),
+  );
   const [jobId, setJobId] = useState(
     initialValues?.jobId ?? defaultJobId ?? "",
   );
@@ -311,6 +330,7 @@ export function DrillSheetForm({
     if (!castingId && nextTemplate?.defaultCastingProductId) {
       setCastingId(nextTemplate.defaultCastingProductId);
     }
+    setExtraCastings(templateExtraCastings(nextTemplate));
   }
 
   const payloadJson = useMemo(
@@ -320,6 +340,7 @@ export function DrillSheetForm({
         diameterId,
         castingProductId: castingId || null,
         castingByOthers: Boolean(castingId) && castingByOthers,
+        extraCastings: castingId ? compactExtraCastings(extraCastings) : [],
         jobId: jobId || null,
         manholeNumber,
         contractor,
@@ -348,6 +369,7 @@ export function DrillSheetForm({
       diameterId,
       castingId,
       castingByOthers,
+      extraCastings,
       jobId,
       manholeNumber,
       contractor,
@@ -440,7 +462,11 @@ export function DrillSheetForm({
     project,
     // The field holds yyyy-mm-dd; the sheet prints mm-dd-yyyy.
     date: formatSheetDateInput(date),
-    castingName: castingNameForSheet(selectedCasting?.name, castingByOthers),
+    castingName: castingNameForSheet(
+      selectedCasting?.name,
+      castingByOthers,
+      namedExtraCastings(extraCastings, castings),
+    ),
     insideDiameterFeet: selectedDiameter?.insideDiameterFeet ?? null,
     sheetDiameter: moldSheetDiameter,
     hasSteps,
@@ -669,6 +695,14 @@ export function DrillSheetForm({
                 />
                 Casting by others (not on the quote)
               </label>
+            ) : null}
+            {castingId ? (
+              <ExtraCastingsField
+                castings={castings}
+                value={extraCastings}
+                onChange={setExtraCastings}
+                selectClassName={structureInputClassName}
+              />
             ) : null}
           </div>
           <div>

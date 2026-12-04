@@ -57,7 +57,7 @@ export async function loadJobSheetImportCandidates(
       calc: true,
       dimensions: true,
       openings: { orderBy: { openingNumber: "asc" } },
-      castings: true,
+      castings: { orderBy: [{ position: "asc" }, { createdAt: "asc" }] },
     },
   });
 

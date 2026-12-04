@@ -5,10 +5,17 @@ import {
   useEffect,
   useMemo,
   useRef,
+  useState,
   type ClipboardEvent,
   type KeyboardEvent,
 } from "react";
 import { formatWallHeightAdjust } from "@/lib/drill-sheet";
+import {
+  MAX_STRUCTURE_CASTINGS,
+  compactExtraCastings,
+  templateExtraCastings,
+  type ExtraCasting,
+} from "@/lib/structure-castings";
 import {
   RECT_MOVE_DIRECTION_LABELS,
   isRectMoveDirection,
@@ -206,6 +213,17 @@ export function OneOffGrid({
     rows.some((row) => row.openings[index]?.special === "WIDEN_MOVE") ? "1" : "0",
   ).join("");
 
+  // The "Casting 2" / "Supplied By 2" rows: there once a structure has a
+  // second casting (its template gave it one), or after "+ Casting row".
+  const [addedCastingSlots, setAddedCastingSlots] = useState(0);
+  const extraCastingSlots = Math.min(
+    MAX_STRUCTURE_CASTINGS - 1,
+    Math.max(
+      addedCastingSlots,
+      ...rows.map((row) => row.extraCastings?.length ?? 0),
+    ),
+  );
+
   const columns = useMemo<GridColumn[]>(() => {
     const templateOptions: SelectOption[] = (
       isCircular ? circularOptions.templates : rectOptions.templates
@@ -233,9 +251,21 @@ export function OneOffGrid({
         wrap: true,
         get: (row) => row.templateId,
         options: () => templateOptions,
-        set: (row, value) => {
+        set: (current, value) => {
+          if (value === current.templateId) {
+            return current;
+          }
+          // A structure moved to another template takes that template's
+          // other castings (a grease trap's second one); the first casting
+          // stays as picked.
+          const templateExtras = templateExtraCastings(
+            (isCircular ? circularOptions.templates : rectOptions.templates).find(
+              (entry) => entry.id === value,
+            ),
+          );
+          const row: OneOffRow = { ...current, extraCastings: templateExtras };
           if (!isCircular) {
-            if (row.insideLengthFeet === undefined || value === row.templateId) {
+            if (row.insideLengthFeet === undefined) {
               return { ...row, templateId: value };
             }
             // A saved sheet moved to another template takes its size.
@@ -514,6 +544,61 @@ export function OneOffGrid({
           : "We supply this casting, and it goes on the quote. Pick Others when the contractor supplies it.",
     });
 
+    // A structure's other castings (a grease trap takes two): they count,
+    // price and print, but only the first casting sets the wall height.
+    for (let slot = 0; slot < extraCastingSlots; slot += 1) {
+      const number = slot + 2;
+      const setSlot = (
+        row: OneOffRow,
+        patch: Partial<ExtraCasting>,
+      ): OneOffRow => {
+        const slots: (ExtraCasting | null)[] = Array.from(
+          { length: Math.max(extraCastingSlots, slot + 1) },
+          (_, index) => row.extraCastings?.[index] ?? null,
+        );
+        slots[slot] = {
+          castingProductId: "",
+          byOthers: false,
+          ...(slots[slot] ?? {}),
+          ...patch,
+        };
+        return { ...row, extraCastings: compactExtraCastings(slots) };
+      };
+      result.push(
+        {
+          key: `casting-${number}`,
+          header: `Casting ${number}`,
+          kind: "select",
+          wrap: true,
+          allowBlank: true,
+          get: (row) => row.extraCastings?.[slot]?.castingProductId ?? "",
+          options: () => [{ value: "", label: "—" }, ...castingOptions],
+          set: (row, value) => setSlot(row, { castingProductId: value }),
+        },
+        {
+          key: `casting-by-${number}`,
+          header: `Supplied By ${number}`,
+          kind: "select",
+          allowBlank: true,
+          get: (row) =>
+            row.extraCastings?.[slot]?.byOthers ? "OTHERS" : "",
+          options: (row) =>
+            row.extraCastings?.[slot]
+              ? [
+                  { value: "", label: "Us" },
+                  { value: "OTHERS", label: "Others" },
+                ]
+              : [],
+          set: (row, value) =>
+            row.extraCastings?.[slot]
+              ? setSlot(row, { byOthers: value === "OTHERS" })
+              : row,
+          disabled: (row) => !row.extraCastings?.[slot],
+          disabledTitle: `Pick Casting ${number} first`,
+        },
+      );
+    }
+
     return result;
   }, [
     circularOptions,
@@ -524,6 +609,7 @@ export function OneOffGrid({
     widenedInlets,
     movedInlets,
     widenMoveInlets,
+    extraCastingSlots,
   ]);
 
   // Picking a special drops the cursor into its first cell (Widen's width,
@@ -962,7 +1048,8 @@ export function OneOffGrid({
                                   value,
                                   label:
                                     column.key === "template" ||
-                                    column.key === "casting"
+                                    column.key === "casting" ||
+                                    /^casting-\d+$/.test(column.key)
                                       ? "(no longer offered)"
                                       : value,
                                 },
@@ -1310,9 +1397,11 @@ export function OneOffGrid({
                           byOthers
                             ? "Casting by others: not on the quote"
                             : amount != null
-                              ? `${formatOneOffPrice(amount)} list price for the casting`
+                              ? (rowPrices?.castingCount ?? 1) > 1
+                                ? `${formatOneOffPrice(amount)} list price for the ${rowPrices?.castingCount} castings we supply`
+                                : `${formatOneOffPrice(amount)} list price for the casting`
                               : unpriced
-                                ? "The price list has no price for this casting"
+                                ? "The price list has no price for a casting on this structure"
                                 : "Pick a casting"
                         }
                         className={`${structureCellClass(rowIndex)} h-8 overflow-hidden whitespace-nowrap px-1 text-2xs font-semibold tabular-nums ${
@@ -1440,16 +1529,28 @@ export function OneOffGrid({
         </div>
       ) : null}
 
-      {editMode ? null : (
+      <div className="flex flex-wrap gap-2">
+        {editMode ? null : (
+          <button
+            type="button"
+            onClick={addRow}
+            disabled={rows.length >= ONE_OFF_MAX_ROWS}
+            className="rounded-lg border border-dashed border-slate-300 px-3 py-1.5 text-2xs font-semibold text-slate-600 hover:border-slate-400 hover:bg-slate-50 disabled:opacity-40"
+          >
+            + Add structure
+          </button>
+        )}
         <button
           type="button"
-          onClick={addRow}
-          disabled={rows.length >= ONE_OFF_MAX_ROWS}
+          data-quick-build-add-casting-row
+          onClick={() => setAddedCastingSlots(extraCastingSlots + 1)}
+          disabled={extraCastingSlots >= MAX_STRUCTURE_CASTINGS - 1}
+          title="Adds a row for one more casting on a structure, like the second casting of a grease trap"
           className="rounded-lg border border-dashed border-slate-300 px-3 py-1.5 text-2xs font-semibold text-slate-600 hover:border-slate-400 hover:bg-slate-50 disabled:opacity-40"
         >
-          + Add structure
+          + Casting row
         </button>
-      )}
+      </div>
     </div>
   );
 }

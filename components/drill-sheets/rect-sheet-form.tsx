@@ -1,6 +1,13 @@
 "use client";
 
 import { castingNameForSheet } from "@/lib/casting-by-others";
+import {
+  compactExtraCastings,
+  namedExtraCastings,
+  templateExtraCastings,
+  type ExtraCasting,
+} from "@/lib/structure-castings";
+import { ExtraCastingsField } from "@/components/drill-sheets/extra-castings-field";
 import Link from "next/link";
 import { isActionError, type ActionError } from "@/lib/action-result";
 import { randomId } from "@/lib/random-id";
@@ -69,6 +76,11 @@ export type RectSheetTemplateOption = {
   /** Prices came from the default list, not the requested one. */
   priceUsedFallback?: boolean;
   defaultCastingProductId: string | null;
+  /**
+   * The template's other castings, after the default one (a grease trap
+   * takes two). A new structure starts with all of them. Missing = none.
+   */
+  defaultExtraCastingProductIds?: string[];
   defaultCastingHeightFeet: number | null;
   presetSizes: {
     id: string;
@@ -119,6 +131,8 @@ export type RectSheetFormValues = {
   castingProductId: string;
   /** The contractor supplies the casting. Missing = no. */
   castingByOthers?: boolean;
+  /** The sheet's other castings, after the first one. Missing = none. */
+  extraCastings?: ExtraCasting[];
   jobId: string;
   structureNumber: string;
   contractor: string;
@@ -218,6 +232,13 @@ export function RectSheetForm({
   const [castingByOthers, setCastingByOthers] = useState(
     defaultValues?.castingByOthers === true,
   );
+  // A saved sheet keeps its own castings; a new one starts with its
+  // template's.
+  const [extraCastings, setExtraCastings] = useState<ExtraCasting[]>(() =>
+    defaultValues
+      ? (defaultValues.extraCastings ?? [])
+      : templateExtraCastings(initialTemplate),
+  );
   const [jobId, setJobId] = useState(
     defaultValues?.jobId ?? defaultJobId ?? "",
   );
@@ -304,6 +325,7 @@ export function RectSheetForm({
     if (next?.defaultCastingProductId) {
       setCastingProductId(next.defaultCastingProductId);
     }
+    setExtraCastings(templateExtraCastings(next));
   }
 
   const result = useMemo(() => {
@@ -385,6 +407,9 @@ export function RectSheetForm({
         templateId,
         castingProductId: castingProductId || null,
         castingByOthers: Boolean(castingProductId) && castingByOthers,
+        extraCastings: castingProductId
+          ? compactExtraCastings(extraCastings)
+          : [],
         jobId: jobId || null,
         structureNumber,
         contractor,
@@ -420,6 +445,7 @@ export function RectSheetForm({
       templateId,
       castingProductId,
       castingByOthers,
+      extraCastings,
       jobId,
       structureNumber,
       contractor,
@@ -457,7 +483,12 @@ export function RectSheetForm({
     contractor,
     project,
     templateName: template?.name ?? "",
-    castingName: castingNameForSheet(casting?.name, castingByOthers) || null,
+    castingName:
+      castingNameForSheet(
+        casting?.name,
+        castingByOthers,
+        namedExtraCastings(extraCastings, castings),
+      ) || null,
   };
 
   const maxPick = parseNum(maxPickWeightLbs);
@@ -709,6 +740,14 @@ export function RectSheetForm({
                     />
                     Casting by others (not on the quote)
                   </label>
+                ) : null}
+                {castingProductId ? (
+                  <ExtraCastingsField
+                    castings={castings}
+                    value={extraCastings}
+                    onChange={setExtraCastings}
+                    selectClassName={structureInputClassName}
+                  />
                 ) : null}
               </div>
               <div className="pb-1">

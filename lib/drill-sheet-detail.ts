@@ -1,4 +1,8 @@
 import { castingNameForSheet } from "@/lib/casting-by-others";
+import {
+  compactExtraCastings,
+  type ExtraCasting,
+} from "@/lib/structure-castings";
 import { Prisma } from "@/app/generated/prisma/client";
 import { formatSheetDate, toLocalDayInput } from "@/lib/date-only";
 import type { DrillSheetPreviewMeta } from "@/components/drill-sheets/drill-sheet-preview";
@@ -33,7 +37,7 @@ export const drillSheetDetailInclude = {
   calc: true,
   openings: { orderBy: { openingNumber: "asc" } },
   sections: { orderBy: { sortOrder: "asc" } },
-  castings: true,
+  castings: { orderBy: [{ position: "asc" }, { createdAt: "asc" }] },
   // The job's NYSDOT contract number prints on the sheet (lib/sheet-pin-contract.ts).
   job: { select: { nysdotContractNumber: true } },
   quote: { select: { job: { select: { nysdotContractNumber: true } } } },
@@ -58,6 +62,18 @@ export type DrillSheetFormOpening = {
   connectionType: PipeConnectionType | "";
 };
 
+/** A saved sheet's castings after the first one, as the forms carry them. */
+function savedExtraCastings(
+  castings: { castingProductId: string | null; byOthers: boolean }[],
+): ExtraCasting[] {
+  return compactExtraCastings(
+    castings.slice(1).map((casting) => ({
+      castingProductId: casting.castingProductId ?? "",
+      byOthers: casting.byOthers === true,
+    })),
+  );
+}
+
 export type DrillSheetFormValues = {
   templateId: string;
   diameterId: string;
@@ -69,6 +85,8 @@ export type DrillSheetFormValues = {
   castingProductId: string;
   /** The contractor supplies the casting. Missing = no. */
   castingByOthers?: boolean;
+  /** The sheet's other castings, after the first one. Missing = none. */
+  extraCastings?: ExtraCasting[];
   jobId: string;
   manholeNumber: string;
   contractor: string;
@@ -126,6 +144,7 @@ export function buildDrillSheetFormValues(
       insideDiameter != null && !matchedDiameter ? insideDiameter : null,
     castingProductId: sheet.castings[0]?.castingProductId ?? "",
     castingByOthers: sheet.castings[0]?.byOthers === true,
+    extraCastings: savedExtraCastings(sheet.castings),
     jobId: sheet.jobId ?? "",
     manholeNumber: sheet.structureNumber ?? "",
     contractor: calc?.contractorName ?? "",
@@ -268,6 +287,10 @@ export function buildDrillSheetDetail(
     castingName: castingNameForSheet(
       sheet.castings[0]?.castingDescription,
       sheet.castings[0]?.byOthers,
+      sheet.castings.slice(1).map((casting) => ({
+        name: casting.castingDescription,
+        byOthers: casting.byOthers,
+      })),
     ),
     insideDiameterFeet,
     sheetDiameter: resolveSheetDiameter(insideDiameterFeet, mold),

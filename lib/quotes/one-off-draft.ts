@@ -7,6 +7,7 @@
 //
 // Safe to import from both server and client modules.
 
+import { parseExtraCastings } from "@/lib/structure-castings";
 import {
   ONE_OFF_MAX_OPENINGS,
   ONE_OFF_MAX_ROWS,
@@ -139,6 +140,9 @@ function parseSetup(value: unknown, fallback: OneOffSetup): OneOffSetup {
     templateId: str(value.templateId),
     diameterFeet: str(value.diameterFeet),
     castingProductId: str(value.castingProductId),
+    ...(parseExtraCastings(value.extraCastings).length > 0
+      ? { extraCastings: parseExtraCastings(value.extraCastings) }
+      : {}),
     pipeType: str(value.pipeType),
     pipeSize: str(value.pipeSize),
     quantity: str(value.quantity),
@@ -176,6 +180,9 @@ export function parseOneOffRow(
     diameterFeet: str(value.diameterFeet),
     castingProductId: str(value.castingProductId),
     ...(value.castingByOthers === true ? { castingByOthers: true } : {}),
+    ...(parseExtraCastings(value.extraCastings).length > 0
+      ? { extraCastings: parseExtraCastings(value.extraCastings) }
+      : {}),
     pipeType: str(value.pipeType),
     pipeSize: str(value.pipeSize),
     rimElevation: str(value.rimElevation),

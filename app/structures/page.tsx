@@ -3,6 +3,7 @@ import { DashboardShell } from "@/components/dashboard/dashboard-shell";
 import { SectionCard } from "@/components/dashboard/section-card";
 import { StatusBadge } from "@/components/dashboard/status-badge";
 import { duplicateStructureTemplate } from "@/app/structures/actions";
+import { castingNameForSheet } from "@/lib/casting-by-others";
 import { prisma } from "@/lib/prisma";
 
 import {
@@ -20,6 +21,10 @@ export default async function StructuresPage() {
       orderBy: { name: "asc" },
       include: {
         castingProduct: { select: { name: true } },
+        extraCastings: {
+          orderBy: { position: "asc" },
+          select: { castingProduct: { select: { name: true } } },
+        },
         _count: { select: { diameters: true, rectSizes: true } },
       },
     }),
@@ -105,7 +110,13 @@ export default async function StructuresPage() {
                       {template.shape === "CIRCULAR" ? "Circular" : "Rectangular"}
                     </td>
                     <td className={`${tableCellClassName} text-slate-600`}>
-                      {template.castingProduct?.name ?? "—"}
+                      {castingNameForSheet(
+                        template.castingProduct?.name,
+                        false,
+                        template.extraCastings.map((extra) => ({
+                          name: extra.castingProduct.name,
+                        })),
+                      ) || "—"}
                     </td>
                     <td className={`${tableCellClassName} text-slate-600`}>
                       {template.shape === "CIRCULAR"

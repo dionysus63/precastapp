@@ -41,6 +41,10 @@ export default async function EditStructureTemplatePage({
       include: {
         diameters: { orderBy: { sortOrder: "asc" } },
         rectSizes: { orderBy: { sortOrder: "asc" } },
+        extraCastings: {
+          orderBy: { position: "asc" },
+          select: { castingProductId: true },
+        },
         _count: { select: { jobStructures: true } },
       },
     }),
@@ -98,6 +102,9 @@ export default async function EditStructureTemplatePage({
     baseSlabThicknessInches: decimalToString(template.baseSlabThicknessInches),
     topSlabThicknessInches: decimalToString(template.topSlabThicknessInches),
     castingProductId: template.castingProductId ?? "",
+    extraCastingProductIds: template.extraCastings.map(
+      (extra) => extra.castingProductId,
+    ),
     minimumBrickInches: decimalToString(template.minimumBrickInches),
     connectionType: template.connectionType as StructureTemplateFormValue["connectionType"],
     sumpMode: template.sumpMode as "DEFAULT" | "FIXED",

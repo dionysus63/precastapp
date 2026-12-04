@@ -53,6 +53,11 @@ import {
   type RectWorkbookRow,
 } from "@/lib/quotes/rect-structure-workbook";
 
+import {
+  sameExtraCastings,
+  type ExtraCasting,
+} from "@/lib/structure-castings";
+
 export type OneOffShape = "CIRCULAR" | "RECTANGULAR";
 export type OneOffShapeChoice = OneOffShape | "BOTH";
 
@@ -140,6 +145,11 @@ export type OneOffRow = {
    * but it is not put on the quote. Unset = no.
    */
   castingByOthers?: boolean;
+  /**
+   * The structure's other castings, after the first one (a grease trap
+   * takes two). They never touch the wall height. Unset = none.
+   */
+  extraCastings?: ExtraCasting[];
   /** Default pipe type: what new inlets start at and blank inlet cells use. */
   pipeType: string;
   /** Default pipe size, likewise. */
@@ -167,6 +177,8 @@ export type OneOffSetup = {
   templateId: string;
   diameterFeet: string;
   castingProductId: string;
+  /** The template's other castings: every new row starts with them. */
+  extraCastings?: ExtraCasting[];
   pipeType: string;
   pipeSize: string;
   quantity: string;
@@ -654,6 +666,9 @@ export function createRowFromSetup(
     templateId: setup.templateId,
     diameterFeet: setup.diameterFeet,
     castingProductId: setup.castingProductId,
+    ...((setup.extraCastings?.length ?? 0) > 0
+      ? { extraCastings: setup.extraCastings }
+      : {}),
     pipeType: setup.pipeType,
     pipeSize: setup.pipeSize,
     rimElevation: "",
@@ -740,6 +755,7 @@ export function computeCircularOneOffRow(
     diameterFeet: row.diameterFeet,
     castingProductId: row.castingProductId,
     castingByOthers: row.castingByOthers === true,
+    extraCastings: row.extraCastings ?? [],
     rimElevation: row.rimElevation,
     lowInvertElevation: "",
     pipeMaterial: openings[0]?.pipeMaterial ?? row.pipeType,
@@ -848,6 +864,7 @@ export function computeRectOneOffRow(
     insideWidthFeet,
     castingProductId: row.castingProductId,
     castingByOthers: row.castingByOthers === true,
+    extraCastings: row.extraCastings ?? [],
     rimElevation: row.rimElevation,
     lowInvertElevation: "",
     hasTopSlab: template.topSlabThicknessInches > 0,
@@ -998,6 +1015,9 @@ export function circularRowFromSheet(
         : "",
     castingProductId: values.castingProductId,
     castingByOthers: values.castingByOthers === true,
+    ...((values.extraCastings?.length ?? 0) > 0
+      ? { extraCastings: values.extraCastings }
+      : {}),
     ...firstPipe(values.openings),
     rimElevation: values.rimElevation,
     openings: values.openings.map((opening, index) => ({
@@ -1094,6 +1114,9 @@ export function rectRowFromSheet(
     diameterFeet: "",
     castingProductId: values.castingProductId,
     castingByOthers: values.castingByOthers === true,
+    ...((values.extraCastings?.length ?? 0) > 0
+      ? { extraCastings: values.extraCastings }
+      : {}),
     ...firstPipe(values.openings),
     rimElevation: values.rimElevation,
     openings: values.openings.map((opening, index) => {
@@ -1162,6 +1185,7 @@ export function isRowChanged(row: OneOffRow, loaded: OneOffRow): boolean {
     row.diameterFeet !== loaded.diameterFeet ||
     row.castingProductId !== loaded.castingProductId ||
     (row.castingByOthers === true) !== (loaded.castingByOthers === true) ||
+    !sameExtraCastings(row.extraCastings, loaded.extraCastings) ||
     (row.wallHeightAdjustInches ?? 0) !== (loaded.wallHeightAdjustInches ?? 0) ||
     (row.stepsPosition ?? "") !== (loaded.stepsPosition ?? "") ||
     !sameNumberText(row.rimElevation, loaded.rimElevation) ||
@@ -1240,6 +1264,7 @@ export function mergeCircularRow(
       unmatchedDiameterFeet: null,
       castingProductId: row.castingProductId,
       castingByOthers: row.castingByOthers === true,
+      extraCastings: row.castingProductId ? (row.extraCastings ?? []) : [],
       manholeNumber: row.structureNumber.trim(),
       date: values.date || today,
       rimElevation: row.rimElevation.trim(),
@@ -1334,6 +1359,7 @@ export function mergeRectRow(
       templateId: template.id,
       castingProductId: row.castingProductId,
       castingByOthers: row.castingByOthers === true,
+      extraCastings: row.castingProductId ? (row.extraCastings ?? []) : [],
       structureNumber: row.structureNumber.trim(),
       date: values.date || today,
       rimElevation: row.rimElevation.trim(),

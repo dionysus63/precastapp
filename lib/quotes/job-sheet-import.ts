@@ -17,6 +17,10 @@ import {
   type RectWorkbookRow,
 } from "@/lib/quotes/rect-structure-workbook";
 import { formatPipeDescription } from "@/lib/drill-sheet";
+import {
+  compactExtraCastings,
+  type ExtraCasting,
+} from "@/lib/structure-castings";
 import { normalizeRectStepsPosition } from "@/lib/rect-steps";
 import type { RectOpeningPlacement, RectWall } from "@/lib/rect-structure";
 import type { PipeConnectionType } from "@/app/generated/prisma/client";
@@ -71,6 +75,22 @@ export type StoredSheetForImport = {
   }[];
 };
 
+/** The sheet's castings after the first one, as a row carries them. */
+function sheetExtraCastings(sheet: StoredSheetForImport): {
+  extraCastings?: ExtraCasting[];
+} {
+  if (!sheet.castings[0]?.castingProductId) {
+    return {};
+  }
+  const extraCastings = compactExtraCastings(
+    sheet.castings.slice(1).map((casting) => ({
+      castingProductId: casting.castingProductId ?? "",
+      byOthers: casting.byOthers === true,
+    })),
+  );
+  return extraCastings.length > 0 ? { extraCastings } : {};
+}
+
 function lowestInvertText(sheet: StoredSheetForImport): string {
   const stored = decimalToInput(sheet.calc?.lowestInvertFeet);
   if (stored !== "") {
@@ -120,6 +140,7 @@ export function mapRectSheetToWorkbookRow(
     ),
     castingProductId: sheet.castings[0]?.castingProductId ?? "",
     ...(sheet.castings[0]?.byOthers ? { castingByOthers: true } : {}),
+    ...sheetExtraCastings(sheet),
     rimElevation: decimalToInput(sheet.calc?.rimElevation),
     lowInvertElevation: lowestInvertText(sheet),
     hasTopSlab: sheet.dimensions?.hasTopSlab ?? true,
@@ -176,6 +197,7 @@ export function mapCircularSheetToWorkbookRow(
     diameterFeet: decimalToInput(sheet.calc?.insideDiameterFeet),
     castingProductId: sheet.castings[0]?.castingProductId ?? "",
     ...(sheet.castings[0]?.byOthers ? { castingByOthers: true } : {}),
+    ...sheetExtraCastings(sheet),
     rimElevation: decimalToInput(sheet.calc?.rimElevation),
     lowInvertElevation: lowestInvertText(sheet),
     pipeMaterial: firstOpening

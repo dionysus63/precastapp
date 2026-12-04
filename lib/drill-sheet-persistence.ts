@@ -9,6 +9,10 @@ import {
 } from "@/lib/drill-sheet";
 import { prisma } from "@/lib/prisma";
 import {
+  parseExtraCastings,
+  type ExtraCasting,
+} from "@/lib/structure-castings";
+import {
   getPriceListIdForStructure,
   loadStructurePricing,
 } from "@/lib/structure-pricing";
@@ -32,6 +36,11 @@ export type DrillSheetPayload = {
    * but it is not sold on the quote. Missing = no.
    */
   castingByOthers?: boolean;
+  /**
+   * The structure's other castings, after the first one. They never touch
+   * the wall height; they are saved, printed and counted. Missing = none.
+   */
+  extraCastings?: ExtraCasting[];
   jobId: string | null;
   manholeNumber: string;
   contractor: string;
@@ -129,6 +138,7 @@ export function parseDrillSheetPayloadData(parsed: unknown): DrillSheetPayload {
       ? String(data.castingProductId)
       : null,
     castingByOthers: data.castingByOthers === true,
+    extraCastings: parseExtraCastings(data.extraCastings),
     jobId: data.jobId ? String(data.jobId) : null,
     manholeNumber: String(data.manholeNumber ?? "").trim(),
     contractor: String(data.contractor ?? "").trim(),
@@ -367,19 +377,53 @@ export function buildSectionsCreate(result: DrillSheetResult) {
   }));
 }
 
-export function buildCastingCreate(
+/**
+ * The casting rows of a structure: the first casting, then the extra ones
+ * in order. No first casting means no castings at all. An extra casting
+ * whose product is gone is left out.
+ */
+export async function buildCastingsCreate(
   casting: { id: string; name: string } | null,
-  byOthers = false,
+  byOthers: boolean,
+  extraCastings: readonly ExtraCasting[] | undefined,
 ) {
   if (!casting) {
-    return undefined;
+    return [];
   }
-  return {
-    castingProductId: casting.id,
-    castingDescription: casting.name,
-    byOthers,
-    quantity: new Prisma.Decimal("1"),
-  };
+  const rows = [
+    {
+      castingProductId: casting.id,
+      castingDescription: casting.name,
+      byOthers,
+      position: 0,
+      quantity: new Prisma.Decimal("1"),
+    },
+  ];
+  const extras = (extraCastings ?? []).filter(
+    (extra) => extra.castingProductId.trim() !== "",
+  );
+  if (extras.length === 0) {
+    return rows;
+  }
+  const products = await prisma.product.findMany({
+    where: { id: { in: extras.map((extra) => extra.castingProductId) } },
+    select: { id: true, name: true },
+  });
+  const names = new Map(products.map((product) => [product.id, product.name]));
+  for (const extra of extras) {
+    const name = names.get(extra.castingProductId);
+    if (name == null) {
+      continue;
+    }
+    rows.push({
+      castingProductId: extra.castingProductId,
+      castingDescription: name,
+      byOthers: extra.byOthers === true,
+      position: rows.length,
+      quantity: new Prisma.Decimal("1"),
+    });
+  }
+  return rows;
 }
 
 export async function createJobStructureFromPayload(
@@ -390,9 +434,10 @@ export async function createJobStructureFromPayload(
     await loadAndComputeDrillSheet(payload, {
       priceListId: options.priceListId ?? null,
     });
-  const castingCreate = buildCastingCreate(
+  const castingsCreate = await buildCastingsCreate(
     casting,
     payload.castingByOthers === true,
+    payload.extraCastings,
   );
 
   const created = await prisma.jobStructure.create({
@@ -415,7 +460,8 @@ export async function createJobStructureFromPayload(
       },
       openings: { create: buildOpeningsCreate(result) },
       sections: { create: buildSectionsCreate(result) },
-      castings: castingCreate ? { create: castingCreate } : undefined,
+      castings:
+        castingsCreate.length > 0 ? { create: castingsCreate } : undefined,
     },
   });
 
@@ -444,9 +490,10 @@ export async function updateJobStructureFromPayload(
   const { template, insideDiameterFeet, casting, result, pricing } =
     await loadAndComputeDrillSheet(payload, { priceListId });
   const calcData = buildCalcData(payload, result, insideDiameterFeet, pricing);
-  const castingCreate = buildCastingCreate(
+  const castingsCreate = await buildCastingsCreate(
     casting,
     payload.castingByOthers === true,
+    payload.extraCastings,
   );
 
   await prisma.$transaction(async (tx) => {
@@ -483,9 +530,7 @@ export async function updateJobStructureFromPayload(
         calc: existing.calc ? { update: calcData } : { create: calcData },
         openings: { deleteMany: {}, create: buildOpeningsCreate(result) },
         sections: { deleteMany: {}, create: buildSectionsCreate(result) },
-        castings: castingCreate
-          ? { deleteMany: {}, create: castingCreate }
-          : { deleteMany: {} },
+        castings: { deleteMany: {}, create: castingsCreate },
       },
     });
   });
@@ -511,9 +556,10 @@ export async function upgradeJobStructureFromPayload(
   const priceListId = await getPriceListIdForStructure(jobStructureId);
   const { template, insideDiameterFeet, casting, result, pricing } =
     await loadAndComputeDrillSheet(payload, { priceListId });
-  const castingCreate = buildCastingCreate(
+  const castingsCreate = await buildCastingsCreate(
     casting,
     payload.castingByOthers === true,
+    payload.extraCastings,
   );
   const calcData = buildCalcData(payload, result, insideDiameterFeet, pricing);
 
@@ -531,9 +577,7 @@ export async function upgradeJobStructureFromPayload(
       calc: existing.calc ? { update: calcData } : { create: calcData },
       openings: { deleteMany: {}, create: buildOpeningsCreate(result) },
       sections: { deleteMany: {}, create: buildSectionsCreate(result) },
-      castings: castingCreate
-        ? { deleteMany: {}, create: castingCreate }
-        : { deleteMany: {} },
+      castings: { deleteMany: {}, create: castingsCreate },
     },
   });
 
@@ -574,6 +618,7 @@ export async function createJobStructureFromQuoteConfig(
     diameterId: diameter.id,
     castingProductId: config.castingProductId ?? null,
     castingByOthers: config.castingByOthers === true,
+    extraCastings: config.extraCastings ?? [],
     jobId: options.jobId ?? null,
     manholeNumber: options.structureNumber ?? "",
     contractor: options.contractorName ?? "",

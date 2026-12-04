@@ -1382,13 +1382,13 @@ export function QuoteForm({
     [setLineItems],
   );
 
-  // A Quick Build structure takes its casting out of the count with it.
+  // A Quick Build structure takes its castings out of the counts with it.
   const removeLineItem = useCallback((id: string) => {
     const removed = removeLineWithCasting(storedLineItemsRef.current, id);
     setLineItems((current) => removeLineWithCasting(current, id).lineItems);
-    if (removed.casting) {
+    if (removed.castings.length > 0) {
       setLinesNote(
-        removedStructureNote(removed.structureNumber ?? "", removed.casting),
+        removedStructureNote(removed.structureNumber ?? "", removed.castings),
       );
     }
   }, [setLineItems, setLinesNote]);

@@ -55,7 +55,14 @@ export async function buildRectSheetPdfBytes(
     project: sheet.calc?.projectName ?? "",
     templateName: sheet.structureTemplate?.name ?? "",
     castingName:
-      castingNameForSheet(casting?.name, formValues.castingByOthers) || null,
+      castingNameForSheet(
+        casting?.name,
+        formValues.castingByOthers,
+        sheet.castings.slice(1).map((extra) => ({
+          name: extra.castingDescription,
+          byOthers: extra.byOthers,
+        })),
+      ) || null,
     pinContractNumber: sheetPinContractNumber(sheet),
   };
 
