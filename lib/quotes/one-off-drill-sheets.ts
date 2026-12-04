@@ -183,6 +183,11 @@ export type OneOffRowResult = {
   status: string;
   ready: boolean;
   config: QuoteStructureConfig | RectQuoteStructureConfig | null;
+  /**
+   * The structure's price from the price list, the same number a quote line
+   * for it gets. Null until the row calculates.
+   */
+  unitPrice?: number | null;
   /** The full calculation behind a circular row, for the live preview. */
   circularSheet?: DrillSheetResult | null;
   /** The full calculation behind a rectangular row, for the live preview. */
@@ -770,6 +775,7 @@ export function computeCircularOneOffRow(
     status: ready ? firstWarningOr(config, "Ready") : computed.status,
     ready,
     config,
+    unitPrice: ready ? computed.unitPrice : null,
     circularSheet: computed.drillSheetResult ?? null,
   };
 }
@@ -869,6 +875,7 @@ export function computeRectOneOffRow(
     status: ready ? firstWarningOr(config, "Ready") : computed.status,
     ready,
     config,
+    unitPrice: ready ? computed.unitPrice : null,
     rectSheet,
   };
 }

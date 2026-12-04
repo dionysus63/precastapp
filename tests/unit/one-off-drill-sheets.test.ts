@@ -291,6 +291,11 @@ describe("one-off row calculation", () => {
     const result = computeCircularOneOffRow(row, circularOptions);
     expect(result.ready).toBe(true);
     expect(result.wallHeightFeet).toBeGreaterThan(0);
+    // The price the grid shows is the one stored with the sheet's config.
+    expect(result.unitPrice).toBe(
+      (result.config as { totalPrice: number }).totalPrice,
+    );
+    expect(computeCircularOneOffRow({ ...row, rimElevation: "" }, circularOptions).unitPrice ?? null).toBeNull();
 
     // The saved config must survive the server's reparse unchanged in shape.
     const parsed = parseStructureConfigJson(
@@ -366,6 +371,9 @@ describe("one-off row calculation", () => {
     row.openings[1].invert = "95.5";
     const result = computeRectOneOffRow(row, rectOptions);
     expect(result.ready).toBe(true);
+    expect(result.unitPrice).toBe(
+      (result.config as { totalPrice: number }).totalPrice,
+    );
 
     const parsed = parseRectStructureConfigJson(
       JSON.parse(JSON.stringify(result.config)),

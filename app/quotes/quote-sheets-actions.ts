@@ -10,6 +10,8 @@ import type {
   OneOffRectOptions,
 } from "@/lib/quotes/one-off-drill-sheets";
 import { loadOneOffOptions } from "@/lib/quotes/one-off-page-data";
+import type { OneOffPrices } from "@/lib/quotes/one-off-prices";
+import { loadOneOffPrices } from "@/lib/quotes/one-off-prices-load";
 import type { SavedSheetChoice } from "@/lib/quotes/quote-add-sheets";
 import type { QuoteFromSheetsResult } from "@/lib/quotes/quote-from-sheets";
 import {
@@ -83,14 +85,20 @@ export type QuickBuildForQuoteData = {
   job: OneOffJobDetails;
   circularOptions: OneOffCircularOptions;
   rectOptions: OneOffRectOptions;
+  /** The grid's prices, read from the quote's price list. */
+  prices: OneOffPrices | null;
 };
 
 /**
  * What Quick Build needs to open on top of the quote form for the quote's
  * job: the job with the structure numbers it already uses, and the
- * templates, castings and opening sizes of both grids.
+ * templates, castings and opening sizes of both grids. Prices come from
+ * the quote's price list, so the grid shows what the quote lines will.
  */
-export async function loadQuickBuildForQuote(jobId: unknown) {
+export async function loadQuickBuildForQuote(
+  jobId: unknown,
+  priceListId?: unknown,
+) {
   return returnActionError(async (): Promise<QuickBuildForQuoteData> => {
     const user = await requirePermission(AppPermission.QUOTES_MANAGE);
     if (!(await hasPermission(user, AppPermission.STRUCTURES_MANAGE))) {
@@ -102,7 +110,11 @@ export async function loadQuickBuildForQuote(jobId: unknown) {
     if (!job) {
       throw new Error("That job was not found. It may have been deleted.");
     }
-    const options = await loadOneOffOptions();
-    return { job, ...options };
+    const listId = cleanId(priceListId) || null;
+    const [options, prices] = await Promise.all([
+      loadOneOffOptions([], listId),
+      loadOneOffPrices(user, listId),
+    ]);
+    return { job, ...options, prices };
   });
 }

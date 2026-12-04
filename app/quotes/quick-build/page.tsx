@@ -15,6 +15,7 @@ import {
   jobTemplateIds,
   loadOneOffOptions,
 } from "@/lib/quotes/one-off-page-data";
+import { loadOneOffPrices } from "@/lib/quotes/one-off-prices-load";
 import { quickBuildPageLinks } from "@/lib/quotes/quick-build-links";
 
 type QuickBuildPageProps = {
@@ -32,7 +33,7 @@ function single(value: string | string[] | undefined): string {
 export default async function QuickBuildPage({
   searchParams,
 }: QuickBuildPageProps) {
-  await requirePermission(AppPermission.STRUCTURES_MANAGE);
+  const user = await requirePermission(AppPermission.STRUCTURES_MANAGE);
   const params = await searchParams;
   const editJobId = single(params.edit);
   const draftId = editJobId ? "" : single(params.draft);
@@ -45,8 +46,10 @@ export default async function QuickBuildPage({
     : resume
       ? draftTemplateIds(resume.state)
       : [];
-  const { circularOptions, rectOptions } =
-    await loadOneOffOptions(usedTemplateIds);
+  const [{ circularOptions, rectOptions }, prices] = await Promise.all([
+    loadOneOffOptions(usedTemplateIds),
+    loadOneOffPrices(user),
+  ]);
 
   if (!editJobId) {
     const drafts = await loadOneOffDraftSummaries();
@@ -72,6 +75,7 @@ export default async function QuickBuildPage({
           drafts={drafts}
           resume={resume}
           mount={{ kind: "page" }}
+          prices={prices}
         />
       </DashboardShell>
     );
@@ -136,6 +140,7 @@ export default async function QuickBuildPage({
           data={data}
           circularOptions={circularOptions}
           rectOptions={rectOptions}
+          prices={prices}
         />
       ) : (
         <p className="text-sm text-slate-600">

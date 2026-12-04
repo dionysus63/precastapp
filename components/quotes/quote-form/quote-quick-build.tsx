@@ -23,12 +23,15 @@ import { describeActionFailure, isActionError } from "@/lib/action-result";
  */
 export function QuoteQuickBuild({
   jobId,
+  priceListId,
   quoteLabel,
   quoteStructureNumbers,
   onSheetsSaved,
   onClose,
 }: {
   jobId: string;
+  /** The quote's price list, so the grid's prices are the quote's. */
+  priceListId: string | null;
   /** "quote 26-118-Q1", or "this new quote". */
   quoteLabel: string;
   /** Structure numbers the quote's lines use, so new rows don't repeat one. */
@@ -47,7 +50,7 @@ export function QuoteQuickBuild({
 
   useEffect(() => {
     let cancelled = false;
-    loadQuickBuildForQuote(jobId)
+    loadQuickBuildForQuote(jobId, priceListId)
       .then((result) => {
         if (cancelled) {
           return;
@@ -68,7 +71,7 @@ export function QuoteQuickBuild({
     return () => {
       cancelled = true;
     };
-  }, [jobId]);
+  }, [jobId, priceListId]);
 
   // The quote form behind must not scroll under this screen.
   useEffect(() => {
@@ -181,6 +184,7 @@ export function QuoteQuickBuild({
             mount={mount}
             fixedJob={fixedJob}
             forQuote={forQuote}
+            prices={data.prices}
           />
         )}
       </div>
