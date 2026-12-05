@@ -701,8 +701,9 @@ function rowHasTypedValues(row: OneOffRow): boolean {
 }
 
 /**
- * What the grid asks before the ✕ under a structure removes it. There is no
- * undo, so it always asks; the words say whether typed numbers go with it.
+ * What the grid asks before the ✕ under a structure removes it. It always
+ * asks; the words say whether typed numbers go with it. The grid's Undo
+ * brings the structure back.
  */
 export function removeStructureQuestion(
   row: OneOffRow,
@@ -718,7 +719,7 @@ export function removeStructureQuestion(
   return {
     title: `Remove ${name}?`,
     message: rowHasTypedValues(row)
-      ? `The rim and inverts typed for ${name} go with it. This cannot be undone.`
+      ? `The rim and inverts typed for ${name} go with it. Undo under the grid brings it back.`
       : `Nothing is typed for ${name} yet. Its column is taken out of the grid.`,
     confirmLabel: `Remove ${name}`,
     cancelLabel: "Keep It",

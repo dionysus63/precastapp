@@ -11,6 +11,7 @@ import {
 } from "react";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { formatWallHeightAdjust } from "@/lib/drill-sheet";
+import { selectedWithBorderClassName } from "@/lib/selected-styles";
 import {
   MAX_STRUCTURE_CASTINGS,
   compactExtraCastings,
@@ -57,6 +58,17 @@ import {
   type PipeTypeChoice,
 } from "@/lib/quotes/one-off-drill-sheets";
 import {
+  addUndoStep,
+  allCellState,
+  allChangeText,
+  applyToAll,
+  cellChangeText,
+  structureName,
+  undoButtonLabel,
+  usableUndoSteps,
+  type GridUndoStep,
+} from "@/lib/quotes/one-off-grid-changes";
+import {
   parseTsvPaste,
   createRowId,
   templateDiameterFeet,
@@ -83,6 +95,13 @@ const cellInputClassName =
   "block h-8 w-full min-w-0 border-0 bg-transparent px-1 text-xsm text-slate-900 placeholder:text-slate-300 focus:bg-white focus:outline-none focus:ring-2 focus:ring-inset focus:ring-sky-500";
 const labelCellClassName =
   "sticky left-0 z-10 border-b border-r border-slate-300 bg-slate-50 px-2 text-left text-xs font-semibold text-slate-600";
+
+/** The All column's cells: light blue, held beside the labels while the structures scroll. */
+const allCellClassName =
+  "sticky z-10 border-b border-r-2 border-b-slate-300 border-r-sky-400 p-0";
+const allCellStyle = { left: LABEL_COLUMN_WIDTH } as const;
+/** A dropdown in the All column shows this (a blank) while the structures differ. */
+const ALL_MIXED = "__mixed__";
 
 type SelectOption = { value: string; label: string };
 
@@ -226,6 +245,52 @@ export function OneOffGrid({
       ...rows.map((row) => row.extraCastings?.length ?? 0),
     ),
   );
+
+  // The All column: put away until "Change All…" brings it out.
+  const [allOpen, setAllOpen] = useState(false);
+
+  // Every change made in the grid, so Undo can step back through them one at
+  // a time. The list only holds while the grid shows what its last step left.
+  const [undoSteps, setUndoSteps] = useState<GridUndoStep[]>([]);
+  const steps = usableUndoSteps(undoSteps, rows);
+  const lastStep = steps[steps.length - 1] ?? null;
+  // The box being typed in: its letters stay one step until it is left.
+  const typingKey = useRef<string | null>(null);
+
+  /** Makes a change to the structures, and notes it for Undo. */
+  function commit(
+    nextRows: OneOffRow[],
+    text: string,
+    options?: { mergeKey?: string; openingCount?: number },
+  ) {
+    const mergeKey = options?.mergeKey;
+    const merge = mergeKey != null && typingKey.current === mergeKey;
+    typingKey.current = mergeKey ?? null;
+    setUndoSteps(
+      addUndoStep(
+        steps,
+        { before: { rows, openingCount }, after: nextRows, text, mergeKey },
+        merge,
+      ),
+    );
+    if (options?.openingCount != null) {
+      onOpeningCountChange(options.openingCount);
+    }
+    onRowsChange(nextRows);
+  }
+
+  /** Takes back the last change, whatever it was. */
+  function undo() {
+    if (!lastStep) {
+      return;
+    }
+    typingKey.current = null;
+    setUndoSteps(steps.slice(0, -1));
+    if (lastStep.before.openingCount !== openingCount) {
+      onOpeningCountChange(lastStep.before.openingCount);
+    }
+    onRowsChange(lastStep.before.rows);
+  }
 
   const columns = useMemo<GridColumn[]>(() => {
     const templateOptions: SelectOption[] = (
@@ -691,32 +756,61 @@ export function OneOffGrid({
         key: column.key.replace("special-", "movedir-"),
       };
     }
-    onRowsChange(
+    commit(
       rows.map((row, index) =>
         index === rowIndex ? column.set(row, value) : row,
       ),
+      cellChangeText(column.header, rows[rowIndex], rowIndex),
+      column.kind === "text"
+        ? { mergeKey: `cell:${rows[rowIndex].id}:${column.key}` }
+        : undefined,
     );
+  }
+
+  /** One value into every structure on a row of the grid. */
+  function setAll(column: GridColumn, value: string, label: string) {
+    const change = applyToAll(column, rows, value);
+    if (change.changed === 0) {
+      return;
+    }
+    commit(
+      change.rows,
+      allChangeText(column.header, label, change, rows.length),
+      column.kind === "text" ? { mergeKey: `all:${column.key}` } : undefined,
+    );
+  }
+
+  /** Leaving an All box rounds what was typed, like a structure's own cell. */
+  function roundAll(column: GridColumn) {
+    const state = allCellState(column, rows);
+    if (!state.disabled && state.same) {
+      const rounded = roundedValue(column, state.value);
+      if (rounded !== state.value) {
+        setAll(column, rounded, rounded);
+      }
+    }
+    typingKey.current = null;
   }
 
   /** Picks where the steps go on one structure; blank takes them off. */
   function setSteps(rowIndex: number, value: string) {
     onActiveRowChange?.(rows[rowIndex].id);
-    onRowsChange(
+    commit(
       rows.map((row, index) =>
-        index === rowIndex
-          ? { ...row, stepsPosition: normalizeRectStepsPosition(value) ?? "" }
-          : row,
+        index === rowIndex ? stepsColumn.set(row, value) : row,
       ),
+      cellChangeText(stepsColumn.header, rows[rowIndex], rowIndex),
     );
   }
 
   /** One click of a wall height arrow: 6" up or down for that structure. */
   function stepWallHeight(rowIndex: number, direction: 1 | -1) {
     onActiveRowChange?.(rows[rowIndex].id);
-    onRowsChange(
+    commit(
       rows.map((row, index) =>
         index === rowIndex ? stepRowWallHeight(row, direction) : row,
       ),
+      `Wall ${direction === 1 ? "raised" : "lowered"} 6" on ${structureName(rows[rowIndex], rowIndex)}.`,
     );
   }
 
@@ -742,6 +836,16 @@ export function OneOffGrid({
       }
       nextRow += step.row;
       nextCol += step.col;
+    }
+    // Left of structure 1 is the All column, while it is out.
+    if (!el && allOpen && step.row === -1 && nextRow < 0) {
+      el =
+        tableRef.current?.querySelector<HTMLInputElement | HTMLSelectElement>(
+          `[data-grid-all="${nextCol}"]`,
+        ) ?? null;
+      if (el?.disabled) {
+        el = null;
+      }
     }
     el?.focus();
     if (el instanceof HTMLInputElement) {
@@ -787,6 +891,55 @@ export function OneOffGrid({
           col: 0,
         });
       }
+    }
+  }
+
+  /** Keys in the All column: up and down its cells, right into structure 1. */
+  function handleAllKeyDown(
+    event: KeyboardEvent<HTMLInputElement | HTMLSelectElement>,
+    colIndex: number,
+  ) {
+    const target = event.currentTarget;
+    const isInput = target instanceof HTMLInputElement;
+    const move = (step: 1 | -1) => {
+      for (
+        let next = colIndex + step;
+        next >= 0 && next < columns.length;
+        next += step
+      ) {
+        const el = tableRef.current?.querySelector<
+          HTMLInputElement | HTMLSelectElement
+        >(`[data-grid-all="${next}"]`);
+        if (el && !el.disabled) {
+          el.focus();
+          if (el instanceof HTMLInputElement) {
+            el.select();
+          }
+          return;
+        }
+      }
+    };
+    if (event.key === "Enter") {
+      event.preventDefault();
+      move(event.shiftKey ? -1 : 1);
+      return;
+    }
+    if (isInput && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+      event.preventDefault();
+      move(event.key === "ArrowUp" ? -1 : 1);
+      return;
+    }
+    if (!isInput && event.key === "ArrowLeft") {
+      // Nothing is left of the All column; keep the dropdown as it is.
+      event.preventDefault();
+      return;
+    }
+    if (
+      event.key === "ArrowRight" &&
+      (!isInput || target.selectionStart === target.value.length)
+    ) {
+      event.preventDefault();
+      focusCell(-1, colIndex, { row: 1, col: 0 });
     }
   }
 
@@ -852,14 +1005,15 @@ export function OneOffGrid({
       });
     });
 
-    onRowsChange(next);
+    commit(next, "Pasted a block from Excel.");
   }
 
   function addRow() {
     if (rows.length >= ONE_OFF_MAX_ROWS) {
       return;
     }
-    onRowsChange([...rows, newRow(allNumbers)]);
+    const added = newRow(allNumbers);
+    commit([...rows, added], `Added ${structureName(added, rows.length)}.`);
   }
 
   function duplicateRow(rowIndex: number) {
@@ -874,33 +1028,207 @@ export function OneOffGrid({
       structureNumber: `${setup.prefix}${number}`,
       openings: source.openings.map((cell) => ({ ...cell })),
     };
-    onRowsChange([
-      ...rows.slice(0, rowIndex + 1),
-      copy,
-      ...rows.slice(rowIndex + 1),
-    ]);
+    commit(
+      [...rows.slice(0, rowIndex + 1), copy, ...rows.slice(rowIndex + 1)],
+      `Copied ${structureName(source, rowIndex)} to ${structureName(copy, rowIndex + 1)}.`,
+    );
   }
 
-  /** The ✕ under a structure: asks first, since there is no undo. */
+  /** The ✕ under a structure: asks first, and Undo brings it back. */
   async function removeRow(rowIndex: number) {
     const row = rows[rowIndex];
     if (!row || !(await confirm(removeStructureQuestion(row, rowIndex)))) {
       return;
     }
-    onRowsChange(rows.filter((entry) => entry.id !== row.id));
+    commit(
+      rows.filter((entry) => entry.id !== row.id),
+      `Removed ${structureName(row, rowIndex)}.`,
+    );
   }
 
   function changeOpeningCount(count: number) {
     const clamped = Math.min(ONE_OFF_MAX_OPENINGS, Math.max(1, count));
-    onOpeningCountChange(clamped);
-    onRowsChange(resizeRowOpenings(rows, clamped));
+    if (clamped === openingCount) {
+      return;
+    }
+    commit(
+      resizeRowOpenings(rows, clamped),
+      clamped > openingCount
+        ? `Added Inlet ${openingLetter(clamped - 1)}.`
+        : `Removed Inlet ${openingLetter(openingCount - 1)}.`,
+      { openingCount: clamped },
+    );
   }
+
+  /** The Steps row (rectangular), described like a column for the All cell. */
+  const stepsColumn: GridColumn = {
+    key: "steps",
+    header: "Steps",
+    kind: "select",
+    allowBlank: true,
+    wrap: true,
+    get: (row) => normalizeRectStepsPosition(row.stepsPosition) ?? "",
+    options: () => [
+      { value: "", label: "None" },
+      ...RECT_STEPS_POSITION_OPTIONS.map((option) => ({
+        value: option.value,
+        label: option.label,
+      })),
+    ],
+    set: (row, value) => ({
+      ...row,
+      stepsPosition: normalizeRectStepsPosition(value) ?? "",
+    }),
+  };
 
   const lastOpeningHasData = rows.some(
     (row) => (row.openings[openingCount - 1]?.invert ?? "").trim() !== "",
   );
 
-  const tableWidth = `calc(${LABEL_COLUMN_WIDTH} + ${STRUCTURE_COLUMN_PX * rows.length}px)`;
+  const tableWidth = `calc(${LABEL_COLUMN_WIDTH} + ${STRUCTURE_COLUMN_PX * (rows.length + (allOpen ? 1 : 0))}px)`;
+  /** Rows that run the whole width: the label, the All column, the structures. */
+  const fullSpan = rows.length + 1 + (allOpen ? 1 : 0);
+
+  /**
+   * A row's cell in the All column: the same kind of cell as the row's own,
+   * showing the value every structure shares (blank when they differ). A
+   * value picked or typed here goes into every structure on the row. Rows
+   * with nothing to set (Structure #, the calculated rows) get an empty cell.
+   */
+  function allCell(
+    column: GridColumn | null,
+    colIndex: number | null,
+    tone: "blue" | "grey" = "blue",
+  ) {
+    if (!allOpen) {
+      return null;
+    }
+    if (!column) {
+      return (
+        <td
+          data-quick-build-all-cell=""
+          style={allCellStyle}
+          className={`${allCellClassName} ${tone === "blue" ? "bg-sky-100" : "bg-slate-100"}`}
+        />
+      );
+    }
+    const state = allCellState(column, rows);
+    const label = `${column.header} for all structures`;
+    const nothing = "Nothing to set here: this is greyed out on every structure";
+    // Grey, like the structures' own cells, when there is nothing to set.
+    const fill = state.disabled ? "bg-slate-100" : "bg-sky-100";
+    if (column.kind === "select") {
+      const current = state.same
+        ? state.options.find((option) => option.value === state.value)
+        : undefined;
+      const select = (
+        <select
+          key="select"
+          value={current ? current.value : ALL_MIXED}
+          disabled={state.disabled}
+          data-grid-all={colIndex ?? undefined}
+          aria-label={label}
+          title={
+            state.disabled
+              ? nothing
+              : "Pick a value to put it in every structure"
+          }
+          style={column.wrap ? { opacity: 0 } : undefined}
+          onChange={(event) => {
+            const picked = event.target.value;
+            if (picked === ALL_MIXED) {
+              return;
+            }
+            setAll(
+              column,
+              picked,
+              state.options.find((option) => option.value === picked)?.label ??
+                picked,
+            );
+          }}
+          onKeyDown={
+            colIndex == null
+              ? undefined
+              : (event) => handleAllKeyDown(event, colIndex)
+          }
+          className={
+            column.wrap
+              ? "absolute inset-0 h-full w-full cursor-pointer focus:outline-none disabled:cursor-not-allowed"
+              : `${cellInputClassName} cursor-pointer pr-0 focus:bg-sky-50 disabled:cursor-not-allowed disabled:opacity-100`
+          }
+        >
+          {current ? null : <option value={ALL_MIXED} hidden />}
+          {state.options.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      );
+      if (column.wrap) {
+        return (
+          <td
+            data-quick-build-all-cell={column.key}
+            style={allCellStyle}
+            className={`${allCellClassName} ${fill} focus-within:ring-2 focus-within:ring-inset focus-within:ring-sky-500`}
+          >
+            {/* Positioned here, not on the cell: the cell itself is sticky. */}
+            <div className="relative">
+              <div key="label" className="flex h-11 items-start gap-0.5 px-1 py-1">
+                <span className="line-clamp-2 min-w-0 flex-1 break-words text-2xs leading-[1.25] text-slate-900">
+                  {current?.label ?? ""}
+                </span>
+                {state.disabled ? null : (
+                  <span aria-hidden="true" className="mt-0.5 text-4xs text-sky-700">
+                    ▼
+                  </span>
+                )}
+              </div>
+              {select}
+            </div>
+          </td>
+        );
+      }
+      return (
+        <td
+          data-quick-build-all-cell={column.key}
+          style={allCellStyle}
+          className={`${allCellClassName} ${fill}`}
+        >
+          {select}
+        </td>
+      );
+    }
+    return (
+      <td
+        data-quick-build-all-cell={column.key}
+        style={allCellStyle}
+        className={`${allCellClassName} ${fill}`}
+      >
+        <input
+          type="text"
+          inputMode={column.numeric ? "decimal" : undefined}
+          value={state.value}
+          disabled={state.disabled}
+          data-grid-all={colIndex ?? undefined}
+          aria-label={label}
+          title={
+            state.disabled ? nothing : "Type a value to put it in every structure"
+          }
+          onChange={(event) =>
+            setAll(column, event.target.value, event.target.value)
+          }
+          onKeyDown={
+            colIndex == null
+              ? undefined
+              : (event) => handleAllKeyDown(event, colIndex)
+          }
+          onBlur={() => roundAll(column)}
+          className={`${cellInputClassName} focus:bg-sky-50 disabled:cursor-not-allowed ${column.numeric ? "tabular-nums" : ""}`}
+        />
+      </td>
+    );
+  }
 
   /** Per-structure facts the read-only rows show. */
   const summaries = rows.map((row, rowIndex) => {
@@ -964,7 +1292,29 @@ export function OneOffGrid({
           >
             + Opening
           </button>
+          <button
+            type="button"
+            data-quick-build-change-all
+            aria-pressed={allOpen}
+            onClick={() => setAllOpen(!allOpen)}
+            title={
+              allOpen
+                ? "Put the All column away"
+                : "Bring out a column that changes every structure on a row at once"
+            }
+            className={`rounded px-2 py-0.5 text-2xs font-semibold ${
+              allOpen ? selectedWithBorderClassName : "btn-plain"
+            }`}
+          >
+            {allOpen ? "Hide All Column" : "Change All…"}
+          </button>
         </div>
+        {allOpen ? (
+          <span className="text-2xs text-slate-600">
+            Pick or type a value in the <span className="font-semibold">All</span>{" "}
+            column and it goes into every structure on that row.
+          </span>
+        ) : null}
       </div>
 
       <div className="max-w-full overflow-x-auto">
@@ -975,6 +1325,7 @@ export function OneOffGrid({
         >
           <colgroup>
             <col style={{ width: LABEL_COLUMN_WIDTH }} />
+            {allOpen ? <col style={{ width: STRUCTURE_COLUMN_PX }} /> : null}
             {rows.map((row) => (
               <col key={row.id} style={{ width: STRUCTURE_COLUMN_PX }} />
             ))}
@@ -986,6 +1337,15 @@ export function OneOffGrid({
               >
                 #
               </th>
+              {allOpen ? (
+                <th
+                  data-quick-build-all-cell="header"
+                  style={allCellStyle}
+                  className={`${allCellClassName} h-9 bg-sky-100 px-1 text-left text-xsm font-bold text-sky-900`}
+                >
+                  All
+                </th>
+              ) : null}
               {rows.map((row, rowIndex) => {
                 const active = activeRowId === row.id;
                 return (
@@ -1015,7 +1375,7 @@ export function OneOffGrid({
               const groupRow = column.groupStart ? (
                 <tr key={`group-${column.key}`}>
                   <td
-                    colSpan={rows.length + 1}
+                    colSpan={fullSpan}
                     className="sticky left-0 h-6 border-b border-slate-300 bg-slate-200 px-2 text-3xs font-bold uppercase tracking-wide text-slate-600"
                   >
                     {column.groupLabel}
@@ -1029,6 +1389,10 @@ export function OneOffGrid({
                     <th scope="row" className={`${labelCellClassName} h-8`}>
                       {column.header}
                     </th>
+                    {allCell(
+                      column.key === "structureNumber" ? null : column,
+                      colIndex,
+                    )}
                     {rows.map((row, rowIndex) => {
                       const value = column.get(row);
                       const duplicateCell =
@@ -1175,7 +1539,10 @@ export function OneOffGrid({
                             onPaste={(event) =>
                               handlePaste(event, rowIndex, colIndex)
                             }
-                            onBlur={() => roundCell(rowIndex, column)}
+                            onBlur={() => {
+                              roundCell(rowIndex, column);
+                              typingKey.current = null;
+                            }}
                             className={`${cellInputClassName} disabled:cursor-not-allowed disabled:bg-slate-100 ${column.numeric ? "tabular-nums" : ""}`}
                           />
                         </td>
@@ -1189,7 +1556,7 @@ export function OneOffGrid({
             {/* Sets the calculated rows apart from the last inlet's cells. */}
             <tr aria-hidden="true">
               <td
-                colSpan={rows.length + 1}
+                colSpan={fullSpan}
                 className="sticky left-0 h-6 border-b border-slate-300 bg-slate-200"
               />
             </tr>
@@ -1197,6 +1564,7 @@ export function OneOffGrid({
               <th scope="row" className={`${labelCellClassName} h-8`}>
                 Wall Ht
               </th>
+              {allCell(null, null, "grey")}
               {rows.map((row, rowIndex) => {
                 // A wall moved by hand stands out from a calculated one.
                 const adjust = row.wallHeightAdjustInches ?? 0;
@@ -1226,6 +1594,7 @@ export function OneOffGrid({
               <th scope="row" className={`${labelCellClassName} h-8`}>
                 Wall ± 6&quot;
               </th>
+              {allCell(null, null, "grey")}
               {rows.map((row, rowIndex) => {
                 const adjust = row.wallHeightAdjustInches ?? 0;
                 const { result } = summaries[rowIndex];
@@ -1309,6 +1678,7 @@ export function OneOffGrid({
                 <th scope="row" className={`${labelCellClassName} h-11`}>
                   Steps
                 </th>
+                {allCell(stepsColumn, null)}
                 {rows.map((row, rowIndex) => {
                   const steps = normalizeRectStepsPosition(row.stepsPosition);
                   const label = steps ? RECT_STEPS_POSITION_LABELS[steps] : "";
@@ -1360,6 +1730,7 @@ export function OneOffGrid({
                   <th scope="row" className={`${labelCellClassName} h-8`}>
                     Price $
                   </th>
+                  {allCell(null, null, "grey")}
                   {rows.map((row, rowIndex) => {
                     const rowPrices = summaries[rowIndex].prices;
                     const amount = rowPrices?.structure ?? null;
@@ -1392,6 +1763,7 @@ export function OneOffGrid({
                   <th scope="row" className={`${labelCellClassName} h-8`}>
                     Casting $
                   </th>
+                  {allCell(null, null, "grey")}
                   {rows.map((row, rowIndex) => {
                     const rowPrices = summaries[rowIndex].prices;
                     const amount = rowPrices?.casting ?? null;
@@ -1433,6 +1805,7 @@ export function OneOffGrid({
               <th scope="row" className={`${labelCellClassName} h-8`}>
                 Status
               </th>
+              {allCell(null, null, "grey")}
               {rows.map((row, rowIndex) => {
                 const { statusText, tone } = summaries[rowIndex];
                 const dot =
@@ -1471,6 +1844,7 @@ export function OneOffGrid({
             {editMode ? null : (
               <tr>
                 <th scope="row" className={`${labelCellClassName} h-8`} />
+                {allCell(null, null, "grey")}
                 {rows.map((row, rowIndex) => (
                   <td
                     key={row.id}
@@ -1501,6 +1875,26 @@ export function OneOffGrid({
           </tbody>
         </table>
       </div>
+
+      {lastStep ? (
+        <div>
+          <div
+            data-quick-build-undo
+            className="inline-flex max-w-full flex-wrap items-center gap-x-3 gap-y-1 rounded border border-sky-300 bg-sky-50 px-3 py-1.5 text-xs text-slate-800"
+          >
+            <span data-quick-build-last-change>{lastStep.text}</span>
+            <button
+              type="button"
+              data-quick-build-undo-button
+              onClick={undo}
+              title="Take back this change. Each click goes back one more."
+              className="rounded btn-plain px-2 py-0.5 text-2xs font-semibold"
+            >
+              {undoButtonLabel(steps.length)}
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       {prices && priceTotals ? (
         <div

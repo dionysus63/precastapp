@@ -1219,7 +1219,7 @@ describe("the question before a structure is removed", () => {
     const typed = { ...blank, rimElevation: "100.00" };
     expect(removeStructureQuestion(typed, 2)).toEqual({
       title: "Remove MH-3?",
-      message: "The rim and inverts typed for MH-3 go with it. This cannot be undone.",
+      message: "The rim and inverts typed for MH-3 go with it. Undo under the grid brings it back.",
       confirmLabel: "Remove MH-3",
       cancelLabel: "Keep It",
       variant: "danger",
