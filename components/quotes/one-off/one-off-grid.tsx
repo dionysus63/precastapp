@@ -9,6 +9,7 @@ import {
   type ClipboardEvent,
   type KeyboardEvent,
 } from "react";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { formatWallHeightAdjust } from "@/lib/drill-sheet";
 import {
   MAX_STRUCTURE_CASTINGS,
@@ -36,6 +37,7 @@ import {
   nextFreeStructureNumber,
   openingLetter,
   openingPipe,
+  removeStructureQuestion,
   resizeRowOpenings,
   setOpeningPipeType,
   setOpeningSpecial,
@@ -194,6 +196,7 @@ export function OneOffGrid({
   onActiveRowChange,
   prices = null,
 }: OneOffGridProps) {
+  const confirm = useConfirm();
   const tableRef = useRef<HTMLTableElement>(null);
   const isCircular = shape === "CIRCULAR";
 
@@ -878,8 +881,13 @@ export function OneOffGrid({
     ]);
   }
 
-  function removeRow(rowIndex: number) {
-    onRowsChange(rows.filter((_, index) => index !== rowIndex));
+  /** The ✕ under a structure: asks first, since there is no undo. */
+  async function removeRow(rowIndex: number) {
+    const row = rows[rowIndex];
+    if (!row || !(await confirm(removeStructureQuestion(row, rowIndex)))) {
+      return;
+    }
+    onRowsChange(rows.filter((entry) => entry.id !== row.id));
   }
 
   function changeOpeningCount(count: number) {
@@ -1478,7 +1486,9 @@ export function OneOffGrid({
                     </button>
                     <button
                       type="button"
-                      onClick={() => removeRow(rowIndex)}
+                      onClick={() => void removeRow(rowIndex)}
+                      data-quick-build-remove-structure={row.structureNumber}
+                      aria-label={`Remove ${row.structureNumber.trim() || `structure ${rowIndex + 1}`}`}
                       title="Remove this structure"
                       className="text-2xs font-semibold text-red-600 hover:text-red-800"
                     >

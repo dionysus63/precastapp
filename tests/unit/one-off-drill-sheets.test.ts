@@ -21,6 +21,8 @@ import {
   type OneOffCircularOptions,
   type OneOffRectOptions,
   type OneOffSetup,
+  createRowFromSetup,
+  removeStructureQuestion,
 } from "@/lib/quotes/one-off-drill-sheets";
 import type { RectSheetFormValues } from "@/components/drill-sheets/rect-sheet-form";
 import type { DrillSheetFormValues } from "@/lib/drill-sheet-detail";
@@ -1207,5 +1209,34 @@ describe("Quick Build rect opening Widen + Move", () => {
       placement: "FROM_RIGHT",
       offsetInches: "19",
     });
+  });
+});
+
+describe("the question before a structure is removed", () => {
+  const blank = createRowFromSetup(createEmptySetup("CIRCULAR"), "MH-3", 2);
+
+  it("names the structure and says typed numbers go with it", () => {
+    const typed = { ...blank, rimElevation: "100.00" };
+    expect(removeStructureQuestion(typed, 2)).toEqual({
+      title: "Remove MH-3?",
+      message: "The rim and inverts typed for MH-3 go with it. This cannot be undone.",
+      confirmLabel: "Remove MH-3",
+      cancelLabel: "Keep It",
+      variant: "danger",
+    });
+    const invertOnly = {
+      ...blank,
+      openings: blank.openings.map((cell, index) => (index === 1 ? { ...cell, invert: "95" } : cell)),
+    };
+    expect(removeStructureQuestion(invertOnly, 2).message).toContain("go with it");
+  });
+
+  it("still asks for a structure with nothing typed, and counts one with no number", () => {
+    expect(removeStructureQuestion(blank, 2).message).toBe(
+      "Nothing is typed for MH-3 yet. Its column is taken out of the grid.",
+    );
+    expect(removeStructureQuestion({ ...blank, structureNumber: " " }, 4).title).toBe(
+      "Remove structure 5?",
+    );
   });
 });
