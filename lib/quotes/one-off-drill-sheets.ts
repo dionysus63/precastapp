@@ -692,6 +692,40 @@ export function buildRowsFromSetup(
   );
 }
 
+/** True once anything was typed for the structure beyond what its setup gave it. */
+function rowHasTypedValues(row: OneOffRow): boolean {
+  return (
+    row.rimElevation.trim() !== "" ||
+    row.openings.some((cell) => cell.invert.trim() !== "")
+  );
+}
+
+/**
+ * What the grid asks before the ✕ under a structure removes it. There is no
+ * undo, so it always asks; the words say whether typed numbers go with it.
+ */
+export function removeStructureQuestion(
+  row: OneOffRow,
+  rowIndex: number,
+): {
+  title: string;
+  message: string;
+  confirmLabel: string;
+  cancelLabel: string;
+  variant: "danger";
+} {
+  const name = row.structureNumber.trim() || `structure ${rowIndex + 1}`;
+  return {
+    title: `Remove ${name}?`,
+    message: rowHasTypedValues(row)
+      ? `The rim and inverts typed for ${name} go with it. This cannot be undone.`
+      : `Nothing is typed for ${name} yet. Its column is taken out of the grid.`,
+    confirmLabel: `Remove ${name}`,
+    cancelLabel: "Keep It",
+    variant: "danger",
+  };
+}
+
 /** Pads or trims every row's openings to `openingCount`. */
 export function resizeRowOpenings(
   rows: OneOffRow[],
