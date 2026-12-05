@@ -21,6 +21,7 @@ import {
 } from "@/components/quotes/quote-utils";
 import { hasCostBreakdown } from "@/lib/quotes/custom-structure";
 import { isSavedSheetLine } from "@/lib/quotes/saved-sheet-line";
+import { isWorkbookStructureLine } from "@/lib/quotes/workbook-line-quick-build";
 import { RichTextContent } from "@/components/ui/rich-text-content";
 import {
   tableBodyClassName,
@@ -385,6 +386,17 @@ function MoveRemoveButtons({
           data-edit-sheet-line={line.item}
           title="Edit this structure in Quick Build"
           aria-label={`Edit ${line.item || `line ${line.lineNumber}`} in Quick Build`}
+        >
+          ✎
+        </button>
+      ) : isWorkbookStructureLine(line) ? (
+        <button
+          type="button"
+          onClick={() => onEditStructureLine(line)}
+          className={iconButtonClassName}
+          data-edit-workbook-line={line.item}
+          title="Change this structure in Quick Build. It was built in the old workbook."
+          aria-label={`Change ${line.item || `line ${line.lineNumber}`} in Quick Build`}
         >
           ✎
         </button>

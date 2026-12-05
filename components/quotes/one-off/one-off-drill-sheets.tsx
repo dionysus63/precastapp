@@ -99,6 +99,18 @@ type OneOffDrillSheetsProps = {
    * structure's price, its casting's price and the totals.
    */
   prices?: OneOffPrices | null;
+  /**
+   * Rows the screen opens with, already built (an old workbook structure
+   * line of the quote, opened in Quick Build). Read once, when it mounts.
+   */
+  initial?: OneOffInitialGrids | null;
+};
+
+/** The grids a Quick Build screen can open with instead of an empty setup. */
+export type OneOffInitialGrids = {
+  shapeChoice: OneOffShapeChoice;
+  circular: OneOffSection;
+  rect: OneOffSection;
 };
 
 export type OneOffForQuote = {
@@ -222,6 +234,7 @@ export function OneOffDrillSheets({
   fixedJob = null,
   forQuote = null,
   prices = null,
+  initial = null,
 }: OneOffDrillSheetsProps) {
   const links = useMemo(() => quickBuildLinksFor(mount), [mount]);
   // With a fixed job (the job tab) the job step never shows and a resumed
@@ -238,20 +251,20 @@ export function OneOffDrillSheets({
       (resume != null && resume.state.jobConfirmed && !resume.jobMissing),
   );
   const [shapeChoice, setShapeChoice] = useState<OneOffShapeChoice | null>(
-    () => resume?.state.shapeChoice ?? null,
+    () => resume?.state.shapeChoice ?? initial?.shapeChoice ?? null,
   );
   const [circular, setCircular] = useState<OneOffSection>(
-    () => resume?.state.circular ?? emptySection("CIRCULAR"),
+    () => resume?.state.circular ?? initial?.circular ?? emptySection("CIRCULAR"),
   );
   const [rect, setRect] = useState<OneOffSection>(
-    () => resume?.state.rect ?? emptySection("RECTANGULAR"),
+    () => resume?.state.rect ?? initial?.rect ?? emptySection("RECTANGULAR"),
   );
   /** Per grid, the row whose sheet the preview beside the setup shows. */
   /** The build/rebuild panel is open until rows exist, then folds away. */
   const [setupOpen, setSetupOpen] = useState<Record<OneOffShape, boolean>>(
     () => ({
-      CIRCULAR: resume?.state.circular.rows == null,
-      RECTANGULAR: resume?.state.rect.rows == null,
+      CIRCULAR: (resume?.state.circular ?? initial?.circular)?.rows == null,
+      RECTANGULAR: (resume?.state.rect ?? initial?.rect)?.rows == null,
     }),
   );
   const [activeRowIds, setActiveRowIds] = useState<

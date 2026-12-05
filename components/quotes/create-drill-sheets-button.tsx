@@ -81,14 +81,15 @@ export function CreateDrillSheetsButton({
       {error ? <span className="text-2xs text-red-600">{error}</span> : null}
       {canEdit && readyCount > 0 ? (
         <span className="text-2xs text-slate-500">
-          Quote-only lines can be completed in{" "}
+          A structure priced without each pipe&apos;s invert is finished in
+          Quick Build:{" "}
           <a
-            href={`/quotes/${quoteId}/edit/structures`}
+            href={`/quotes/${quoteId}/edit`}
             className="font-semibold text-sky-800 underline"
           >
-            Circular Structure Workbook
-          </a>
-          .
+            edit the quote
+          </a>{" "}
+          and use the pencil on its line.
         </span>
       ) : null}
     </div>

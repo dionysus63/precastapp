@@ -442,7 +442,7 @@ function rectOpeningSpecial(
 }
 
 /** Inside length of the wall an inlet sits in, in inches; null without a size. */
-function wallRunInchesFor(
+export function wallRunInchesFor(
   wall: RectWall,
   insideLengthFeet: string,
   insideWidthFeet: string,
@@ -1031,13 +1031,23 @@ export function circularRowFromSheet(
   };
 }
 
+/** What a saved rect opening says about its own width and place. */
+export type SavedRectOpening = Pick<
+  RectSheetFormValues["openings"][number],
+  | "pipeMaterial"
+  | "pipeSizeInches"
+  | "placement"
+  | "offsetInches"
+  | "widthOverrideInches"
+>;
+
 /**
  * A saved rect opening always carries its width. It only counts as widened
  * when that width is more than the catalog's for its pipe (or the pipe is no
  * longer in the catalog, so the saved width is all there is to go on).
  */
 function widenFromSavedWidth(
-  opening: RectSheetFormValues["openings"][number],
+  opening: SavedRectOpening,
   openingSizes: OneOffRectOptions["openingSizes"],
 ): Pick<OneOffOpeningCell, "special" | "widenInches"> {
   const saved = parseNum(opening.widthOverrideInches);
@@ -1061,8 +1071,8 @@ function widenFromSavedWidth(
  * which only the sheet form allows) shows no Move and keeps the place it was
  * saved at.
  */
-function specialFromSavedOpening(
-  opening: RectSheetFormValues["openings"][number],
+export function specialFromSavedOpening(
+  opening: SavedRectOpening,
   wall: RectWall,
   openingSizes: OneOffRectOptions["openingSizes"],
   wallRunInches: number | null,
