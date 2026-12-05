@@ -1,3 +1,4 @@
+import { MAX_STRUCTURE_CASTINGS } from "@/lib/structure-castings";
 import { Prisma } from "@/app/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import {
@@ -30,6 +31,12 @@ export type TemplatePayload = {
   baseSlabThicknessInches: number;
   topSlabThicknessInches: number;
   castingProductId: string | null;
+  /**
+   * The template's other castings, after the default one, in order (a
+   * grease trap takes two). A new structure starts with all of them; only
+   * the default casting sets the wall height.
+   */
+  extraCastingProductIds: string[];
   minimumBrickInches: number;
   connectionType: PipeConnectionType;
   sumpMode: SumpMode;
@@ -217,6 +224,17 @@ export function parseTemplateData(data: Record<string, unknown>): TemplatePayloa
     castingProductId: data.castingProductId
       ? String(data.castingProductId)
       : null,
+    // Extra castings never stand alone: with no default casting there are
+    // none.
+    extraCastingProductIds: data.castingProductId
+      ? (Array.isArray(data.extraCastingProductIds)
+          ? data.extraCastingProductIds
+          : []
+        )
+          .map((id) => (typeof id === "string" ? id.trim() : ""))
+          .filter((id) => id !== "")
+          .slice(0, MAX_STRUCTURE_CASTINGS - 1)
+      : [],
     minimumBrickInches: requireNonNegativeNumber(
       data.minimumBrickInches,
       "Minimum brick",
@@ -478,6 +496,12 @@ export function buildNestedCreate(payload: TemplatePayload) {
         insideLengthInches: size.insideLengthInches,
         insideWidthInches: size.insideWidthInches,
         sortOrder: index,
+      })),
+    },
+    extraCastings: {
+      create: payload.extraCastingProductIds.map((castingProductId, index) => ({
+        castingProductId,
+        position: index + 1,
       })),
     },
   };

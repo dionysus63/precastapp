@@ -1,3 +1,4 @@
+import { castingNameForSheet } from "@/lib/casting-by-others";
 import type { RectSheetPreviewMeta } from "@/components/drill-sheets/rect-sheet-preview";
 import { formatSheetDate } from "@/lib/date-only";
 import { flattenPdfForms } from "@/lib/drill-sheet-pdf-generate";
@@ -53,7 +54,15 @@ export async function buildRectSheetPdfBytes(
     contractor: sheet.calc?.contractorName ?? "",
     project: sheet.calc?.projectName ?? "",
     templateName: sheet.structureTemplate?.name ?? "",
-    castingName: casting?.name ?? null,
+    castingName:
+      castingNameForSheet(
+        casting?.name,
+        formValues.castingByOthers,
+        sheet.castings.slice(1).map((extra) => ({
+          name: extra.castingDescription,
+          byOthers: extra.byOthers,
+        })),
+      ) || null,
     pinContractNumber: sheetPinContractNumber(sheet),
   };
 

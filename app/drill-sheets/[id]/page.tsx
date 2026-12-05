@@ -1,3 +1,4 @@
+import { castingNameForSheet } from "@/lib/casting-by-others";
 import { loadMoldSheetSettings } from "@/lib/mold-sheet-settings-load";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -247,7 +248,15 @@ async function RectSheetDetail({ id }: { id: string }) {
             contractor: sheet.calc?.contractorName ?? "",
             project: sheet.calc?.projectName ?? "",
             templateName: sheet.structureTemplate?.name ?? "",
-            castingName: casting?.name ?? null,
+            castingName:
+              castingNameForSheet(
+                casting?.name,
+                formValues.castingByOthers,
+                sheet.castings.slice(1).map((extra) => ({
+                  name: extra.castingDescription,
+                  byOthers: extra.byOthers,
+                })),
+              ) || null,
           }}
           agencyStandard={sheet.structureTemplate?.agencyStandard ?? null}
           dateText={

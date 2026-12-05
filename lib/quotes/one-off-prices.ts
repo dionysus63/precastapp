@@ -6,6 +6,10 @@
 // (the same number a quote line for the structure gets). The casting price
 // is its list price, before any discount the quote applies.
 
+import {
+  allStructureCastings,
+  suppliedCastingIds,
+} from "@/lib/structure-castings";
 import type {
   OneOffRow,
   OneOffRowResult,
@@ -25,10 +29,17 @@ export type OneOffPrices = {
 export type OneOffRowPrices = {
   /** Null until the row calculates. */
   structure: number | null;
-  /** Null when no casting is picked or the casting has no price. */
+  /**
+   * The structure's castings that we supply, added up. Null when no casting
+   * is picked or none of them has a price.
+   */
   casting: number | null;
-  /** A casting is picked but the price list has no price for it. */
+  /** A casting we supply has no price on the price list. */
   castingUnpriced: boolean;
+  /** The contractor supplies every casting, so there is no price here. */
+  castingByOthers: boolean;
+  /** How many castings the price covers (the ones we supply). */
+  castingCount: number;
   /** The row calculates but the price list gives the structure no price. */
   structureUnpriced: boolean;
 };
@@ -39,19 +50,34 @@ function priced(value: number | null | undefined): value is number {
 
 /** One structure's prices as the grid shows them. */
 export function oneOffRowPrices(
-  row: Pick<OneOffRow, "castingProductId">,
+  row: Pick<
+    OneOffRow,
+    "castingProductId" | "castingByOthers" | "extraCastings"
+  >,
   result: Pick<OneOffRowResult, "unitPrice"> | undefined,
   prices: OneOffPrices,
 ): OneOffRowPrices {
   const calculated = result?.unitPrice != null;
   const structure = priced(result?.unitPrice) ? result.unitPrice : null;
-  const castingId = row.castingProductId.trim();
-  const listed = castingId ? prices.castingPrices[castingId] : undefined;
-  const casting = priced(listed) ? listed : null;
+  const castings = allStructureCastings(
+    row.castingProductId,
+    row.castingByOthers,
+    row.extraCastings,
+  );
+  const ours = suppliedCastingIds(castings);
+  const listed = ours.map((id) => prices.castingPrices[id]);
+  const pricedOnes = listed.filter(priced);
+  const casting =
+    pricedOnes.length > 0
+      ? Math.round(pricedOnes.reduce((sum, price) => sum + price, 0) * 100) /
+        100
+      : null;
   return {
     structure,
     casting,
-    castingUnpriced: castingId !== "" && casting == null,
+    castingByOthers: castings.length > 0 && ours.length === 0,
+    castingUnpriced: pricedOnes.length < ours.length,
+    castingCount: ours.length,
     structureUnpriced: calculated && structure == null,
   };
 }
@@ -73,7 +99,10 @@ export type OneOffPriceTotals = {
  * casting, so the total never mixes in half-typed structures.
  */
 export function oneOffPriceTotals(
-  rows: Pick<OneOffRow, "castingProductId">[],
+  rows: Pick<
+    OneOffRow,
+    "castingProductId" | "castingByOthers" | "extraCastings"
+  >[],
   results: (Pick<OneOffRowResult, "unitPrice"> | undefined)[],
   prices: OneOffPrices,
 ): OneOffPriceTotals {

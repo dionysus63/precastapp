@@ -24,6 +24,11 @@ import {
   savedSheetLineNumbers,
 } from "@/lib/quotes/saved-sheet-line";
 import type { EditableQuoteLineItem } from "@/lib/quotes/types";
+import {
+  allStructureCastings,
+  suppliedCastingIds,
+  type ExtraCasting,
+} from "@/lib/structure-castings";
 
 function numberKey(value: string | null | undefined): string {
   return (value ?? "").trim().toLowerCase();
@@ -50,26 +55,53 @@ function isRectConfig(config: AnyConfig): config is RectQuoteStructureConfig {
   return (config as RectQuoteStructureConfig).shape === "RECTANGULAR";
 }
 
+/** Every casting of a structure line, the first one first. */
+function configCastings(config: AnyConfig | null): ExtraCasting[] {
+  return config
+    ? allStructureCastings(
+        config.castingProductId,
+        config.castingByOthers,
+        config.extraCastings,
+      )
+    : [];
+}
+
 /** What the line said and cost when it was last taken from its sheet. */
 function lineAsCalculated(line: EditableQuoteLineItem): {
   price: number;
   description: string;
-  castingProductId: string;
+  /**
+   * The castings the quote sells for this structure, one entry each (a
+   * grease trap with two of the same lists it twice); empty when none.
+   */
+  castingProductIds: string[];
+  /** The castings and who supplies them, to tell when any of it changed. */
+  castingRaw: string;
 } {
   const config = lineConfig(line);
   if (!config) {
     return {
       price: toNumber(line.unitPrice),
       description: line.description,
-      castingProductId: "",
+      castingProductIds: [],
+      castingRaw: "",
     };
   }
+  const castings = configCastings(config);
   return {
     price: config.totalPrice ?? toNumber(line.unitPrice),
     description: isRectConfig(config)
       ? formatRectStructureDescription(config)
       : formatStructureDescription(config),
-    castingProductId: config.castingProductId?.trim() ?? "",
+    // A casting the contractor supplies is not on the quote, so it is not
+    // in the counts either.
+    castingProductIds: suppliedCastingIds(castings),
+    castingRaw: castings
+      .map(
+        (casting) =>
+          `${casting.castingProductId}|${casting.byOthers ? "others" : ""}`,
+      )
+      .join(","),
   };
 }
 
@@ -197,15 +229,19 @@ function planSheetChanges(
     const after = lineAsCalculated(sheetLine);
     const sheetPrice = toNumber(sheetLine.unitPrice);
     const quantity = Math.max(1, Math.round(toNumber(line.qty)) || 1);
-    bump(castingBefore, before.castingProductId, quantity);
-    bump(castingAfter, after.castingProductId, quantity);
+    for (const id of before.castingProductIds) {
+      bump(castingBefore, id, quantity);
+    }
+    for (const id of after.castingProductIds) {
+      bump(castingAfter, id, quantity);
+    }
 
     // Both sides are read the same way (from the stored calculation), so a
     // line that has taken its sheet's calculation never shows as changed.
     const priceChanged = !sameMoney(before.price, after.price);
     const descriptionChanged =
       before.description.trim() !== after.description.trim();
-    const castingChanged = before.castingProductId !== after.castingProductId;
+    const castingChanged = before.castingRaw !== after.castingRaw;
     if (!priceChanged && !descriptionChanged && !castingChanged) {
       return line;
     }
@@ -219,7 +255,25 @@ function planSheetChanges(
     const descriptionKept = descriptionChanged && descriptionTyped;
     const what = describeDifferences(lineConfig(line), lineConfig(sheetLine));
     if (castingChanged) {
-      what.push("Casting");
+      const castingsBefore = configCastings(lineConfig(line));
+      const castingsAfter = configCastings(lineConfig(sheetLine));
+      if (castingsBefore.length <= 1 && castingsAfter.length <= 1) {
+        const wasByOthers = castingsBefore[0]?.byOthers === true;
+        const isByOthers = castingsAfter[0]?.byOthers === true;
+        what.push(
+          wasByOthers === isByOthers
+            ? "Casting"
+            : isByOthers
+              ? "Casting now by others"
+              : "Casting now supplied by us",
+        );
+      } else {
+        what.push(
+          castingsBefore.length === castingsAfter.length
+            ? "Castings"
+            : `Castings ${castingsBefore.length} to ${castingsAfter.length}`,
+        );
+      }
     }
     if (what.length === 0) {
       what.push(priceChanged ? "Price on the price list" : "Details");
@@ -406,4 +460,82 @@ export function renameSavedSheetLines(
     const to = isSavedSheetLine(line) ? next.get(numberKey(line.item)) : undefined;
     return to ? { ...line, item: to } : line;
   });
+}
+
+/**
+ * Takes a line off the quote. When it is a Quick Build structure, its
+ * castings come out of the counts with it (and a casting line goes at
+ * zero), so the castings below still match the structures above. A casting
+ * supplied by others was never counted.
+ */
+export function removeLineWithCasting(
+  lineItems: EditableQuoteLineItem[],
+  lineId: string,
+): {
+  lineItems: EditableQuoteLineItem[];
+  /** The structure taken off, when it was a Quick Build structure. */
+  structureNumber: string | null;
+  /** The casting lines that moved, one entry per casting product. */
+  castings: SheetCastingChange[];
+} {
+  const removed = lineItems.find((line) => line.id === lineId);
+  if (!removed) {
+    return { lineItems, structureNumber: null, castings: [] };
+  }
+  let next = lineItems.filter((line) => line.id !== lineId);
+  const castings: SheetCastingChange[] = [];
+  const fromSheet = isSavedSheetLine(removed);
+  const quantity = Math.max(1, Math.round(toNumber(removed.qty)) || 1);
+  // How many of each casting the structure carried (two of the same count
+  // twice).
+  const perProduct = new Map<string, number>();
+  for (const id of fromSheet ? lineAsCalculated(removed).castingProductIds : []) {
+    perProduct.set(id, (perProduct.get(id) ?? 0) + quantity);
+  }
+  for (const [productId, count] of perProduct) {
+    const castingLine = next.find(
+      (line) => line.type === "STOCK_PRODUCT" && line.productId === productId,
+    );
+    if (!castingLine) {
+      continue;
+    }
+    const oldQty = toNumber(castingLine.qty);
+    const newQty = Math.max(0, oldQty - count);
+    castings.push({
+      lineId: castingLine.id,
+      productId,
+      name: castingLine.description || castingLine.item || "Casting",
+      oldQty,
+      newQty,
+    });
+    next =
+      newQty === 0
+        ? next.filter((line) => line.id !== castingLine.id)
+        : next.map((line) =>
+            line.id === castingLine.id ? { ...line, qty: String(newQty) } : line,
+          );
+  }
+  return {
+    lineItems: next.map((line, index) =>
+      line.lineNumber === index + 1 ? line : { ...line, lineNumber: index + 1 },
+    ),
+    structureNumber: fromSheet ? removed.item.trim() : null,
+    castings,
+  };
+}
+
+/** The note shown after a Quick Build structure was taken off the quote. */
+export function removedStructureNote(
+  structureNumber: string,
+  castings: SheetCastingChange[],
+): { info: string; warnings: string[] } {
+  const what = castings.map((casting) =>
+    casting.newQty === 0
+      ? `${casting.name} came off with it`
+      : `${casting.name} went from ${casting.oldQty} to ${casting.newQty}`,
+  );
+  return {
+    info: `Removed ${structureNumber || "the structure"} from this quote. ${what.join(". ")}. Its drill sheet stays on the job.`,
+    warnings: [],
+  };
 }

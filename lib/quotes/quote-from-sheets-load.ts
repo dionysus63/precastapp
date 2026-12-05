@@ -79,7 +79,7 @@ export async function loadSheetsForQuote(
           calc: true,
           dimensions: true,
           openings: { orderBy: { openingNumber: "asc" } },
-          castings: { orderBy: { createdAt: "asc" } },
+          castings: { orderBy: [{ position: "asc" }, { createdAt: "asc" }] },
           quote: { select: { id: true, quoteNumber: true } },
           quoteLineItems: {
             where: excludeQuoteId ? { quoteId: { not: excludeQuoteId } } : {},
@@ -141,6 +141,7 @@ export async function loadSheetsForQuote(
         castingProductId: casting.castingProductId,
         description: casting.castingDescription ?? casting.castingType,
         quantity: toNumber(casting.quantity) ?? 1,
+        byOthers: casting.byOthers,
       })),
       onQuote:
         (sheet.quote && sheet.quote.id !== excludeQuoteId

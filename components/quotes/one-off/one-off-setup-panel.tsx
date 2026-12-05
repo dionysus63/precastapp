@@ -1,5 +1,9 @@
 "use client";
 
+import {
+  namedExtraCastings,
+  templateExtraCastings,
+} from "@/lib/structure-castings";
 import { jobInputClassName } from "@/components/jobs/job-utils";
 import {
   sizesForPipeType,
@@ -92,8 +96,16 @@ export function OneOffSetupPanel({
       // Start from the template's own casting; it can still be changed.
       castingProductId:
         setup.castingProductId || template?.defaultCastingProductId || "",
+      // Its other castings come along (a grease trap's second one); each can
+      // be changed or cleared per structure in the grid.
+      extraCastings: templateExtraCastings(template),
     });
   }
+
+  const extraCastingNames = namedExtraCastings(
+    setup.extraCastings,
+    castings,
+  ).map((extra) => extra.name);
 
   const missingClass = (field: boolean) =>
     `${jobInputClassName} ${field ? "" : "border-amber-300 bg-amber-50"}`;
@@ -162,6 +174,15 @@ export function OneOffSetupPanel({
               </option>
             ))}
           </select>
+          {extraCastingNames.length > 0 ? (
+            <span
+              className="mt-1 block text-2xs text-slate-600"
+              data-setup-extra-castings
+            >
+              Plus from the template: {extraCastingNames.join(", ")}. Change
+              them per structure in the grid.
+            </span>
+          ) : null}
         </Field>
         <Field label="Pipe Type (every inlet) *">
           <select

@@ -1,3 +1,9 @@
+import { castingsByOthersNote } from "@/lib/casting-by-others";
+import {
+  allStructureCastings,
+  parseExtraCastings,
+  type ExtraCasting,
+} from "@/lib/structure-castings";
 import type { DrillSheetTemplateOption } from "@/components/drill-sheets/drill-sheet-form";
 import type { EditableQuoteLineItem } from "@/lib/quotes/types";
 import { quoteLineItemTypeLabels } from "@/lib/quotes/constants";
@@ -60,6 +66,17 @@ export type QuoteStructureConfig = {
   templateName?: string;
   diameterFeet: number;
   castingProductId?: string | null;
+  /**
+   * The contractor supplies the casting: it sets the wall height but is not
+   * sold on the quote. Only Quick Build sets it.
+   */
+  castingByOthers?: boolean;
+  /**
+   * The structure's other castings, after the first one (a grease trap
+   * takes two). They count and price on the quote; only the first sets the
+   * wall. Only Quick Build sets them.
+   */
+  extraCastings?: ExtraCasting[];
   rimElevation: number;
   lowInvertElevation: number;
   pipeMaterial?: string;
@@ -90,6 +107,10 @@ export type StructureWorkbookRow = {
   templateId: string;
   diameterFeet: string;
   castingProductId: string;
+  /** See QuoteStructureConfig.castingByOthers. */
+  castingByOthers?: boolean;
+  /** See QuoteStructureConfig.extraCastings. */
+  extraCastings?: ExtraCasting[];
   rimElevation: string;
   lowInvertElevation: string;
   pipeMaterial: string;
@@ -994,6 +1015,12 @@ export function computeWorkbookRowPrice(
     templateName: template.name,
     diameterFeet,
     castingProductId: row.castingProductId || null,
+    ...(row.castingProductId && row.castingByOthers
+      ? { castingByOthers: true }
+      : {}),
+    ...(row.castingProductId && (row.extraCastings?.length ?? 0) > 0
+      ? { extraCastings: row.extraCastings }
+      : {}),
     rimElevation: rim,
     lowInvertElevation: lowInvert,
     pipeMaterial: hasPipe ? workingRow.pipeMaterial : undefined,
@@ -1065,7 +1092,15 @@ export function formatStructureDescription(
   const inv = config.lowInvertElevation.toFixed(2);
   const pipes = formatPenetrationsSummary(config.penetrations);
   const base = `${templateName} — Rim ${rim}' / Inv ${inv}'${wall ? ` — ${wall}` : ""}`.trim();
-  return pipes ? `${base} — Pipes: ${pipes}` : base;
+  const described = pipes ? `${base} — Pipes: ${pipes}` : base;
+  const byOthers = castingsByOthersNote(
+    allStructureCastings(
+      config.castingProductId,
+      config.castingByOthers,
+      config.extraCastings,
+    ),
+  );
+  return byOthers ? `${described} — ${byOthers}` : described;
 }
 
 export function workbookRowToLineItem(
@@ -1162,6 +1197,10 @@ export function lineItemToWorkbookRow(
     templateId: config?.templateId ?? template?.id ?? "",
     diameterFeet: config?.diameterFeet?.toString() ?? "",
     castingProductId: config?.castingProductId ?? template?.defaultCastingProductId ?? "",
+    ...(config?.castingByOthers ? { castingByOthers: true } : {}),
+    ...((config?.extraCastings?.length ?? 0) > 0
+      ? { extraCastings: config?.extraCastings }
+      : {}),
     rimElevation: config?.rimElevation?.toString() ?? "",
     lowInvertElevation: config?.lowInvertElevation?.toString() ?? "",
     pipeMaterial: config?.pipeMaterial ?? "",
@@ -1367,6 +1406,10 @@ export function parseStructureConfigJson(
     diameterFeet: data.diameterFeet,
     castingProductId:
       typeof data.castingProductId === "string" ? data.castingProductId : null,
+    ...(data.castingByOthers === true ? { castingByOthers: true } : {}),
+    ...(parseExtraCastings(data.extraCastings).length > 0
+      ? { extraCastings: parseExtraCastings(data.extraCastings) }
+      : {}),
     rimElevation: data.rimElevation,
     lowInvertElevation: data.lowInvertElevation,
     pipeMaterial:

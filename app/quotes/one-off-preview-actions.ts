@@ -1,5 +1,7 @@
 "use server";
 
+import { castingNameForSheet } from "@/lib/casting-by-others";
+import { namedExtraCastings } from "@/lib/structure-castings";
 import { AppPermission } from "@/app/generated/prisma/client";
 import type { DrillSheetPreviewMeta } from "@/components/drill-sheets/drill-sheet-preview";
 import type { RectSheetPreviewMeta } from "@/components/drill-sheets/rect-sheet-preview";
@@ -145,7 +147,11 @@ export async function renderOneOffSheetPreview(input: OneOffSheetPreviewInput) {
         contractor,
         project,
         date: today,
-        castingName: casting?.name ?? "",
+        castingName: castingNameForSheet(
+          casting?.name,
+          row.castingByOthers,
+          namedExtraCastings(row.extraCastings, loaded.castingOptions),
+        ),
         insideDiameterFeet,
         sheetDiameter: resolveSheetDiameter(
           insideDiameterFeet,
@@ -188,7 +194,12 @@ export async function renderOneOffSheetPreview(input: OneOffSheetPreviewInput) {
       contractor,
       project,
       templateName: template.name,
-      castingName: casting?.name ?? null,
+      castingName:
+        castingNameForSheet(
+          casting?.name,
+          row.castingByOthers,
+          namedExtraCastings(row.extraCastings, loaded.castingOptions),
+        ) || null,
       pinContractNumber,
     };
     const built = await fillRectSheetPdf(

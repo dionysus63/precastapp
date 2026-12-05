@@ -276,6 +276,7 @@ model Product {
   castingAssemblyComponents ProductCastingComponent[]   @relation("CastingAssembly")
   castingComponentOf        ProductCastingComponent[]   @relation("CastingComponent")
   structureTemplates        StructureTemplate[]         @relation("TemplateCasting")
+  structureTemplateExtras   StructureTemplateCasting[]   @relation("TemplateExtraCasting")
   productCategory           ProductCategory             @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   subcategory               ProductSubcategory?         @relation(fields: [subcategoryId], references: [id], onDelete: SetNull)
   groupMemberships          ProductGroupMember[]
@@ -642,6 +643,7 @@ model StructureTemplate {
   updatedAt                   DateTime                @updatedAt
 
   castingProduct Product? @relation("TemplateCasting", fields: [castingProductId], references: [id], onDelete: SetNull)
+  extraCastings  StructureTemplateCasting[]
   rectPdfSet     RectSheetPdfSet? @relation(fields: [rectPdfSetId], references: [id], onDelete: SetNull)
   sheetPdf       SheetPdf? @relation(fields: [sheetPdfId], references: [id], onDelete: SetNull)
   diameters      StructureTemplateDiameter[]
@@ -655,6 +657,24 @@ model StructureTemplate {
   @@index([castingProductId])
   @@index([rectPdfSetId])
   @@index([sheetPdfId])
+}
+
+/// A casting a template's structures get besides the first one
+/// (StructureTemplate.castingProductId, which sets the wall height). A grease
+/// trap, for one, takes two. A new structure starts with all of them.
+model StructureTemplateCasting {
+  id                  String   @id @default(cuid())
+  structureTemplateId String
+  castingProductId    String
+  /// Order on the template: 1 is the second casting, 2 the third.
+  position            Int      @default(1)
+  createdAt           DateTime @default(now())
+
+  structureTemplate StructureTemplate @relation(fields: [structureTemplateId], references: [id], onDelete: Cascade)
+  castingProduct    Product           @relation("TemplateExtraCasting", fields: [castingProductId], references: [id], onDelete: Cascade)
+
+  @@index([structureTemplateId])
+  @@index([castingProductId])
 }
 
 /// One blank fillable drill sheet drawing, picked by structure templates of
@@ -1087,6 +1107,12 @@ model JobStructureCasting {
   castingProductId   String?
   castingType        String?
   castingDescription String?
+  /// The contractor supplies this casting: its height still sets the wall,
+  /// but it is not sold on the quote.
+  byOthers           Boolean  @default(false)
+  /// Order on the structure: 0 is the first casting, which sets the wall
+  /// height; the others only count, price and print.
+  position           Int      @default(0)
   frameSize          String?
   coverType          String?
   grateType          String?

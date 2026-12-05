@@ -8,6 +8,7 @@ import type {
 import type { RectQuoteStructureConfig } from "@/lib/quotes/rect-structure-workbook";
 import type { RectOpeningPlacement, RectWall } from "@/lib/rect-structure";
 import type { RectSheetPayload } from "@/lib/rect-sheet-persistence";
+import { compactExtraCastings } from "@/lib/structure-castings";
 
 export const rectSheetDetailInclude = {
   structureTemplate: {
@@ -23,7 +24,7 @@ export const rectSheetDetailInclude = {
   dimensions: true,
   openings: { orderBy: { openingNumber: "asc" } },
   sections: { orderBy: { sortOrder: "asc" } },
-  castings: true,
+  castings: { orderBy: [{ position: "asc" }, { createdAt: "asc" }] },
   // The job's NYSDOT contract number prints on the sheet (lib/sheet-pin-contract.ts).
   job: { select: { nysdotContractNumber: true } },
   quote: { select: { job: { select: { nysdotContractNumber: true } } } },
@@ -96,6 +97,13 @@ export function buildRectSheetFormValues(
   return {
     templateId: sheet.structureTemplateId ?? "",
     castingProductId: sheet.castings[0]?.castingProductId ?? "",
+    castingByOthers: sheet.castings[0]?.byOthers === true,
+    extraCastings: compactExtraCastings(
+      sheet.castings.slice(1).map((casting) => ({
+        castingProductId: casting.castingProductId ?? "",
+        byOthers: casting.byOthers === true,
+      })),
+    ),
     jobId: sheet.jobId ?? "",
     structureNumber: sheet.structureNumber ?? "",
     contractor: calc?.contractorName ?? "",
@@ -252,6 +260,8 @@ export function buildRectSheetFormValuesFromQuoteConfig(
   return {
     templateId: config.templateId,
     castingProductId: config.castingProductId ?? "",
+    castingByOthers: config.castingByOthers === true,
+    extraCastings: config.extraCastings ?? [],
     jobId: seed.jobId ?? "",
     structureNumber: seed.structureNumber ?? "",
     contractor: seed.contractor,
@@ -293,6 +303,8 @@ export function rectPayloadFromFormValues(
   return {
     templateId: values.templateId,
     castingProductId: values.castingProductId || null,
+    castingByOthers: values.castingByOthers === true,
+    extraCastings: values.extraCastings ?? [],
     jobId: values.jobId || null,
     structureNumber: values.structureNumber,
     contractor: values.contractor,

@@ -219,6 +219,9 @@ async function updateStructureTemplateOrThrow(
       await tx.structureTemplateRectSize.deleteMany({
         where: { templateId },
       });
+      await tx.structureTemplateCasting.deleteMany({
+        where: { structureTemplateId: templateId },
+      });
 
       const nested = buildNestedCreate(payload);
       await tx.structureTemplate.update({
@@ -248,6 +251,7 @@ async function updateStructureTemplateOrThrow(
           notes: nested.notes,
           diameters: nested.diameters,
           rectSizes: nested.rectSizes,
+          extraCastings: nested.extraCastings,
         },
       });
       await saveRectPriceEntry(tx, templateId, payload, priceListId);
@@ -279,6 +283,7 @@ export async function duplicateStructureTemplate(templateId: string) {
           diameters: { orderBy: { sortOrder: "asc" } },
           rectSizes: { orderBy: { sortOrder: "asc" } },
           rectPriceEntries: true,
+          extraCastings: { orderBy: { position: "asc" } },
         },
       });
       if (!source) {
@@ -332,6 +337,12 @@ export async function duplicateStructureTemplate(templateId: string) {
               insideLengthInches: size.insideLengthInches,
               insideWidthInches: size.insideWidthInches,
               sortOrder: size.sortOrder,
+            })),
+          },
+          extraCastings: {
+            create: source.extraCastings.map((extra) => ({
+              castingProductId: extra.castingProductId,
+              position: extra.position,
             })),
           },
           rectPriceEntries: {

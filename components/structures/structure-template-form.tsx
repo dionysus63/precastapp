@@ -1,5 +1,6 @@
 "use client";
 
+import { MAX_STRUCTURE_CASTINGS } from "@/lib/structure-castings";
 import Link from "next/link";
 import { isActionError, type ActionError } from "@/lib/action-result";
 import { randomId } from "@/lib/random-id";
@@ -59,6 +60,8 @@ export type StructureTemplateFormValue = {
   baseSlabThicknessInches: string;
   topSlabThicknessInches: string;
   castingProductId: string;
+  /** The template's other castings, after the first one. Missing = none. */
+  extraCastingProductIds?: string[];
   minimumBrickInches: string;
   connectionType: "KOR_N_SEAL" | "CAST_IN" | "GROUTED" | "OTHER";
   sumpMode: "DEFAULT" | "FIXED";
@@ -234,6 +237,9 @@ export function StructureTemplateForm({
   const [castingProductId, setCastingProductId] = useState(
     initial.castingProductId,
   );
+  const [extraCastingProductIds, setExtraCastingProductIds] = useState<
+    string[]
+  >(initial.extraCastingProductIds ?? []);
   const [minimumBrickInches, setMinimumBrickInches] = useState(
     initial.minimumBrickInches,
   );
@@ -346,6 +352,9 @@ export function StructureTemplateForm({
       hasTopSlab: topSlabOn,
       hasBaseSlab: baseSlabOn,
       castingProductId: castingProductId || null,
+      extraCastingProductIds: castingProductId
+        ? extraCastingProductIds.filter((id) => id !== "")
+        : [],
       minimumBrickInches,
       connectionType,
       sumpMode,
@@ -383,6 +392,7 @@ export function StructureTemplateForm({
     baseSlabThicknessInches,
     topSlabThicknessInches,
     castingProductId,
+    extraCastingProductIds,
     minimumBrickInches,
     connectionType,
     sumpMode,
@@ -1029,23 +1039,95 @@ export function StructureTemplateForm({
               </div>
             </>
           ) : null}
-          <div>
-            <label className="block text-xs font-medium text-slate-700">
-              Default Casting
-            </label>
-            <select
-              value={castingProductId}
-              onChange={(e) => setCastingProductId(e.target.value)}
-              className={structureInputClassName}
+          <div data-template-castings>
+            <label
+              htmlFor="template-casting-1"
+              className="block text-xs font-medium text-slate-700"
             >
-              <option value="">— Select —</option>
-              {castingOptions.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                  {c.heightFeet != null ? ` (${c.heightFeet}')` : ""}
-                </option>
-              ))}
-            </select>
+              Castings
+            </label>
+            <div className="mt-1 flex items-center gap-2">
+              <span className="w-4 shrink-0 text-xs font-semibold text-slate-600">
+                1
+              </span>
+              <select
+                id="template-casting-1"
+                value={castingProductId}
+                onChange={(e) => setCastingProductId(e.target.value)}
+                className={structureInputClassName}
+              >
+                <option value="">— Select —</option>
+                {castingOptions.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                    {c.heightFeet != null ? ` (${c.heightFeet}')` : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {castingProductId
+              ? extraCastingProductIds.map((extraId, index) => (
+                  <div key={index} className="mt-1 flex items-center gap-2">
+                    <span className="w-4 shrink-0 text-xs font-semibold text-slate-600">
+                      {index + 2}
+                    </span>
+                    <select
+                      aria-label={`Casting ${index + 2}`}
+                      value={extraId}
+                      onChange={(e) =>
+                        setExtraCastingProductIds((current) =>
+                          current.map((id, idIndex) =>
+                            idIndex === index ? e.target.value : id,
+                          ),
+                        )
+                      }
+                      className={structureInputClassName}
+                    >
+                      <option value="">— Select —</option>
+                      {extraId &&
+                      !castingOptions.some((c) => c.id === extraId) ? (
+                        <option value={extraId}>(no longer offered)</option>
+                      ) : null}
+                      {castingOptions.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                          {c.heightFeet != null ? ` (${c.heightFeet}')` : ""}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExtraCastingProductIds((current) =>
+                          current.filter((_, idIndex) => idIndex !== index),
+                        )
+                      }
+                      className="shrink-0 text-xs font-medium text-slate-600 underline hover:text-slate-900"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ))
+              : null}
+            {castingProductId ? (
+              <button
+                type="button"
+                data-template-add-casting
+                disabled={
+                  extraCastingProductIds.length >= MAX_STRUCTURE_CASTINGS - 1
+                }
+                onClick={() =>
+                  setExtraCastingProductIds((current) => [...current, ""])
+                }
+                className="mt-1 rounded border border-dashed border-slate-300 px-2 py-1 text-xs font-semibold text-slate-600 hover:border-slate-400 hover:bg-slate-50 disabled:opacity-40"
+              >
+                + Add Casting
+              </button>
+            ) : null}
+            <p className="mt-1 text-2xs text-slate-500">
+              A new structure starts with every casting listed here. The
+              first one sets the wall height.
+            </p>
           </div>
           {!isRect ? (
             <div>
