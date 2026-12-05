@@ -65,8 +65,6 @@ export function QuoteLineItemsSection({
   onOpenQuickBuild,
   savedSheetCount,
   onOpenSavedSheets,
-  onOpenStructureWorkbook,
-  onOpenRectStructureWorkbook,
   onAddCategoryLine,
   onAddNoteLine,
   onAddPageBreakLine,
@@ -86,8 +84,6 @@ export function QuoteLineItemsSection({
   /** Saved Quick Build sheets of the job that are not on this quote yet. */
   savedSheetCount: number;
   onOpenSavedSheets: () => void;
-  onOpenStructureWorkbook: () => void;
-  onOpenRectStructureWorkbook: () => void;
   onAddCategoryLine: () => void;
   onAddNoteLine: () => void;
   onAddPageBreakLine: () => void;
@@ -137,16 +133,6 @@ export function QuoteLineItemsSection({
           },
         ]
       : []),
-    {
-      label: "Circular Workbook",
-      hint: "Enter round structures in the circular structure workbook and bring them back as lines.",
-      onClick: onOpenStructureWorkbook,
-    },
-    {
-      label: "Rectangular Workbook",
-      hint: "Enter rectangular structures in the rectangular structure workbook and bring them back as lines.",
-      onClick: onOpenRectStructureWorkbook,
-    },
     {
       label: "Custom Structure",
       hint: "A one-off structure with its own details, cut sheets and submittals.",

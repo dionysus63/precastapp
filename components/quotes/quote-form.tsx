@@ -75,15 +75,17 @@ import {
 import {
   isSavedSheetLine,
   savedSheetLineNumbers,
-  withoutSavedSheetLines,
 } from "@/lib/quotes/saved-sheet-line";
 import {
   addedSheetsNotes,
   mergeSheetLinesIntoQuote,
+  replaceWorkbookLineWithSheets,
+  replacedWorkbookLineNotes,
   quoteStructureNumbers,
   sheetsNotOnQuote,
   type SavedSheetChoice,
 } from "@/lib/quotes/quote-add-sheets";
+import { isWorkbookStructureLine } from "@/lib/quotes/workbook-line-quick-build";
 import type { StagedStockProduct } from "@/components/quotes/stock-product-picker";
 import type { ProductTaxonomyCategory } from "@/lib/product-taxonomy";
 import type { RingBuilderConfig } from "@/lib/ring-builder-settings";
@@ -92,10 +94,7 @@ import {
   mergeWorkbookLineItems,
   readWorkbookApplyPayload,
   readWorkbookSession,
-  writeWorkbookSession,
-  type QuoteFormWorkbookSnapshot,
 } from "@/lib/quotes/structure-workbook";
-import { clearRectWorkbookSession } from "@/lib/quotes/rect-structure-workbook";
 import type { QuotePipeProductOption } from "@/lib/quotes/types";
 import type {
   PipeQuoteProductType,
@@ -113,7 +112,6 @@ import {
 } from "@/components/quotes/quote-form/line-item-ops";
 import {
   buildQuoteLineItemsInput,
-  buildWorkbookReturnPath,
   createDefaultCustomStructureRow,
   createLineId,
   productMeasureInputValue,
@@ -376,9 +374,8 @@ export function QuoteForm({
       DEFAULT_QUOTE_CUSTOMER_NAME,
   );
   const [jobId, setJobId] = useState(initialValues?.jobId ?? initialJob?.id ?? "");
-  const [selectedJobLabel, setSelectedJobLabel] = useState(
-    initialJob?.label ?? "",
-  );
+  // Only the old workbook screens read this back (their return trip).
+  const [, setSelectedJobLabel] = useState(initialJob?.label ?? "");
   // Both are the job's own values once a job is picked; a quote saved before
   // every quote needed a job still shows what was typed on it.
   const [jobNumber, setJobNumber] = useState(
@@ -652,6 +649,9 @@ export function QuoteForm({
   const [savedSheets, setSavedSheets] = useState<SavedSheetChoice[]>([]);
   const [savedSheetsVersion, setSavedSheetsVersion] = useState(0);
   const [quickBuildOpen, setQuickBuildOpen] = useState(false);
+  // An old workbook structure line being redone in Quick Build.
+  const [workbookLineEdit, setWorkbookLineEdit] =
+    useState<EditableQuoteLineItem | null>(null);
   const [sheetPickerOpen, setSheetPickerOpen] = useState(false);
   const [addingSheets, setAddingSheets] = useState(false);
   const [addSheetsError, setAddSheetsError] = useState<string | null>(null);
@@ -732,15 +732,60 @@ export function QuoteForm({
     setSheetPickerOpen(false);
   }
 
+  /**
+   * Puts freshly saved sheets where the old workbook line was. Returns what
+   * went wrong, or null.
+   */
+  async function replaceWorkbookLine(
+    old: EditableQuoteLineItem,
+    sheetIds: string[],
+  ): Promise<string | null> {
+    let result: Awaited<ReturnType<typeof loadQuoteLinesForSheets>>;
+    try {
+      result = await loadQuoteLinesForSheets({
+        jobId,
+        sheetIds,
+        priceListId: priceListId || null,
+      });
+    } catch (error) {
+      return describeActionFailure(error, "Could not load the saved sheets.");
+    }
+    if (isActionError(result)) {
+      return result.error;
+    }
+    const incoming = result.lineItems;
+    const replaced = replaceWorkbookLineWithSheets(
+      storedLineItemsRef.current,
+      old.id,
+      incoming,
+    );
+    setLineItems(
+      (current) =>
+        replaceWorkbookLineWithSheets(current, old.id, incoming).lineItems,
+    );
+    setLinesNote(replacedWorkbookLineNotes(replaced, old.item, jobNumber));
+    setFlashMessage(null);
+    setIsDirty(true);
+    return null;
+  }
+
+  function closeQuickBuild() {
+    setQuickBuildOpen(false);
+    setWorkbookLineEdit(null);
+  }
+
   async function handleQuickBuildSaved(
     sheets: OneOffCreatedSheet[],
     complete: boolean,
   ) {
-    const error = await addSheetsToQuote(sheets.map((sheet) => sheet.id));
+    const sheetIds = sheets.map((sheet) => sheet.id);
+    const error = workbookLineEdit
+      ? await replaceWorkbookLine(workbookLineEdit, sheetIds)
+      : await addSheetsToQuote(sheetIds);
     // The job has new saved sheets either way.
     setSavedSheetsVersion((version) => version + 1);
     if (error) {
-      setQuickBuildOpen(false);
+      closeQuickBuild();
       showFlash(
         "error",
         `${sheets.length === 1 ? "The drill sheet was" : `The ${sheets.length} drill sheets were`} saved on the job, but could not be put on this quote: ${error} Use Add Saved Sheets to add ${sheets.length === 1 ? "it" : "them"}.`,
@@ -748,7 +793,7 @@ export function QuoteForm({
       return;
     }
     if (complete) {
-      setQuickBuildOpen(false);
+      closeQuickBuild();
     }
   }
 
@@ -826,6 +871,14 @@ export function QuoteForm({
 
   const editStructureLine = useCallback(
     (line: EditableQuoteLineItem) => {
+      if (isWorkbookStructureLine(line)) {
+        if (!jobId) {
+          setFlashMessage({ type: "error", text: QUOTE_NEEDS_JOB_MESSAGE });
+          return;
+        }
+        setWorkbookLineEdit(line);
+        return;
+      }
       if (!isSavedSheetLine(line)) {
         openEditCustomStructureLine(line);
         return;
@@ -846,7 +899,7 @@ export function QuoteForm({
         activeSheetId: sheet.id,
       });
     },
-    [openEditCustomStructureLine, setSheetEdit],
+    [jobId, openEditCustomStructureLine, setSheetEdit],
   );
 
   async function handleSheetEditSaved(
@@ -1211,71 +1264,6 @@ export function QuoteForm({
     setPipeModalType(null);
   }
 
-  function buildWorkbookFormSnapshot(): QuoteFormWorkbookSnapshot {
-    return {
-      customerId,
-      customerName,
-      customerLocked,
-      jobId,
-      jobBidderId,
-      selectedJobLabel,
-      jobNumber,
-      projectName,
-      scopeLabel,
-      projectAddress,
-      contactId,
-      contactName,
-      contactEmail,
-      contactPhone,
-      contactTitle,
-    };
-  }
-
-  function openStructureWorkbook() {
-    const returnPath = buildWorkbookReturnPath({
-      quoteId,
-      jobId,
-      customerId,
-      jobBidderId,
-    });
-    const workbookPath = quoteId
-      ? `/quotes/${quoteId}/edit/structures`
-      : "/quotes/new/structures";
-
-    writeWorkbookSession(quoteId, {
-      rows: [],
-      returnPath,
-      pendingLineItems: withoutSavedSheetLines(lineItems),
-      pendingFormState: buildWorkbookFormSnapshot(),
-    });
-
-    router.push(workbookPath);
-  }
-
-  function openRectStructureWorkbook() {
-    const returnPath = buildWorkbookReturnPath({
-      quoteId,
-      jobId,
-      customerId,
-      jobBidderId,
-    });
-    const workbookPath = quoteId
-      ? `/quotes/${quoteId}/edit/rect-structures`
-      : "/quotes/new/rect-structures";
-
-    // Shared stash: the rect workbook reads pendingLineItems/returnPath from
-    // here and keeps its own rows under a separate key, reseeded per visit.
-    writeWorkbookSession(quoteId, {
-      rows: [],
-      returnPath,
-      pendingLineItems: withoutSavedSheetLines(lineItems),
-      pendingFormState: buildWorkbookFormSnapshot(),
-    });
-    clearRectWorkbookSession(quoteId);
-
-    router.push(workbookPath);
-  }
-
   function addLineItem(line: EditableQuoteLineItem) {
     setLineItems((current) =>
       renumberLineItems([...current, { ...line, lineNumber: current.length + 1 }]),
@@ -1462,14 +1450,15 @@ export function QuoteForm({
         ) : null}
     </div>
 
-    {quickBuildOpen && jobId ? (
+    {(quickBuildOpen || workbookLineEdit) && jobId ? (
       <QuoteQuickBuild
         jobId={jobId}
         priceListId={priceListId || null}
         quoteLabel={quoteNumber ? `quote ${quoteNumber}` : "this new quote"}
         quoteStructureNumbers={[...quoteStructureNumbers(lineItems)]}
+        workbookLine={workbookLineEdit}
         onSheetsSaved={handleQuickBuildSaved}
-        onClose={() => setQuickBuildOpen(false)}
+        onClose={closeQuickBuild}
       />
     ) : null}
 
@@ -1600,8 +1589,6 @@ export function QuoteForm({
               setAddSheetsError(null);
               setSheetPickerOpen(true);
             }}
-            onOpenStructureWorkbook={openStructureWorkbook}
-            onOpenRectStructureWorkbook={openRectStructureWorkbook}
             onAddCategoryLine={addCategoryLine}
             onAddNoteLine={addNoteLine}
             onAddPageBreakLine={addPageBreakLine}

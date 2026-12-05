@@ -13,6 +13,8 @@ import {
 } from "@/components/quotes/one-off/one-off-drill-sheets";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { describeActionFailure, isActionError } from "@/lib/action-result";
+import type { EditableQuoteLineItem } from "@/lib/quotes/types";
+import { quickBuildSeedForLine } from "@/lib/quotes/workbook-line-quick-build";
 
 /**
  * Quote form → Quick Build: the job's Quick Build screen (setup strip,
@@ -20,12 +22,17 @@ import { describeActionFailure, isActionError } from "@/lib/action-result";
  * form underneath keeps everything typed on it. "Save and Add to Quote"
  * saves the drill sheets on the job and hands them to the quote; going back
  * adds nothing.
+ *
+ * With `workbookLine` it opens on that old workbook structure line instead
+ * of an empty setup: the line's numbers fill a row, and saving puts the new
+ * Quick Build line in the old line's place (the quote form does that part).
  */
 export function QuoteQuickBuild({
   jobId,
   priceListId,
   quoteLabel,
   quoteStructureNumbers,
+  workbookLine = null,
   onSheetsSaved,
   onClose,
 }: {
@@ -36,6 +43,8 @@ export function QuoteQuickBuild({
   quoteLabel: string;
   /** Structure numbers the quote's lines use, so new rows don't repeat one. */
   quoteStructureNumbers: string[];
+  /** An old workbook structure line of the quote to redo here. */
+  workbookLine?: EditableQuoteLineItem | null;
   onSheetsSaved: (
     sheets: OneOffCreatedSheet[],
     complete: boolean,
@@ -103,6 +112,50 @@ export function QuoteQuickBuild({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data]);
 
+  // The old line's own number is free for its row: the row takes its place.
+  const seedJob = useMemo(() => {
+    if (!fixedJob || !workbookLine) {
+      return fixedJob;
+    }
+    const own = workbookLine.item.trim().toLowerCase();
+    const onJob = new Set(
+      (data?.job.structureNumbers ?? []).map((number) =>
+        number.trim().toLowerCase(),
+      ),
+    );
+    return {
+      ...fixedJob,
+      structureNumbers: fixedJob.structureNumbers.filter(
+        (number) =>
+          number.trim().toLowerCase() !== own || onJob.has(own),
+      ),
+    };
+  }, [data, fixedJob, workbookLine]);
+
+  const seed = useMemo(() => {
+    if (!data || !fixedJob || !workbookLine) {
+      return null;
+    }
+    return quickBuildSeedForLine(workbookLine, {
+      takenNumbers: fixedJob.structureNumbers,
+      rectOpeningSizes: data.rectOptions.openingSizes,
+    });
+    // The line is read once, when the screen opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, fixedJob]);
+  const initial = useMemo(
+    () =>
+      seed
+        ? {
+            shapeChoice: seed.shape,
+            circular: seed.circular,
+            rect: seed.rect,
+          }
+        : null,
+    [seed],
+  );
+  const lineLabel = workbookLine?.item.trim() || "this structure";
+
   const forQuote = useMemo<OneOffForQuote>(
     () => ({ actionsSlot, onSheetsSaved, onUnsavedChange: setUnsaved }),
     [actionsSlot, onSheetsSaved],
@@ -113,10 +166,15 @@ export function QuoteQuickBuild({
     if (
       unsaved &&
       !(await confirm({
-        title: "Go back without adding?",
-        message:
-          "The rows typed here are not saved. Going back to the quote loses them.",
-        confirmLabel: "Go Back, Add Nothing",
+        title: workbookLine
+          ? `Go back without changing ${lineLabel}?`
+          : "Go back without adding?",
+        message: workbookLine
+          ? `Nothing typed here is saved. ${workbookLine.item.trim() || "The line"} stays on the quote as it is.`
+          : "The rows typed here are not saved. Going back to the quote loses them.",
+        confirmLabel: workbookLine
+          ? "Go Back, Change Nothing"
+          : "Go Back, Add Nothing",
         cancelLabel: "Stay Here",
         variant: "danger",
       }))
@@ -143,14 +201,17 @@ export function QuoteQuickBuild({
             id="quote-quick-build-title"
             className="text-sm font-semibold text-slate-900"
           >
-            Quick Build for {quoteLabel}
+            {workbookLine
+              ? `${lineLabel} in Quick Build, for ${quoteLabel}`
+              : `Quick Build for ${quoteLabel}`}
           </h2>
           <p className="text-2xs text-slate-600">
             {data
               ? `${data.job.jobNumber} — ${data.job.projectName}. `
               : ""}
-            Save and Add to Quote saves the drill sheets on the job and puts
-            them on the quote with their castings.
+            {workbookLine
+              ? `Save and Add to Quote saves the drill sheet on the job and puts it on the quote in place of the old ${lineLabel} line.`
+              : "Save and Add to Quote saves the drill sheets on the job and puts them on the quote with their castings."}
           </p>
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-3">
@@ -159,7 +220,9 @@ export function QuoteQuickBuild({
             onClick={() => void goBack()}
             className="rounded-lg btn-plain px-3 py-2 text-xs font-semibold"
           >
-            Back to Quote, Add Nothing
+            {workbookLine
+              ? "Back to Quote, Change Nothing"
+              : "Back to Quote, Add Nothing"}
           </button>
           <div
             ref={setActionsSlot}
@@ -173,19 +236,38 @@ export function QuoteQuickBuild({
           <p className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-800">
             {loadError}
           </p>
-        ) : !data || !fixedJob ? (
+        ) : !data || !fixedJob || !seedJob ? (
           <p className="text-xs text-slate-600">Opening Quick Build…</p>
         ) : (
-          <OneOffDrillSheets
-            circularOptions={data.circularOptions}
-            rectOptions={data.rectOptions}
-            drafts={[]}
-            resume={null}
-            mount={mount}
-            fixedJob={fixedJob}
-            forQuote={forQuote}
-            prices={data.prices}
-          />
+          <div className="space-y-4">
+            {seed ? (
+              <div
+                data-workbook-line-notes
+                className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900"
+              >
+                <p className="font-semibold">
+                  {lineLabel} was built in the old workbook. Its numbers are
+                  in the {seed.rowNumbers.length === 1 ? "row" : "rows"} below.
+                </p>
+                {seed.notes.map((note) => (
+                  <p key={note} className="mt-1">
+                    {note}
+                  </p>
+                ))}
+              </div>
+            ) : null}
+            <OneOffDrillSheets
+              circularOptions={data.circularOptions}
+              rectOptions={data.rectOptions}
+              drafts={[]}
+              resume={null}
+              mount={mount}
+              fixedJob={seedJob}
+              forQuote={forQuote}
+              prices={data.prices}
+              initial={initial}
+            />
+          </div>
         )}
       </div>
     </div>,
