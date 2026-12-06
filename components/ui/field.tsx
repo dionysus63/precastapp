@@ -16,6 +16,10 @@ import type { ReactNode } from "react";
  *      (a price list name) is said once, in the title.
  *   4. A group that is one big text box (Notes) gets the bold title and no
  *      line.
+ *   5. Cards sit side by side when both fit and drop under each other when
+ *      they do not. Wrap a form's cards in <FieldCards> and give each card
+ *      `fieldCardClassName(size)`. Cards on one row share its width and are
+ *      the same height. Keep the reading order: left to right, then down.
  *
  * Use:
  *
@@ -75,6 +79,45 @@ export const fieldGroupTitleClassName = `${fieldGroupTitleBaseClassName} mb-2.5 
 
 /** The title of a group that is one big text box (Notes): no line. */
 export const fieldGroupTitlePlainClassName = `${fieldGroupTitleBaseClassName} mb-1.5`;
+
+/**
+ * How much of a row a card asks for before it is allowed to sit beside
+ * another card. Whatever is left on the row is shared out, so a row of cards
+ * always ends at the right edge.
+ *
+ *   narrow  352px  a few short fields
+ *   medium  576px  a long dropdown, or two groups
+ *   wide    832px  several groups in a line
+ *   full    always a row of its own
+ */
+export type FieldCardSize = "narrow" | "medium" | "wide" | "full";
+
+const fieldCardSizeClassName: Record<FieldCardSize, string> = {
+  narrow: "flex-[1_1_22rem]",
+  medium: "flex-[1_1_36rem]",
+  wide: "flex-[1_1_52rem]",
+  full: "basis-full",
+};
+
+/** Classes for a card (SectionCard `className`) inside <FieldCards>. */
+export function fieldCardClassName(size: FieldCardSize): string {
+  return `min-w-0 max-w-full ${fieldCardSizeClassName[size]}`;
+}
+
+/** The cards of one form: side by side when they fit, else stacked. */
+export function FieldCards({
+  children,
+  className = "",
+}: {
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <div className={`flex flex-wrap items-stretch gap-3 ${className}`}>
+      {children}
+    </div>
+  );
+}
 
 /** The groups of one card, flowing from the left and wrapping. */
 export function FieldGroups({

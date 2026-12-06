@@ -8,6 +8,8 @@ type SectionCardProps = {
   noPadding?: boolean;
   /** Anchor id so in-page links can scroll to this card. */
   id?: string;
+  /** Extra classes for the card itself, e.g. its share of a row of cards. */
+  className?: string;
 };
 
 export function SectionCard({
@@ -18,11 +20,12 @@ export function SectionCard({
   children,
   noPadding = false,
   id,
+  className = "",
 }: SectionCardProps) {
   return (
     <section
       id={id}
-      className="overflow-hidden rounded-xl border border-slate-200/80 bg-white shadow-sm scroll-mt-4"
+      className={`overflow-hidden rounded-xl border border-slate-200/80 bg-white shadow-sm scroll-mt-4 ${className}`}
     >
       <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-4 py-3">
         <div>

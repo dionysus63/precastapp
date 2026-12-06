@@ -38,8 +38,8 @@ Only use Read/Grep/Glob directly when:
 # Form fields: fitted boxes
 
 Every form uses one layout, picked by Nick on 2026-12-06. The pieces live in
-`components/ui/field.tsx` (`FieldGroups`, `FieldGroup`, `FieldRow`, `Field`,
-`fieldBoxClassName`); read its header comment before building or changing a
+`components/ui/field.tsx` (`FieldCards`, `FieldGroups`, `FieldGroup`,
+`FieldRow`, `Field`, `fieldBoxClassName`, `fieldCardClassName`); read its header comment before building or changing a
 form. `components/structures/structure-template-form.tsx` is the reference
 screen.
 
@@ -51,6 +51,10 @@ screen.
 - Fields flow from the left and wrap. Related fields go under a bold group
   title with a thin line; what the group shares (a price list name) is said
   once, in the title. A group that is one big text box (Notes) has no line.
+- Cards sit side by side when both fit and drop under each other when they
+  do not: wrap a form's cards in `FieldCards` and give each `SectionCard`
+  `className={fieldCardClassName(size)}` (`narrow`, `medium`, `wide`, `full`).
+  Cards on a row share its width and height. Keep the reading order.
 - Forms written before this rule still use `structureInputClassName` /
   `inputClassName`. Convert a form when you are asked to or when you rework
   it; do not mix the two layouts inside one card.
