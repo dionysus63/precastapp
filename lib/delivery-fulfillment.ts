@@ -27,6 +27,7 @@ import { richTextToPlainText } from "@/lib/rich-text";
 import {
   createDiscountRuleLookup,
   isQuoteDiscountBasis,
+  structureTemplateIdFromConfig,
   type QuoteDiscountBasis,
 } from "@/lib/pricing/line-discount";
 import { quoteLineLoadPrice } from "@/lib/pricing/load-price";
@@ -882,6 +883,7 @@ async function loadQuoteFulfillmentContext(client: DbClient, quoteId: string) {
               status: true,
               description: true,
               structureNumber: true,
+              structureTemplateId: true,
               weight: true,
               pieces: {
                 orderBy: { sortOrder: "asc" },
@@ -1126,9 +1128,10 @@ async function buildFulfillmentFromContext(
     ]),
   );
 
-  // How each line bills by the way a load leaves: a line on its group's
-  // standard discount takes the delivered or the pickup discount; an awarded
-  // price, a structure or a service bills as quoted either way.
+  // How each line bills by the way a load leaves: a line on the standard
+  // discount of its group, or of its template for a structure, takes the
+  // delivered or the pickup discount; an awarded price or a service bills as
+  // quoted either way.
   const discountPricing = await loadDiscountPricingForProducts(
     quote.lineItems
       .map((line) => line.productId)
@@ -1152,6 +1155,9 @@ async function buildFulfillmentFromContext(
       productId: line.productId,
       galleyFamilyCode: line.galleyFamilyCode,
       isDrainRing: isQuoteLineDrainRing(line),
+      structureTemplateId:
+        line.jobStructure?.structureTemplateId ??
+        structureTemplateIdFromConfig(line.structureConfigJson),
       unitPrice: quotedUnitPrice,
       listPrice: line.listPrice != null ? Number(line.listPrice) : null,
       discountPercent:

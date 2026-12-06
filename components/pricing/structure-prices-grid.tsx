@@ -76,7 +76,8 @@ export function StructurePricesGrid({
     <div className="space-y-4">
       <p className="max-w-4xl text-xs text-slate-600">
         The numbers a drill sheet uses to work out a structure&apos;s price, and what a ring
-        costs per foot.
+        costs per foot. A template&apos;s two discounts are what its structures start with on a
+        quote, delivered or picked up, and are the same on every price list.
         {fallbackListName
           ? ` A gray number comes from ${fallbackListName}, the default list, until this list has its own.`
           : ""}
@@ -107,7 +108,10 @@ export function StructurePricesGrid({
   );
 }
 
-/** A value as its box shows it: prices with cents, feet without trailing zeros. */
+/**
+ * A value as its box shows it: prices with cents, feet without trailing
+ * zeros, a discount as its percentage.
+ */
 function boxText(column: StructurePriceColumn, value: string | null | undefined): string {
   if (value == null) {
     return "";
@@ -140,9 +144,9 @@ function targetValues(
   const values: Record<string, string | null> = {};
   for (const column of STRUCTURE_PRICE_TABLES[table].columns) {
     values[column.key] =
-      column.kind === "feet"
-        ? resolved.shared[column.key]
-        : (resolved.prices?.[column.key] ?? null);
+      column.kind === "price"
+        ? (resolved.prices?.[column.key] ?? null)
+        : resolved.shared[column.key];
   }
   return { ok: true, values };
 }
@@ -518,13 +522,17 @@ function StructurePriceSheet({
                               value == null && inherited != null ? "text-slate-400" : ""
                             }`}
                           >
-                            {column.kind === "feet"
-                              ? boxText(column, value)
-                              : value != null
-                                ? formatUsd(value)
-                                : inherited != null
-                                  ? formatUsd(inherited)
-                                  : ""}
+                            {column.kind === "percent"
+                              ? value != null
+                                ? `${value}%`
+                                : ""
+                              : column.kind === "feet"
+                                ? boxText(column, value)
+                                : value != null
+                                  ? formatUsd(value)
+                                  : inherited != null
+                                    ? formatUsd(inherited)
+                                    : ""}
                           </td>
                         );
                       }

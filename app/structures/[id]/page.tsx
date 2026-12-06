@@ -17,6 +17,7 @@ import {
 } from "@/components/structures/price-list-switcher";
 import { prisma } from "@/lib/prisma";
 import { listPriceListOptions } from "@/lib/price-list-service";
+import { formatDiscountPercent } from "@/lib/pricing/discount-groups";
 
 import { BackButton } from "@/components/dashboard/back-button";
 type EditStructureTemplatePageProps = {
@@ -152,6 +153,13 @@ export default async function EditStructureTemplatePage({
     rectBaseSlabPrice: rectPriceEntry
       ? String(rectPriceEntry.baseSlabPrice)
       : "",
+    // 0 shows as an empty box: no discount.
+    deliveredDiscountPercent: template.deliveredDiscountPercent.isZero()
+      ? ""
+      : formatDiscountPercent(template.deliveredDiscountPercent),
+    pickupDiscountPercent: template.pickupDiscountPercent.isZero()
+      ? ""
+      : formatDiscountPercent(template.pickupDiscountPercent),
     sheetPdfId: template.sheetPdfId ?? "",
     status: template.status as "ACTIVE" | "INACTIVE",
     notes: template.notes ?? "",

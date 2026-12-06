@@ -209,7 +209,8 @@ export function DiscountRulesGrid({ rates, productCounts, canEdit }: DiscountRul
       </div>
       <p className="max-w-3xl text-xs text-slate-500">
         Percent off list price. Blank means no discount. The same discounts apply to every
-        price list.
+        price list. A manhole or catch basin is in none of these groups: it takes the two
+        discounts of its template, on the Structures tab.
       </p>
     </div>
   );

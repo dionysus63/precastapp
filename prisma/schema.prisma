@@ -631,6 +631,12 @@ model StructureTemplate {
   /// wall pricing even when the structure is only 2' tall). Wall/slab prices
   /// live in RectTemplatePriceListEntry, per price list.
   rectMinPricingHeightFeet    Decimal?                @db.Decimal(6, 2)
+  /// The standard discount off list price for this template's structures,
+  /// as a percent (10 = 10%): one when the company delivers the load, one
+  /// when the customer picks it up. Both shapes; the same on every price
+  /// list, like DiscountRule. 0 = no discount.
+  deliveredDiscountPercent    Decimal                 @default(0) @db.Decimal(5, 2)
+  pickupDiscountPercent       Decimal                 @default(0) @db.Decimal(5, 2)
   /// Legacy: the Sheet PDF Set this template used before Sheet PDFs. Not read
   /// or written any more; kept so a rolled-back deploy still finds its sets.
   rectPdfSetId                String?

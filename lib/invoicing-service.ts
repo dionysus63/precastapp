@@ -16,6 +16,7 @@ import { computeMoneyTotals } from "@/lib/money";
 import {
   createDiscountRuleLookup,
   isQuoteDiscountBasis,
+  structureTemplateIdFromConfig,
   type DiscountRuleLookup,
   type QuoteDiscountBasis,
 } from "@/lib/pricing/line-discount";
@@ -158,6 +159,7 @@ function quoteLinePriceForLoad(
       productId: quoteLine.productId,
       galleyFamilyCode: quoteLine.galleyFamilyCode,
       isDrainRing: quoteLine.isDrainRing,
+      structureTemplateId: quoteLine.structureTemplateId,
       unitPrice: Number(quoteLine.unitPrice),
       listPrice: quoteLine.listPrice != null ? Number(quoteLine.listPrice) : null,
       discountPercent:
@@ -438,6 +440,8 @@ type QuoteLinePricing = {
   isDrainRing: boolean;
   productId: string | null;
   galleyFamilyCode: string | null;
+  /** The template of the line's structure; null for anything else. */
+  structureTemplateId: string | null;
   /** How the line's quote was priced: delivered or picked up. */
   quoteBasis: QuoteDiscountBasis;
 };
@@ -494,6 +498,8 @@ async function preloadUnitPriceLookups(
             isDrainRing: true,
             productId: true,
             galleyFamilyCode: true,
+            structureConfigJson: true,
+            jobStructure: { select: { structureTemplateId: true } },
             quote: { select: { discountBasis: true } },
           },
         })
@@ -543,6 +549,9 @@ async function preloadUnitPriceLookups(
           isDrainRing: line.isDrainRing,
           productId: line.productId,
           galleyFamilyCode: line.galleyFamilyCode,
+          structureTemplateId:
+            line.jobStructure?.structureTemplateId ??
+            structureTemplateIdFromConfig(line.structureConfigJson),
           quoteBasis: isQuoteDiscountBasis(line.quote.discountBasis)
             ? line.quote.discountBasis
             : "DELIVERED",

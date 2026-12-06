@@ -69,7 +69,7 @@ export function PickupPricingCard({
   return (
     <SectionCard
       title="Pickup pricing"
-      description="Customer pickup — the quote's delivery charges stay off this ticket. A line on its group's standard discount bills at the pickup discount; an awarded price stays as quoted. Type a price to bill a line at something else."
+      description="Customer pickup — the quote's delivery charges stay off this ticket. A line on its standard discount bills at the pickup discount; an awarded price stays as quoted. Type a price to bill a line at something else."
     >
       {(() => {
         const pricedLines = lines.filter(

@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import {
   STRUCTURE_PRICE_TABLE_KEYS,
   resolveStructurePriceRow,
+  templateDiscountValue,
   type StructurePriceRow,
   type StructurePriceTableKey,
   type StructurePriceTables,
@@ -64,6 +65,25 @@ function splitEntries<Entry extends { priceListId: string }>(
   return { own, fallback };
 }
 
+/** A template's two discounts as its row holds them (null = none). */
+function templateDiscountValues(template: {
+  deliveredDiscountPercent: Prisma.Decimal;
+  pickupDiscountPercent: Prisma.Decimal;
+}): Record<string, string | null> {
+  return {
+    deliveredDiscountPercent: templateDiscountValue(template.deliveredDiscountPercent),
+    pickupDiscountPercent: templateDiscountValue(template.pickupDiscountPercent),
+  };
+}
+
+/** The template columns for the two discounts a row was saved with. */
+function templateDiscountData(shared: Record<string, string | null>) {
+  return {
+    deliveredDiscountPercent: decimal(shared.deliveredDiscountPercent ?? "0"),
+    pickupDiscountPercent: decimal(shared.pickupDiscountPercent ?? "0"),
+  };
+}
+
 async function loadRoundTemplateRows(
   priceListId: string,
   fallbackId: string | null,
@@ -76,6 +96,8 @@ async function loadRoundTemplateRows(
       id: true,
       name: true,
       agencyStandard: true,
+      deliveredDiscountPercent: true,
+      pickupDiscountPercent: true,
       diameters: {
         orderBy: [{ sortOrder: "asc" }, { insideDiameterFeet: "asc" }],
         take: 1,
@@ -112,6 +134,7 @@ async function loadRoundTemplateRows(
       values: {
         wallPricePerFoot: ownEntry ? money(ownEntry.wallPricePerFoot) : null,
         basePrice: ownEntry ? money(ownEntry.basePrice) : null,
+        ...templateDiscountValues(template),
       },
       inherited: fallbackEntry
         ? {
@@ -139,6 +162,8 @@ async function loadRectTemplateRows(
       topSlabThicknessInches: true,
       baseSlabThicknessInches: true,
       rectMinPricingHeightFeet: true,
+      deliveredDiscountPercent: true,
+      pickupDiscountPercent: true,
     },
   });
   const entries = await client.rectTemplatePriceListEntry.findMany({
@@ -167,6 +192,7 @@ async function loadRectTemplateRows(
           template.rectMinPricingHeightFeet != null
             ? money(template.rectMinPricingHeightFeet)
             : null,
+        ...templateDiscountValues(template),
       },
       inherited: fallbackEntry
         ? {
@@ -333,6 +359,10 @@ async function writeRow(
 ): Promise<void> {
   switch (table) {
     case "roundTemplates": {
+      await tx.structureTemplate.update({
+        where: { id: rowId },
+        data: templateDiscountData(shared),
+      });
       if (!prices) {
         await tx.circularTemplatePriceListEntry.deleteMany({
           where: { priceListId, templateId: rowId },
@@ -358,6 +388,7 @@ async function writeRow(
             shared.minPricingHeightFeet != null
               ? decimal(shared.minPricingHeightFeet)
               : null,
+          ...templateDiscountData(shared),
         },
       });
       if (!prices) {

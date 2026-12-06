@@ -77,6 +77,9 @@ export type StructureTemplateFormValue = {
   rectMinPricingHeightFeet: string;
   rectTopSlabPrice: string;
   rectBaseSlabPrice: string;
+  /** The template's standard discounts, in percent; blank = none. */
+  deliveredDiscountPercent?: string;
+  pickupDiscountPercent?: string;
   /** Rectangular only: default top-slab access opening structures inherit. */
   rectTopSlabOpeningLengthInches: string;
   rectTopSlabOpeningWidthInches: string;
@@ -276,6 +279,12 @@ export function StructureTemplateForm({
   const [rectBaseSlabPrice, setRectBaseSlabPrice] = useState(
     initial.rectBaseSlabPrice,
   );
+  const [deliveredDiscountPercent, setDeliveredDiscountPercent] = useState(
+    initial.deliveredDiscountPercent ?? "",
+  );
+  const [pickupDiscountPercent, setPickupDiscountPercent] = useState(
+    initial.pickupDiscountPercent ?? "",
+  );
   const [rectTopSlabOpeningLengthInches, setRectTopSlabOpeningLengthInches] =
     useState(initial.rectTopSlabOpeningLengthInches);
   const [rectTopSlabOpeningWidthInches, setRectTopSlabOpeningWidthInches] =
@@ -377,6 +386,8 @@ export function StructureTemplateForm({
       rectMinPricingHeightFeet: rectMinPricingHeightFeet || null,
       rectTopSlabPrice: rectTopSlabPrice || null,
       rectBaseSlabPrice: rectBaseSlabPrice || null,
+      deliveredDiscountPercent,
+      pickupDiscountPercent,
       rectTopSlabOpeningLengthInches: rectTopSlabOpeningLengthInches || null,
       rectTopSlabOpeningWidthInches: rectTopSlabOpeningWidthInches || null,
       rectTopSlabOpeningSide,
@@ -417,6 +428,8 @@ export function StructureTemplateForm({
     rectMinPricingHeightFeet,
     rectTopSlabPrice,
     rectBaseSlabPrice,
+    deliveredDiscountPercent,
+    pickupDiscountPercent,
     rectTopSlabOpeningLengthInches,
     rectTopSlabOpeningWidthInches,
     rectTopSlabOpeningSide,
@@ -1094,6 +1107,44 @@ export function StructureTemplateForm({
               </div>
             </>
           ) : null}
+          <div>
+            <label
+              htmlFor="template-delivered-discount"
+              className="block text-xs font-medium text-slate-700"
+            >
+              Delivered Discount (%)
+            </label>
+            <input
+              id="template-delivered-discount"
+              type="number"
+              min="0"
+              max="100"
+              step="0.01"
+              value={deliveredDiscountPercent}
+              onChange={(e) => setDeliveredDiscountPercent(e.target.value)}
+              placeholder="0"
+              className={structureInputClassName}
+            />
+          </div>
+          <div>
+            <label
+              htmlFor="template-pickup-discount"
+              className="block text-xs font-medium text-slate-700"
+            >
+              Picked Up Discount (%)
+            </label>
+            <input
+              id="template-pickup-discount"
+              type="number"
+              min="0"
+              max="100"
+              step="0.01"
+              value={pickupDiscountPercent}
+              onChange={(e) => setPickupDiscountPercent(e.target.value)}
+              placeholder="0"
+              className={structureInputClassName}
+            />
+          </div>
           <div data-template-castings>
             <label
               htmlFor="template-casting-1"

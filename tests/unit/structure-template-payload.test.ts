@@ -200,3 +200,46 @@ describe("size and slabs are locked while drill sheets use the template", () => 
     ).not.toThrow();
   });
 });
+
+describe("parseTemplateData template discounts", () => {
+  const RECT = {
+    ...BASE,
+    rectSizes: [{ insideLengthInches: "48", insideWidthInches: "30" }],
+  };
+  const MANHOLE = { ...ROUND, diameters: [{ insideDiameterFeet: "4" }] };
+
+  it("takes a delivered and a picked up discount on both shapes", () => {
+    for (const data of [RECT, MANHOLE]) {
+      const payload = parseTemplateData({
+        ...data,
+        deliveredDiscountPercent: "10",
+        pickupDiscountPercent: "12.5%",
+      });
+      expect(payload.deliveredDiscountPercent).toBe("10");
+      expect(payload.pickupDiscountPercent).toBe("12.5");
+    }
+  });
+
+  it("reads a blank or missing discount as none", () => {
+    const blank = parseTemplateData({
+      ...RECT,
+      deliveredDiscountPercent: "",
+      pickupDiscountPercent: null,
+    });
+    expect(blank.deliveredDiscountPercent).toBe("0");
+    expect(blank.pickupDiscountPercent).toBe("0");
+    // The template spreadsheet import sends neither field.
+    const missing = parseTemplateData(MANHOLE);
+    expect(missing.deliveredDiscountPercent).toBe("0");
+    expect(missing.pickupDiscountPercent).toBe("0");
+  });
+
+  it("names the box when a discount cannot be read", () => {
+    expect(() =>
+      parseTemplateData({ ...RECT, deliveredDiscountPercent: "ten" }),
+    ).toThrow(/^Delivered discount: /);
+    expect(() =>
+      parseTemplateData({ ...MANHOLE, pickupDiscountPercent: "140" }),
+    ).toThrow(/^Picked up discount: .*more than 100%/);
+  });
+});
