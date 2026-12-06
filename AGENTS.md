@@ -35,6 +35,26 @@ Only use Read/Grep/Glob directly when:
 - After modifying code files, run `graphify update .` to keep the graph current
   (AST-only, no API cost)
 
+# Form fields: fitted boxes
+
+Every form uses one layout, picked by Nick on 2026-12-06. The pieces live in
+`components/ui/field.tsx` (`FieldGroups`, `FieldGroup`, `FieldRow`, `Field`,
+`fieldBoxClassName`); read its header comment before building or changing a
+form. `components/structures/structure-template-form.tsx` is the reference
+screen.
+
+- A box is only as wide as what goes in it: pick a size (`xs` 64px for short
+  numbers, `sm` money, `md`, `lg`, `xl`, `wide`, `full` for notes). Never lay
+  inputs out in equal columns (`grid-cols-4` and the like).
+- The unit sits beside the box (`prefix="$"`, `suffix="%"`, `suffix="in"`),
+  not in the label.
+- Fields flow from the left and wrap. Related fields go under a bold group
+  title with a thin line; what the group shares (a price list name) is said
+  once, in the title. A group that is one big text box (Notes) has no line.
+- Forms written before this rule still use `structureInputClassName` /
+  `inputClassName`. Convert a form when you are asked to or when you rework
+  it; do not mix the two layouts inside one card.
+
 # Security posture: internal, trusted-network tool
 
 This app runs on a trusted internal LAN/VPN for a small office. It is **not**
