@@ -4,8 +4,12 @@ import { SectionCard } from "@/components/dashboard/section-card";
 import { StatusBadge } from "@/components/dashboard/status-badge";
 import { duplicateStructureTemplate } from "@/app/structures/actions";
 import { castingNameForSheet } from "@/lib/casting-by-others";
+import { standardPageWidthClassName } from "@/lib/page-width";
 import { prisma } from "@/lib/prisma";
-
+import {
+  templateDiameterLabel,
+  templateRectSizeLabel,
+} from "@/lib/structure-template-list";
 import {
   tableBodyClassName,
   tableCellBordersClassName,
@@ -15,6 +19,18 @@ import {
   tableHeaderCellClassName,
   tableRowClassName,
 } from "@/lib/table-styles";
+
+type TemplateRow = {
+  id: string;
+  name: string;
+  agencyStandard: string | null;
+  size: string;
+  casting: string;
+  active: boolean;
+};
+
+const cellClassName = `${tableCellClassName} whitespace-nowrap`;
+
 export default async function StructuresPage() {
   const [templates, pipeOpeningCount, rectOpeningCount] = await Promise.all([
     prisma.structureTemplate.findMany({
@@ -25,18 +41,49 @@ export default async function StructuresPage() {
           orderBy: { position: "asc" },
           select: { castingProduct: { select: { name: true } } },
         },
-        _count: { select: { diameters: true, rectSizes: true } },
+        diameters: {
+          orderBy: { sortOrder: "asc" },
+          select: { insideDiameterFeet: true },
+        },
+        rectSizes: {
+          orderBy: { sortOrder: "asc" },
+          select: { insideLengthInches: true, insideWidthInches: true },
+        },
       },
     }),
     prisma.pipeOpeningSize.count(),
     prisma.rectOpeningSize.count(),
   ]);
 
+  const circularRows: TemplateRow[] = [];
+  const rectRows: TemplateRow[] = [];
+  for (const template of templates) {
+    const isCircular = template.shape === "CIRCULAR";
+    (isCircular ? circularRows : rectRows).push({
+      id: template.id,
+      name: template.name,
+      agencyStandard: template.agencyStandard,
+      size: isCircular
+        ? templateDiameterLabel(template.diameters)
+        : templateRectSizeLabel(template.rectSizes),
+      casting: castingNameForSheet(
+        template.castingProduct?.name,
+        false,
+        template.extraCastings.map((extra) => ({
+          name: extra.castingProduct.name,
+        })),
+      ),
+      active: template.status === "ACTIVE",
+    });
+  }
+
   return (
-    <DashboardShell
-      title="Structures"
-    >
-      <div className="mb-4 flex flex-wrap justify-end gap-2">
+    // Full width so the two tables can sit side by side on a wide screen;
+    // the buttons keep their place at the end of the standard column.
+    <DashboardShell title="Structures" width="full">
+      <div
+        className={`${standardPageWidthClassName} mb-4 flex flex-wrap justify-end gap-2`}
+      >
         <Link
           href="/structures/pipe-openings"
           className="inline-flex items-center justify-center rounded-lg btn-plain px-4 py-2 text-xs font-semibold transition-colors"
@@ -69,101 +116,115 @@ export default async function StructuresPage() {
         </Link>
       </div>
 
-      <SectionCard
-        title="Structure Templates"
-        description={`${templates.length} template${templates.length === 1 ? "" : "s"}`}
-        noPadding
-      >
-        <div className={tableFlushWrapperClassName}>
-          <table className={tableClassName}>
-            <thead>
+      {/* One table per shape: side by side when both fit, else circular
+          first with rectangular under it. Each card is as wide as its table. */}
+      <div className="flex flex-wrap items-start gap-3">
+        <TemplatesTable
+          title="Circular Templates"
+          sizeLabel="Diameter"
+          emptyText="No circular templates yet."
+          rows={circularRows}
+        />
+        <TemplatesTable
+          title="Rectangular Templates"
+          sizeLabel="Inside Size"
+          emptyText="No rectangular templates yet."
+          rows={rectRows}
+        />
+      </div>
+    </DashboardShell>
+  );
+}
+
+function TemplatesTable({
+  title,
+  sizeLabel,
+  emptyText,
+  rows,
+}: {
+  title: string;
+  /** Heading of the size column: what a size is for this shape. */
+  sizeLabel: string;
+  emptyText: string;
+  rows: TemplateRow[];
+}) {
+  return (
+    <SectionCard
+      title={title}
+      count={rows.length}
+      noPadding
+      className="min-w-0 max-w-full"
+    >
+      <div className={tableFlushWrapperClassName}>
+        <table className={tableClassName}>
+          <thead>
+            <tr>
+              <th className={tableHeaderCellClassName}>Name</th>
+              <th className={tableHeaderCellClassName}>Agency / Standard</th>
+              <th className={tableHeaderCellClassName}>{sizeLabel}</th>
+              <th className={tableHeaderCellClassName}>Casting</th>
+              <th className={tableHeaderCellClassName}>Status</th>
+              <th className={tableHeaderCellClassName}>Actions</th>
+            </tr>
+          </thead>
+          <tbody className={tableBodyClassName}>
+            {rows.length === 0 ? (
               <tr>
-                <th className={tableHeaderCellClassName}>Name</th>
-                <th className={tableHeaderCellClassName}>Agency / Standard</th>
-                <th className={tableHeaderCellClassName}>Shape</th>
-                <th className={tableHeaderCellClassName}>Casting</th>
-                <th className={tableHeaderCellClassName}>Sizes</th>
-                <th className={tableHeaderCellClassName}>Status</th>
-                <th className={tableHeaderCellClassName}>Actions</th>
+                <td
+                  colSpan={6}
+                  className={`${tableCellBordersClassName} whitespace-nowrap px-4 py-8 text-sm text-slate-500`}
+                >
+                  {emptyText}
+                </td>
               </tr>
-            </thead>
-            <tbody className={tableBodyClassName}>
-              {templates.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={7}
-                    className={`${tableCellBordersClassName} px-4 py-8 text-center text-sm text-slate-500`}
-                  >
-                    No templates yet. Create one to start building drill sheets.
+            ) : (
+              rows.map((row) => (
+                <tr key={row.id} className={tableRowClassName}>
+                  <td className={`${cellClassName} font-medium text-slate-900`}>
+                    {row.name}
                   </td>
-                </tr>
-              ) : (
-                templates.map((template) => (
-                  <tr key={template.id} className={tableRowClassName}>
-                    <td className={`${tableCellClassName} font-medium text-slate-900`}>
-                      {template.name}
-                    </td>
-                    <td className={`${tableCellClassName} text-slate-600`}>
-                      {template.agencyStandard ?? "—"}
-                    </td>
-                    <td className={`${tableCellClassName} text-slate-600`}>
-                      {template.shape === "CIRCULAR" ? "Circular" : "Rectangular"}
-                    </td>
-                    <td className={`${tableCellClassName} text-slate-600`}>
-                      {castingNameForSheet(
-                        template.castingProduct?.name,
-                        false,
-                        template.extraCastings.map((extra) => ({
-                          name: extra.castingProduct.name,
-                        })),
-                      ) || "—"}
-                    </td>
-                    <td className={`${tableCellClassName} text-slate-600`}>
-                      {template.shape === "CIRCULAR"
-                        ? template._count.diameters
-                        : template._count.rectSizes}
-                    </td>
-                    <td className={tableCellClassName}>
-                      <StatusBadge
-                        label={
-                          template.status === "ACTIVE" ? "Active" : "Inactive"
-                        }
-                        variant={
-                          template.status === "ACTIVE" ? "success" : "neutral"
-                        }
-                      />
-                    </td>
-                    <td className={tableCellClassName}>
-                      <div className="flex items-center gap-1.5">
-                        <Link
-                          href={`/structures/${template.id}`}
+                  <td className={`${cellClassName} text-slate-600`}>
+                    {row.agencyStandard ?? "—"}
+                  </td>
+                  <td className={`${cellClassName} text-slate-600`}>
+                    {row.size}
+                  </td>
+                  <td className={`${cellClassName} text-slate-600`}>
+                    {row.casting || "—"}
+                  </td>
+                  <td className={cellClassName}>
+                    <StatusBadge
+                      label={row.active ? "Active" : "Inactive"}
+                      variant={row.active ? "success" : "neutral"}
+                    />
+                  </td>
+                  <td className={cellClassName}>
+                    <div className="flex items-center gap-1.5">
+                      <Link
+                        href={`/structures/${row.id}`}
+                        className="inline-flex rounded-md btn-plain px-2 py-1 text-2xs font-medium"
+                      >
+                        Edit
+                      </Link>
+                      <form
+                        action={duplicateStructureTemplate.bind(null, row.id)}
+                      >
+                        <button
+                          type="submit"
+                          title={`Create a copy of ${row.name}`}
                           className="inline-flex rounded-md btn-plain px-2 py-1 text-2xs font-medium"
                         >
-                          Edit
-                        </Link>
-                        <form
-                          action={duplicateStructureTemplate.bind(
-                            null,
-                            template.id,
-                          )}
-                        >
-                          <button
-                            type="submit"
-                            title={`Create a copy of ${template.name}`}
-                            className="inline-flex rounded-md btn-plain px-2 py-1 text-2xs font-medium"
-                          >
-                            Duplicate
-                          </button>
-                        </form>
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </SectionCard>
-    </DashboardShell>
+                          Duplicate
+                        </button>
+                      </form>
+                    </div>
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+    </SectionCard>
   );
 }
