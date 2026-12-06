@@ -105,6 +105,9 @@ beforeAll(async () => {
       wallThicknessInches: 8,
       castingProductId: castingId,
       diameters: { create: { insideDiameterFeet: DIAMETER } },
+      circularPriceEntries: {
+        create: { priceListId, wallPricePerFoot: WALL_PER_FOOT, basePrice: BASE_PRICE },
+      },
     },
   });
   templateId = template.id;
@@ -115,9 +118,6 @@ beforeAll(async () => {
       maxBaseHeightFeet: 4,
       maxRiserHeightFeet: 4,
       keyHeightFeet: 0.33,
-      priceEntries: {
-        create: { priceListId, wallPricePerFoot: WALL_PER_FOOT, basePrice: BASE_PRICE },
-      },
     },
   });
   diameterConfigId = config.id;

@@ -94,6 +94,8 @@ beforeAll(async () => {
         defaultCastingProductId: null,
         defaultCastingHeightFeet: null,
         diameters: [{ id: "d", insideDiameterFeet: DIAMETER }],
+        wallPricePerFoot: 0,
+        basePrice: 0,
       },
     ],
     castings: [{ id: "cast", name: "Frame", heightFeet: 0.5 }],
@@ -106,8 +108,6 @@ beforeAll(async () => {
         maxBaseHeightFeet: 4,
         maxRiserHeightFeet: 4,
         keyHeightFeet: 0.33,
-        wallPricePerFoot: 0,
-        basePrice: 0,
       },
     ],
   };

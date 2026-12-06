@@ -48,6 +48,7 @@ let createdDefaultList = false;
 let listId: string;
 let copyListId: string;
 let moldId: string;
+let roundTemplateId: string;
 let templateId: string;
 let bootId: string;
 let rectOpeningId: string;
@@ -102,7 +103,18 @@ beforeAll(async () => {
         maxBaseHeightFeet: 4,
         maxRiserHeightFeet: 4,
         keyHeightFeet: 0.33,
-        priceEntries: {
+      },
+    })
+  ).id;
+  // A round template cast in that mold, priced on the default list.
+  roundTemplateId = (
+    await prisma.structureTemplate.create({
+      data: {
+        name: `${tag} manhole`,
+        agencyStandard: "County",
+        shape: "CIRCULAR",
+        diameters: { create: { insideDiameterFeet: DIAMETER } },
+        circularPriceEntries: {
           create: { priceListId: defaultListId, wallPricePerFoot: 185, basePrice: 620 },
         },
       },
@@ -155,7 +167,9 @@ afterAll(async () => {
     });
   }
   await prisma.structureDiameterConfig.deleteMany({ where: { id: moldId } });
-  await prisma.structureTemplate.deleteMany({ where: { id: templateId } });
+  await prisma.structureTemplate.deleteMany({
+    where: { id: { in: [templateId, roundTemplateId] } },
+  });
   await prisma.pipeOpeningSize.deleteMany({ where: { id: bootId } });
   await prisma.rectOpeningSize.deleteMany({ where: { id: rectOpeningId } });
   await prisma.priceList.deleteMany({
@@ -166,9 +180,10 @@ afterAll(async () => {
 
 describe("reading the structure price sheets", () => {
   it("shows a list with no numbers of its own what it falls back on", async () => {
-    expect(await rowOf("molds", moldId)).toMatchObject({
-      label: `${tag} mold`,
-      detail: "91.37' inside diameter",
+    expect(await rowOf("roundTemplates", roundTemplateId)).toMatchObject({
+      label: `${tag} manhole`,
+      // The agency and the mold the template is cast in.
+      detail: `County · ${tag} mold`,
       values: { wallPricePerFoot: null, basePrice: null },
       inherited: { wallPricePerFoot: "185.00", basePrice: "620.00" },
     });
@@ -181,7 +196,7 @@ describe("reading the structure price sheets", () => {
   });
 
   it("shows the default list its own numbers and nothing to fall back on", async () => {
-    expect(await rowOf("molds", moldId, defaultListId)).toMatchObject({
+    expect(await rowOf("roundTemplates", roundTemplateId, defaultListId)).toMatchObject({
       values: { wallPricePerFoot: "185.00", basePrice: "620.00" },
       inherited: null,
     });
@@ -200,53 +215,55 @@ describe("reading the structure price sheets", () => {
   });
 });
 
-describe("saving a mold's prices", () => {
+describe("saving a round template's prices", () => {
   it("gives the list its own row, keeping the price that was not typed", async () => {
-    const result = await save("molds", moldId, { wallPricePerFoot: "200", basePrice: "" });
+    const result = await save("roundTemplates", roundTemplateId, { wallPricePerFoot: "200", basePrice: "" });
     expect(result).toMatchObject({
-      rows: [{ id: moldId, values: { wallPricePerFoot: "200.00", basePrice: "620.00" } }],
+      rows: [
+        { id: roundTemplateId, values: { wallPricePerFoot: "200.00", basePrice: "620.00" } },
+      ],
     });
     // The drill sheet prices off the same row.
     const pricing = await loadStructurePricing(listId);
-    expect(pricing.diameters.get(moldId)).toEqual({
+    expect(pricing.circularTemplates.get(roundTemplateId)).toEqual({
       wallPricePerFoot: 200,
       basePrice: 620,
       usedFallback: false,
     });
     // The default list is untouched.
-    expect(await rowOf("molds", moldId, defaultListId)).toMatchObject({
+    expect(await rowOf("roundTemplates", roundTemplateId, defaultListId)).toMatchObject({
       values: { wallPricePerFoot: "185.00", basePrice: "620.00" },
     });
   });
 
   it("puts the row back on the default list when its prices are cleared", async () => {
-    await save("molds", moldId, { wallPricePerFoot: "", basePrice: "" });
+    await save("roundTemplates", roundTemplateId, { wallPricePerFoot: "", basePrice: "" });
     expect(
-      await prisma.diameterPriceListEntry.count({
-        where: { priceListId: listId, diameterConfigId: moldId },
+      await prisma.circularTemplatePriceListEntry.count({
+        where: { priceListId: listId, templateId: roundTemplateId },
       }),
     ).toBe(0);
     const pricing = await loadStructurePricing(listId);
-    expect(pricing.diameters.get(moldId)).toMatchObject({
+    expect(pricing.circularTemplates.get(roundTemplateId)).toMatchObject({
       wallPricePerFoot: 185,
       usedFallback: true,
     });
   });
 
-  it("takes the permission of the mold settings screen", async () => {
+  it("takes the permission of the template screen", async () => {
     vi.mocked(requirePermission).mockClear();
-    await save("molds", moldId, { wallPricePerFoot: "", basePrice: "" });
-    expect(requirePermission).toHaveBeenCalledWith("SETTINGS_MANAGE");
+    await save("roundTemplates", roundTemplateId, { wallPricePerFoot: "", basePrice: "" });
+    expect(requirePermission).toHaveBeenCalledWith("STRUCTURES_MANAGE");
   });
 
   it("says which price it could not read and saves nothing", async () => {
-    const result = await save("molds", moldId, { wallPricePerFoot: "abc", basePrice: "10" });
+    const result = await save("roundTemplates", roundTemplateId, { wallPricePerFoot: "abc", basePrice: "10" });
     expect(result).toEqual({
-      error: `${tag} mold: Wall per Foot: Type a price such as 1450 or 618.50.`,
+      error: `${tag} manhole: Wall per Foot: Type a price such as 1450 or 618.50.`,
     });
     expect(
-      await prisma.diameterPriceListEntry.count({
-        where: { priceListId: listId, diameterConfigId: moldId },
+      await prisma.circularTemplatePriceListEntry.count({
+        where: { priceListId: listId, templateId: roundTemplateId },
       }),
     ).toBe(0);
   });

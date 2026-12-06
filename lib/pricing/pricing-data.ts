@@ -7,6 +7,7 @@ import {
   hasAnyDiscount,
   type DiscountGroupKey,
   type DiscountRateTable,
+  type DiscountRates,
 } from "@/lib/pricing/discount-groups";
 import type { QuoteDiscountPricing } from "@/lib/pricing/line-discount";
 
@@ -25,6 +26,37 @@ export async function loadDiscountRateTable(
     };
   }
   return table;
+}
+
+/**
+ * The discounts of every structure template that has one, by template id. A
+ * structure line on a quote, a ticket or an invoice takes these instead of a
+ * product group's.
+ */
+export async function loadTemplateDiscountRates(
+  client: DbClient = prisma,
+): Promise<Record<string, DiscountRates>> {
+  const templates = await client.structureTemplate.findMany({
+    where: {
+      OR: [
+        { deliveredDiscountPercent: { gt: 0 } },
+        { pickupDiscountPercent: { gt: 0 } },
+      ],
+    },
+    select: {
+      id: true,
+      deliveredDiscountPercent: true,
+      pickupDiscountPercent: true,
+    },
+  });
+  const rates: Record<string, DiscountRates> = {};
+  for (const template of templates) {
+    rates[template.id] = {
+      deliveredPercent: Number(template.deliveredDiscountPercent),
+      pickupPercent: Number(template.pickupDiscountPercent),
+    };
+  }
+  return rates;
 }
 
 /** Product types that have no discount group of their own. */
@@ -79,12 +111,14 @@ export async function loadQuoteDiscountPricing(
     });
     productIdsByGroup[group] = products.map((product) => product.id);
   }
-  return { rates, productIdsByGroup };
+  const templateRates = await loadTemplateDiscountRates(client);
+  return { rates, productIdsByGroup, templateRates };
 }
 
 /**
- * The standard discounts and the group of each of the given products: what
- * tickets and invoices need to price a load, without listing every product.
+ * The standard discounts, the group of each of the given products and the
+ * discounts of the structure templates: what tickets and invoices need to
+ * price a load, without listing every product.
  */
 export async function loadDiscountPricingForProducts(
   productIds: string[],
@@ -92,9 +126,10 @@ export async function loadDiscountPricingForProducts(
 ): Promise<QuoteDiscountPricing> {
   const rates = await loadDiscountRateTable(client);
   const productIdsByGroup: QuoteDiscountPricing["productIdsByGroup"] = {};
+  const templateRates = await loadTemplateDiscountRates(client);
   const ids = [...new Set(productIds)];
   if (ids.length === 0) {
-    return { rates, productIdsByGroup };
+    return { rates, productIdsByGroup, templateRates };
   }
   const products = await client.product.findMany({
     where: { id: { in: ids } },
@@ -111,7 +146,7 @@ export async function loadDiscountPricingForProducts(
     });
     (productIdsByGroup[group] ??= []).push(product.id);
   }
-  return { rates, productIdsByGroup };
+  return { rates, productIdsByGroup, templateRates };
 }
 
 export type PricingProductRow = {

@@ -215,9 +215,10 @@ export async function loadAndComputeDrillSheet(
     }
   }
 
-  const diameterPricing = pricing.diameters.get(diameterConfig.id);
-  const wallPricePerFoot = diameterPricing?.wallPricePerFoot ?? 0;
-  const basePrice = diameterPricing?.basePrice ?? 0;
+  // A round structure is priced by its template, not by the mold it is cast in.
+  const templatePricing = pricing.circularTemplates.get(template.id);
+  const wallPricePerFoot = templatePricing?.wallPricePerFoot ?? 0;
+  const basePrice = templatePricing?.basePrice ?? 0;
 
   const input: DrillSheetInput = {
     rimElevation: parseNum(payload.rimElevation),
@@ -230,8 +231,6 @@ export async function loadAndComputeDrillSheet(
       keyHeightFeet: Number(diameterConfig.keyHeightFeet),
       hasKey: diameterConfig.hasKey,
       sheetDiameterBasis: diameterConfig.sheetDiameterBasis,
-      wallPricePerFoot,
-      basePrice,
       wallThicknessInches:
         diameterConfig.wallThicknessInches != null
           ? Number(diameterConfig.wallThicknessInches)
@@ -252,6 +251,8 @@ export async function loadAndComputeDrillSheet(
       openingToJointMinBottomInches: Number(
         template.openingToJointMinBottomInches,
       ),
+      wallPricePerFoot,
+      basePrice,
     },
     pipeOpeningSizes: pipeOpeningSizes.map((entry) => ({
       pipeMaterial: entry.pipeMaterial,

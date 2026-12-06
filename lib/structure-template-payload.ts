@@ -1,5 +1,6 @@
 import { MAX_STRUCTURE_CASTINGS } from "@/lib/structure-castings";
 import { Prisma } from "@/app/generated/prisma/client";
+import { parseDiscountPercentInput } from "@/lib/pricing/discount-groups";
 import { prisma } from "@/lib/prisma";
 import {
   sheetPdfFitsTemplate,
@@ -45,6 +46,12 @@ export type TemplatePayload = {
   openingToJointMinBottomInches: number;
   /** Circular only: top slab clear opening in whole inches. */
   topSlabOpeningInches: number | null;
+  /**
+   * Circular only: the template's prices on the price list being saved to.
+   * Both null = the list holds no prices for this template.
+   */
+  circularWallPricePerFoot: number | null;
+  circularBasePrice: number | null;
   rectWallPricePerFoot: number | null;
   rectMinPricingHeightFeet: number | null;
   /** Rectangular only: default top-slab access opening, inherited by structures. */
@@ -55,6 +62,13 @@ export type TemplatePayload = {
   rectStepsOffsetInches: number | null;
   rectTopSlabPrice: number | null;
   rectBaseSlabPrice: number | null;
+  /**
+   * The standard discount of the template's structures, in percent ("10",
+   * "12.5", "0" for none): delivered and picked up. Kept as text so it
+   * reaches the database without a float in between.
+   */
+  deliveredDiscountPercent: string;
+  pickupDiscountPercent: string;
   /** The Sheet PDF the template's drill sheets print on. */
   sheetPdfId: string | null;
   status: StructureTemplateStatus;
@@ -266,6 +280,14 @@ export function parseTemplateData(data: Record<string, unknown>): TemplatePayloa
       }
       return value;
     })(),
+    circularWallPricePerFoot:
+      shape === "CIRCULAR"
+        ? optionalNonNegativeNumber(data.circularWallPricePerFoot)
+        : null,
+    circularBasePrice:
+      shape === "CIRCULAR"
+        ? optionalNonNegativeNumber(data.circularBasePrice)
+        : null,
     rectWallPricePerFoot:
       shape === "RECTANGULAR"
         ? optionalNonNegativeNumber(data.rectWallPricePerFoot)
@@ -284,12 +306,31 @@ export function parseTemplateData(data: Record<string, unknown>): TemplatePayloa
       shape === "RECTANGULAR"
         ? optionalNonNegativeNumber(data.rectBaseSlabPrice)
         : null,
+    deliveredDiscountPercent: parseTemplateDiscount(
+      data.deliveredDiscountPercent,
+      "Delivered discount",
+    ),
+    pickupDiscountPercent: parseTemplateDiscount(
+      data.pickupDiscountPercent,
+      "Picked up discount",
+    ),
     sheetPdfId: data.sheetPdfId ? String(data.sheetPdfId) : null,
     status,
     notes: String(data.notes ?? "").trim() || null,
     diameters,
     rectSizes,
   };
+}
+
+/** A template's discount as typed: blank or missing means none. */
+function parseTemplateDiscount(value: unknown, label: string): string {
+  const parsed = parseDiscountPercentInput(
+    value === null || value === undefined ? "" : String(value),
+  );
+  if (!parsed.ok) {
+    throw new Error(`${label}: ${parsed.error}`);
+  }
+  return parsed.value;
 }
 
 /**
@@ -482,6 +523,10 @@ export function buildNestedCreate(payload: TemplatePayload) {
       payload.rectStepsOffsetInches === null
         ? null
         : decimal(payload.rectStepsOffsetInches),
+    deliveredDiscountPercent: new Prisma.Decimal(
+      payload.deliveredDiscountPercent,
+    ),
+    pickupDiscountPercent: new Prisma.Decimal(payload.pickupDiscountPercent),
     sheetPdfId: payload.sheetPdfId,
     status: payload.status,
     notes: payload.notes,
@@ -530,6 +575,29 @@ export function rectPriceEntryFromPayload(payload: TemplatePayload): {
     wallPricePerFoot: decimal(payload.rectWallPricePerFoot ?? 0),
     topSlabPrice: decimal(payload.rectTopSlabPrice ?? 0),
     baseSlabPrice: decimal(payload.rectBaseSlabPrice ?? 0),
+  };
+}
+
+/**
+ * The wall and base prices from a round template's payload as a price-list
+ * entry, or null when the payload prices nothing (delete the list's entry).
+ */
+export function circularPriceEntryFromPayload(payload: TemplatePayload): {
+  wallPricePerFoot: Prisma.Decimal;
+  basePrice: Prisma.Decimal;
+} | null {
+  if (payload.shape !== "CIRCULAR") {
+    return null;
+  }
+  if (
+    payload.circularWallPricePerFoot === null &&
+    payload.circularBasePrice === null
+  ) {
+    return null;
+  }
+  return {
+    wallPricePerFoot: decimal(payload.circularWallPricePerFoot ?? 0),
+    basePrice: decimal(payload.circularBasePrice ?? 0),
   };
 }
 

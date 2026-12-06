@@ -64,6 +64,13 @@ export type DrillSheetTemplateOption = {
   defaultExtraCastingProductIds?: string[];
   defaultCastingHeightFeet: number | null;
   diameters: { id: string; insideDiameterFeet: number }[];
+  /** The template's own prices on the price list in use (0 when it has none). */
+  wallPricePerFoot: number;
+  basePrice: number;
+  /** No price entry on any list — priced at 0 until the template is priced. */
+  priceMissing?: boolean;
+  /** Prices came from the default list, not the requested one. */
+  priceUsedFallback?: boolean;
 };
 
 export type DrillSheetCastingOption = {
@@ -97,8 +104,6 @@ type DiameterConfigOption = {
   keyHeightFeet: number;
   hasKey?: boolean;
   sheetDiameterBasis?: MoldDiameterBasis;
-  wallPricePerFoot: number;
-  basePrice: number;
 };
 
 type OpeningField = {
@@ -411,6 +416,8 @@ export function DrillSheetForm({
         openingToJointMinTopInches: selectedTemplate.openingToJointMinTopInches,
         openingToJointMinBottomInches:
           selectedTemplate.openingToJointMinBottomInches,
+        wallPricePerFoot: selectedTemplate.wallPricePerFoot,
+        basePrice: selectedTemplate.basePrice,
       },
       pipeOpeningSizes,
       openings: openings.map((o) => {

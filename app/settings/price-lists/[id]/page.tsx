@@ -84,8 +84,8 @@ export default async function PriceListDetailPage({
             active products priced
           </span>
           <span className="text-xs text-slate-500">
-            · Structures: {structureCompleteness.molds.priced}/
-            {structureCompleteness.molds.total} molds,{" "}
+            · Structures: {structureCompleteness.circularTemplates.priced}/
+            {structureCompleteness.circularTemplates.total} round templates,{" "}
             {structureCompleteness.rectTemplates.priced}/
             {structureCompleteness.rectTemplates.total} rect templates,{" "}
             {structureCompleteness.pipeOpenings.priced}/

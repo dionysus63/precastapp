@@ -14,25 +14,27 @@ import {
 
 const NO_PRICES = { wallPricePerFoot: null, basePrice: null };
 
-describe("what a mold row is saved as", () => {
+const NO_DISCOUNTS = { deliveredDiscountPercent: null, pickupDiscountPercent: null };
+
+describe("what a round template row is saved as", () => {
   it("saves the prices typed", () => {
     expect(
       resolveStructurePriceRow(
-        "molds",
+        "roundTemplates",
         { wallPricePerFoot: "$185", basePrice: "1,620.5" },
         { values: NO_PRICES, inherited: null, disabledColumns: [] },
       ),
     ).toEqual({
       ok: true,
       prices: { wallPricePerFoot: "185.00", basePrice: "1620.50" },
-      shared: {},
+      shared: NO_DISCOUNTS,
     });
   });
 
   it("takes the row off the list when every price is blank", () => {
     expect(
       resolveStructurePriceRow(
-        "molds",
+        "roundTemplates",
         { wallPricePerFoot: " ", basePrice: "" },
         {
           values: { wallPricePerFoot: "185.00", basePrice: "620.00" },
@@ -40,7 +42,81 @@ describe("what a mold row is saved as", () => {
           disabledColumns: [],
         },
       ),
-    ).toEqual({ ok: true, prices: null, shared: {} });
+    ).toEqual({ ok: true, prices: null, shared: NO_DISCOUNTS });
+  });
+
+  it("saves the template's two discounts apart from the list's prices", () => {
+    expect(
+      resolveStructurePriceRow(
+        "roundTemplates",
+        {
+          wallPricePerFoot: "185",
+          basePrice: "620",
+          deliveredDiscountPercent: "10%",
+          pickupDiscountPercent: "12.50",
+        },
+        { values: NO_PRICES, inherited: null, disabledColumns: [] },
+      ),
+    ).toEqual({
+      ok: true,
+      prices: { wallPricePerFoot: "185.00", basePrice: "620.00" },
+      shared: { deliveredDiscountPercent: "10", pickupDiscountPercent: "12.5" },
+    });
+  });
+
+  it("saves a discount on a row with no prices on the list, and clears one", () => {
+    expect(
+      resolveStructurePriceRow(
+        "roundTemplates",
+        {
+          wallPricePerFoot: "",
+          basePrice: "",
+          deliveredDiscountPercent: "",
+          pickupDiscountPercent: "20",
+        },
+        {
+          values: { ...NO_PRICES, deliveredDiscountPercent: "10", pickupDiscountPercent: null },
+          inherited: null,
+          disabledColumns: [],
+        },
+      ),
+    ).toEqual({
+      ok: true,
+      prices: null,
+      shared: { deliveredDiscountPercent: null, pickupDiscountPercent: "20" },
+    });
+  });
+
+  it("leaves a discount alone when the save does not carry its box", () => {
+    expect(
+      resolveStructurePriceRow(
+        "roundTemplates",
+        { wallPricePerFoot: "185", basePrice: "620" },
+        {
+          values: { ...NO_PRICES, deliveredDiscountPercent: "10", pickupDiscountPercent: "20" },
+          inherited: null,
+          disabledColumns: [],
+        },
+      ),
+    ).toMatchObject({
+      shared: { deliveredDiscountPercent: "10", pickupDiscountPercent: "20" },
+    });
+  });
+
+  it("turns down a discount over 100 or one it cannot read", () => {
+    const row = { values: NO_PRICES, inherited: null, disabledColumns: [] };
+    expect(
+      resolveStructurePriceRow("roundTemplates", { deliveredDiscountPercent: "101" }, row),
+    ).toEqual({
+      ok: false,
+      error: "Delivered Disc %: A discount cannot be more than 100%.",
+    });
+    expect(
+      resolveStructurePriceRow("roundTemplates", { pickupDiscountPercent: "ten" }, row),
+    ).toEqual({
+      ok: false,
+      error: "Picked Up Disc %: Type a percentage such as 10 or 12.5.",
+    });
   });
 
   it("fills a blank price from the default list when the list had none of its own", () => {
@@ -48,7 +124,7 @@ describe("what a mold row is saved as", () => {
     // must not quietly make the base free.
     expect(
       resolveStructurePriceRow(
-        "molds",
+        "roundTemplates",
         { wallPricePerFoot: "200", basePrice: "" },
         {
           values: NO_PRICES,
@@ -62,7 +138,7 @@ describe("what a mold row is saved as", () => {
   it("makes a price cleared on the list's own row zero", () => {
     expect(
       resolveStructurePriceRow(
-        "molds",
+        "roundTemplates",
         { wallPricePerFoot: "200", basePrice: "" },
         {
           values: { wallPricePerFoot: "200.00", basePrice: "640.00" },
@@ -76,7 +152,7 @@ describe("what a mold row is saved as", () => {
   it("is zero for a blank price with nothing to fall back on", () => {
     expect(
       resolveStructurePriceRow(
-        "molds",
+        "roundTemplates",
         { wallPricePerFoot: "200" },
         { values: NO_PRICES, inherited: null, disabledColumns: [] },
       ),
@@ -86,7 +162,7 @@ describe("what a mold row is saved as", () => {
   it("names the column of a price it cannot read", () => {
     expect(
       resolveStructurePriceRow(
-        "molds",
+        "roundTemplates",
         { wallPricePerFoot: "200", basePrice: "six" },
         { values: NO_PRICES, inherited: null, disabledColumns: [] },
       ),
@@ -116,14 +192,18 @@ describe("what a rectangular template row is saved as", () => {
     ).toEqual({
       ok: true,
       prices: { wallPricePerFoot: "165.00", topSlabPrice: "0.00", baseSlabPrice: "690.00" },
-      shared: { minPricingHeightFeet: "4.00" },
+      shared: { minPricingHeightFeet: "4.00", ...NO_DISCOUNTS },
     });
   });
 
   it("saves a minimum on a row with no prices on the list", () => {
     expect(
       resolveStructurePriceRow("rectTemplates", { minPricingHeightFeet: "2.5" }, template),
-    ).toEqual({ ok: true, prices: null, shared: { minPricingHeightFeet: "2.50" } });
+    ).toEqual({
+      ok: true,
+      prices: null,
+      shared: { minPricingHeightFeet: "2.50", ...NO_DISCOUNTS },
+    });
   });
 
   it("never prices a slab the template does not have", () => {

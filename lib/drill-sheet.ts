@@ -43,15 +43,9 @@ export type DiameterConfig = {
   hasKey?: boolean;
   /** Which diameter drill sheets print for this mold (default inside). */
   sheetDiameterBasis?: MoldDiameterBasis;
-  wallPricePerFoot: number;
-  basePrice: number;
   /** Mold registry extras (display/enforcement; the calc doesn't use them). */
   label?: string | null;
   wallThicknessInches?: number | null;
-  /** No price entry on any list — prices are 0 until settings are filled in. */
-  priceMissing?: boolean;
-  /** Prices came from the default price list, not the requested one. */
-  priceUsedFallback?: boolean;
 };
 
 export type TemplateConfig = {
@@ -64,6 +58,17 @@ export type TemplateConfig = {
   sumpFixedInches: number | null;
   openingToJointMinTopInches: number;
   openingToJointMinBottomInches: number;
+  /**
+   * What the template's structures are priced at: a base price plus a price
+   * per foot of wall. The template holds them, not the mold, so two
+   * templates cast in the same mold can cost differently.
+   */
+  wallPricePerFoot: number;
+  basePrice: number;
+  /** No price entry on any list — prices are 0 until the template is priced. */
+  priceMissing?: boolean;
+  /** Prices came from the default price list, not the requested one. */
+  priceUsedFallback?: boolean;
 };
 
 export type DrillSheetOpeningInput = {
@@ -1241,11 +1246,11 @@ function solveSections(
 
 function computePricing(
   wallHeightFeet: number,
-  diameter: DiameterConfig,
+  template: Pick<TemplateConfig, "wallPricePerFoot" | "basePrice">,
   openings: ComputedOpening[],
 ): { wallPrice: number; bootsPrice: number; totalPrice: number } {
   const wallPrice = round2(
-    diameter.basePrice + wallHeightFeet * diameter.wallPricePerFoot,
+    template.basePrice + wallHeightFeet * template.wallPricePerFoot,
   );
   let bootsPrice = 0;
   for (const opening of openings) {
@@ -1519,7 +1524,7 @@ export function computeDrillSheet(input: DrillSheetInput): DrillSheetResult {
     warnings.push("No sections could be configured for this wall height.");
   }
 
-  const pricing = computePricing(heights.wallHeightFeet, diameter, openings);
+  const pricing = computePricing(heights.wallHeightFeet, template, openings);
 
   const weights = computeWeights(
     sections,

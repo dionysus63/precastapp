@@ -1,4 +1,8 @@
 import { Decimal } from "@/lib/decimal";
+import {
+  formatDiscountPercent,
+  parseDiscountPercentInput,
+} from "@/lib/pricing/discount-groups";
 import { parsePriceInput } from "@/lib/pricing/price-input";
 
 /**
@@ -8,7 +12,7 @@ import { parsePriceInput } from "@/lib/pricing/price-input";
  */
 
 export const STRUCTURE_PRICE_TABLE_KEYS = [
-  "molds",
+  "roundTemplates",
   "rectTemplates",
   "boots",
   "rectOpenings",
@@ -30,11 +34,29 @@ export type StructurePriceColumn = {
   key: string;
   label: string;
   /**
-   * "price": part of what this price list holds for the row. "feet": a plain
-   * number kept on the row itself, the same on every price list.
+   * "price": part of what this price list holds for the row. "feet" and
+   * "percent": a plain number kept on the row itself, the same on every
+   * price list (a template's minimum billed height, its discounts).
    */
-  kind: "price" | "feet";
+  kind: "price" | "feet" | "percent";
 };
+
+/** A template's own standard discounts, the same on every price list. */
+const TEMPLATE_DISCOUNT_COLUMNS: StructurePriceColumn[] = [
+  { key: "deliveredDiscountPercent", label: "Delivered Disc %", kind: "percent" },
+  { key: "pickupDiscountPercent", label: "Picked Up Disc %", kind: "percent" },
+];
+
+/** A discount as a row holds it: "10", "12.5"; null for none. */
+export function templateDiscountValue(
+  percent: { toString(): string } | null | undefined,
+): string | null {
+  if (percent == null) {
+    return null;
+  }
+  const text = formatDiscountPercent(percent.toString());
+  return text === "0" ? null : text;
+}
 
 export type StructurePriceTableDefinition = {
   title: string;
@@ -49,14 +71,15 @@ export const STRUCTURE_PRICE_TABLES: Record<
   StructurePriceTableKey,
   StructurePriceTableDefinition
 > = {
-  molds: {
+  roundTemplates: {
     title: "Round Structures",
-    rowLabel: "Mold",
+    rowLabel: "Template",
     columns: [
       { key: "wallPricePerFoot", label: "Wall per Foot", kind: "price" },
       { key: "basePrice", label: "Base Price", kind: "price" },
+      ...TEMPLATE_DISCOUNT_COLUMNS,
     ],
-    home: { href: "/settings/diameters", label: "Structure Molds" },
+    home: { href: "/structures", label: "Structure Templates" },
   },
   rectTemplates: {
     title: "Rectangular Structures",
@@ -66,6 +89,7 @@ export const STRUCTURE_PRICE_TABLES: Record<
       { key: "minPricingHeightFeet", label: "Minimum Feet Billed", kind: "feet" },
       { key: "topSlabPrice", label: "Top Slab", kind: "price" },
       { key: "baseSlabPrice", label: "Base Slab", kind: "price" },
+      ...TEMPLATE_DISCOUNT_COLUMNS,
     ],
     home: { href: "/structures", label: "Structure Templates" },
   },
@@ -168,6 +192,9 @@ export type ResolvedStructurePriceRow =
  *   back on, when the list had no numbers of its own for it yet, so typing
  *   one price never quietly zeroes the others; otherwise it is 0;
  * - a column that does not apply to the row is always 0.
+ *
+ * The numbers kept on the row itself (minimum feet billed, the template's
+ * two discounts) are saved whether or not the list holds prices for it.
  */
 export function resolveStructurePriceRow(
   table: StructurePriceTableKey,
@@ -187,6 +214,20 @@ export function resolveStructurePriceRow(
         return { ok: false, error: `${column.label}: ${parsed.error}` };
       }
       shared[column.key] = parsed.value;
+      continue;
+    }
+    if (column.kind === "percent") {
+      // A save that does not carry the box at all (a page loaded before the
+      // column existed) leaves the discount as it is.
+      if (typed[column.key] === undefined) {
+        shared[column.key] = row.values[column.key] ?? null;
+        continue;
+      }
+      const parsed = parseDiscountPercentInput(raw);
+      if (!parsed.ok) {
+        return { ok: false, error: `${column.label}: ${parsed.error}` };
+      }
+      shared[column.key] = templateDiscountValue(parsed.value);
       continue;
     }
     if (row.disabledColumns.includes(column.key)) {

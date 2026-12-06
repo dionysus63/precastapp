@@ -27,6 +27,8 @@ const template: TemplateConfig = {
   sumpFixedInches: null,
   openingToJointMinTopInches: 4,
   openingToJointMinBottomInches: 4,
+  wallPricePerFoot: 135,
+  basePrice: 530,
 };
 
 const keyedMold: DiameterConfig = {
@@ -35,8 +37,6 @@ const keyedMold: DiameterConfig = {
   maxBaseHeightFeet: 4,
   maxRiserHeightFeet: 4,
   keyHeightFeet: 4 / 12,
-  wallPricePerFoot: 135,
-  basePrice: 530,
 };
 
 /** Same mold with the key switched off (key height left as it was typed). */

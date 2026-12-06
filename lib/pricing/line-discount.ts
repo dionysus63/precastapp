@@ -5,6 +5,7 @@ import {
   priceAfterDiscount,
   type DiscountGroupKey,
   type DiscountRateTable,
+  type DiscountRates,
 } from "@/lib/pricing/discount-groups";
 
 /**
@@ -80,11 +81,22 @@ export type QuoteDiscountPricing = {
    * gets none, so groups without a discount are left out to keep this small.
    */
   productIdsByGroup: Partial<Record<DiscountGroupKey, string[]>>;
+  /**
+   * The discounts of each structure template that has one, by template id.
+   * A structure belongs to no product group: its template says what it is
+   * discounted when delivered and when picked up. Missing = no template has
+   * a discount.
+   */
+  templateRates?: Record<string, DiscountRates>;
 };
 
 /** No standard discounts at all: every line starts at list price. */
 export function emptyQuoteDiscountPricing(): QuoteDiscountPricing {
-  return { rates: emptyDiscountRateTable(), productIdsByGroup: {} };
+  return {
+    rates: emptyDiscountRateTable(),
+    productIdsByGroup: {},
+    templateRates: {},
+  };
 }
 
 /** The part of a quote line that decides its standard discount. */
@@ -94,7 +106,24 @@ export type DiscountRuleLine = {
   galleyFamilyCode?: string | null;
   /** A ring priced by the ring builder: stock precast with no product row. */
   isDrainRing?: boolean;
+  /**
+   * The template of a structure line (a manhole, a catch basin). The line
+   * takes that template's own discounts, whatever else it carries.
+   */
+  structureTemplateId?: string | null;
 };
+
+/**
+ * The template of a quote line's structure as its saved configuration names
+ * it (`templateId`, round and rectangular alike); null for anything else.
+ */
+export function structureTemplateIdFromConfig(config: unknown): string | null {
+  if (!config || typeof config !== "object") {
+    return null;
+  }
+  const templateId = (config as { templateId?: unknown }).templateId;
+  return typeof templateId === "string" && templateId !== "" ? templateId : null;
+}
 
 export type DiscountRuleLookup = (
   line: DiscountRuleLine,
@@ -102,9 +131,10 @@ export type DiscountRuleLookup = (
 ) => number;
 
 /**
- * The standard discount for a line, in percent. Lines with no product behind
- * them (job structures, services, typed-in lines) get none; a discount on
- * those is typed on the line.
+ * The standard discount for a line, in percent. A structure takes the
+ * discounts of its template; a product, a galley family or a ring those of
+ * its group. Anything else (services, typed-in lines, custom structures)
+ * gets none; a discount on those is typed on the line.
  */
 export function createDiscountRuleLookup(
   pricing: QuoteDiscountPricing,
@@ -115,7 +145,17 @@ export function createDiscountRuleLookup(
       groupByProductId.set(productId, group);
     }
   }
+  const templateRates = pricing.templateRates ?? {};
   return (line, basis) => {
+    if (line.structureTemplateId) {
+      const rates = Object.hasOwn(templateRates, line.structureTemplateId)
+        ? templateRates[line.structureTemplateId]
+        : undefined;
+      if (!rates) {
+        return 0;
+      }
+      return basis === "PICKUP" ? rates.pickupPercent : rates.deliveredPercent;
+    }
     const group = line.productId
       ? groupByProductId.get(line.productId)
       : line.galleyFamilyCode || line.isDrainRing

@@ -30,8 +30,6 @@ export type DiameterConfigRow = {
   hasKey: boolean;
   /** Which diameter this mold's drill sheets print. */
   sheetDiameterBasis: MoldDiameterBasis;
-  wallPricePerFoot: string;
-  basePrice: string;
 };
 
 type TextField = Exclude<
@@ -43,9 +41,6 @@ type StructureDiameterConfigFormProps = {
   /** Returns `{ error }` on failure (shown above the save button). */
   action: (formData: FormData) => Promise<void | ActionError>;
   defaultRows: DiameterConfigRow[];
-  /** Price columns read/write this list's entries; blank = no entry. */
-  priceListId: string;
-  priceListName: string;
 };
 
 function uid() {
@@ -63,8 +58,6 @@ function createRow(): DiameterConfigRow {
     keyHeightFeet: "",
     hasKey: true,
     sheetDiameterBasis: "INSIDE",
-    wallPricePerFoot: "",
-    basePrice: "",
   };
 }
 
@@ -89,7 +82,6 @@ const COLUMN_WIDTHS = {
   name: "w-52",
   narrow: "w-16",
   medium: "w-[4.5rem]",
-  wide: "w-20",
 } as const;
 type ColumnWidth = keyof typeof COLUMN_WIDTHS;
 
@@ -108,7 +100,7 @@ function HeaderLabel({
   width?: Exclude<ColumnWidth, "name">;
   children: React.ReactNode;
 }) {
-  const inner = { narrow: "w-12", medium: "w-14", wide: "w-16" }[width];
+  const inner = { narrow: "w-12", medium: "w-14" }[width];
   return <div className={inner}>{children}</div>;
 }
 
@@ -129,8 +121,6 @@ function GridCell({
 export function StructureDiameterConfigForm({
   action,
   defaultRows,
-  priceListId,
-  priceListName,
 }: StructureDiameterConfigFormProps) {
   const [rows, setRows] = useState<DiameterConfigRow[]>(
     defaultRows.length > 0 ? defaultRows : [createRow()],
@@ -149,8 +139,6 @@ export function StructureDiameterConfigForm({
           keyHeightFeet: row.keyHeightFeet,
           hasKey: row.hasKey,
           sheetDiameterBasis: row.sheetDiameterBasis,
-          wallPricePerFoot: row.wallPricePerFoot,
-          basePrice: row.basePrice,
         })),
       ),
     [rows],
@@ -166,8 +154,6 @@ export function StructureDiameterConfigForm({
     patchRow(id, { [field]: value });
   }
 
-  const priceTitle = `Prices on the "${priceListName}" price list. Blank = no entry — quotes on this list fall back to the default list's price.`;
-
   return (
     <form
       action={async (formData) => {
@@ -181,7 +167,6 @@ export function StructureDiameterConfigForm({
       className="w-fit max-w-full space-y-4"
     >
       <input type="hidden" name="payload" value={payloadJson} />
-      <input type="hidden" name="priceListId" value={priceListId} />
 
       <div className="flex justify-end">
         <button
@@ -227,14 +212,6 @@ export function StructureDiameterConfigForm({
               </th>
               <th className={headerClassName}>
                 <HeaderLabel width="medium">Key Height (ft)</HeaderLabel>
-              </th>
-              <th className={headerClassName} title={priceTitle}>
-                <HeaderLabel width="wide">$/ft Wall ({priceListName})</HeaderLabel>
-              </th>
-              <th className={headerClassName} title={priceTitle}>
-                <HeaderLabel width="wide">
-                  Base Price ({priceListName})
-                </HeaderLabel>
               </th>
               <th className={headerClassName}></th>
             </tr>
@@ -360,32 +337,6 @@ export function StructureDiameterConfigForm({
                     —
                   </td>
                 )}
-                <GridCell width="wide">
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={row.wallPricePerFoot}
-                    onChange={(e) =>
-                      updateRow(row.id, "wallPricePerFoot", e.target.value)
-                    }
-                    aria-label="Wall price per foot"
-                    className={numberInputClassName}
-                  />
-                </GridCell>
-                <GridCell width="wide">
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={row.basePrice}
-                    onChange={(e) =>
-                      updateRow(row.id, "basePrice", e.target.value)
-                    }
-                    aria-label="Base price"
-                    className={numberInputClassName}
-                  />
-                </GridCell>
                 <td className={tableCellClassName}>
                   {rows.length > 1 ? (
                     <button
@@ -440,7 +391,7 @@ export function StructureDiameterConfigForm({
           type="submit"
           className="rounded-lg btn-main px-4 py-2 text-xs font-semibold"
         >
-          Save Molds ({priceListName} prices)
+          Save Molds
         </button>
       </div>
     </form>

@@ -585,12 +585,12 @@ export function StructureWorkbook({
 
   return (
     <div className="space-y-4">
-      {options.diameterConfigs.some((config) => config.priceUsedFallback) ||
+      {options.templates.some((template) => template.priceUsedFallback) ||
       options.pipeOpeningSizes.some((entry) => entry.priceUsedFallback) ? (
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-800">
-          Some mold or boot prices are missing on this quote&apos;s price list
-          — the default list&apos;s prices are being used for those. Fill them
-          in under Settings → Structure Molds / Round Structure Openings.
+          Some template or boot prices are missing on this quote&apos;s price
+          list — the default list&apos;s prices are being used for those. Fill
+          them in under Pricing → Structures.
         </div>
       ) : null}
       <StructureWorkbookDefaultsPanel
@@ -749,7 +749,7 @@ export function StructureWorkbook({
           <button
             type="button"
             onClick={repriceAllRows}
-            title="Recompute every row's price from the quote's price list (use after changing the quote's list or updating mold/boot prices)."
+            title="Recompute every row's price from the quote's price list (use after changing the quote's list or updating template/boot prices)."
             className="rounded-lg btn-plain px-3 py-1.5 text-2xs font-semibold"
           >
             Reprice from price list

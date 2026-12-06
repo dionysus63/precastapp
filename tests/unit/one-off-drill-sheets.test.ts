@@ -47,6 +47,8 @@ const circularOptions: OneOffCircularOptions = {
       sumpFixedInches: null,
       openingToJointMinTopInches: 4,
       openingToJointMinBottomInches: 4,
+      wallPricePerFoot: 135,
+      basePrice: 530,
       topSlabOpeningInches: null,
       defaultCastingProductId: "cast-frame",
       defaultCastingHeightFeet: 0.5,
@@ -94,8 +96,6 @@ const circularOptions: OneOffCircularOptions = {
       maxBaseHeightFeet: 4,
       maxRiserHeightFeet: 4,
       keyHeightFeet: 0.33,
-      wallPricePerFoot: 135,
-      basePrice: 530,
     },
   ],
 };

@@ -10,7 +10,8 @@ type DbClient = Prisma.TransactionClient | typeof prisma;
  * entry (flagged so UIs can warn); no entry anywhere = unpriced.
  */
 
-export type DiameterPricing = {
+/** A round template's own prices: a base price plus a price per foot of wall. */
+export type CircularTemplatePricing = {
   wallPricePerFoot: number;
   basePrice: number;
   usedFallback: boolean;
@@ -32,7 +33,8 @@ export type StructurePricing = {
   /** The list actually requested (null = pricing straight off the default). */
   requestedPriceListId: string | null;
   defaultPriceListId: string | null;
-  diameters: Map<string, DiameterPricing>;
+  /** Round templates by template id. */
+  circularTemplates: Map<string, CircularTemplatePricing>;
   rectTemplates: Map<string, RectTemplatePricing>;
   pipeOpenings: Map<string, OpeningPricing>;
   rectOpenings: Map<string, OpeningPricing>;
@@ -75,7 +77,7 @@ export async function loadStructurePricing(
     return {
       requestedPriceListId: priceListId,
       defaultPriceListId,
-      diameters: new Map(),
+      circularTemplates: new Map(),
       rectTemplates: new Map(),
       pipeOpenings: new Map(),
       rectOpenings: new Map(),
@@ -83,9 +85,10 @@ export async function loadStructurePricing(
   }
 
   // Sequential: `client` may be a transaction client pinned to one connection.
-  const diameterRows = await client.diameterPriceListEntry.findMany({
-    where: { priceListId: { in: listIds } },
-  });
+  const circularTemplateRows =
+    await client.circularTemplatePriceListEntry.findMany({
+      where: { priceListId: { in: listIds } },
+    });
   const rectTemplateRows = await client.rectTemplatePriceListEntry.findMany({
     where: { priceListId: { in: listIds } },
   });
@@ -103,7 +106,7 @@ export async function loadStructurePricing(
       : rows.filter((row) => row.priceListId === defaultPriceListId),
   });
 
-  const diameterSplit = split(diameterRows);
+  const circularTemplateSplit = split(circularTemplateRows);
   const rectTemplateSplit = split(rectTemplateRows);
   const pipeOpeningSplit = split(pipeOpeningRows);
   const rectOpeningSplit = split(rectOpeningRows);
@@ -111,10 +114,10 @@ export async function loadStructurePricing(
   return {
     requestedPriceListId: priceListId,
     defaultPriceListId,
-    diameters: mergePriceEntries(
-      diameterSplit.target,
-      diameterSplit.fallback,
-      (row) => row.diameterConfigId,
+    circularTemplates: mergePriceEntries(
+      circularTemplateSplit.target,
+      circularTemplateSplit.fallback,
+      (row) => row.templateId,
       (row, usedFallback) => ({
         wallPricePerFoot: Number(row.wallPricePerFoot),
         basePrice: Number(row.basePrice),
@@ -158,7 +161,7 @@ export async function loadStructurePricing(
 }
 
 export type StructurePricingCompleteness = {
-  molds: { total: number; priced: number };
+  circularTemplates: { total: number; priced: number };
   rectTemplates: { total: number; priced: number };
   pipeOpenings: { total: number; priced: number };
   rectOpenings: { total: number; priced: number };
@@ -166,23 +169,26 @@ export type StructurePricingCompleteness = {
 
 /**
  * How much of the structure-pricing surface a list covers. Opening prices
- * are optional per row, so their counts are informational; molds and active
- * rect templates should be fully priced on the default list.
+ * are optional per row, so their counts are informational; active templates
+ * of both shapes should be fully priced on the default list.
  */
 export async function getStructurePricingCompleteness(
   priceListId: string,
   client: DbClient = prisma,
 ): Promise<StructurePricingCompleteness> {
   // Sequential: `client` may be a transaction client pinned to one connection.
-  const moldTotal = await client.structureDiameterConfig.count();
-  const moldPriced = await client.diameterPriceListEntry.count({
-    where: { priceListId },
+  const circularTemplateTotal = await client.structureTemplate.count({
+    where: { shape: "CIRCULAR", status: "ACTIVE" },
   });
+  const circularTemplatePriced =
+    await client.circularTemplatePriceListEntry.count({
+      where: { priceListId, template: { shape: "CIRCULAR", status: "ACTIVE" } },
+    });
   const rectTemplateTotal = await client.structureTemplate.count({
     where: { shape: "RECTANGULAR", status: "ACTIVE" },
   });
   const rectTemplatePriced = await client.rectTemplatePriceListEntry.count({
-    where: { priceListId, template: { status: "ACTIVE" } },
+    where: { priceListId, template: { shape: "RECTANGULAR", status: "ACTIVE" } },
   });
   const pipeOpeningTotal = await client.pipeOpeningSize.count();
   const pipeOpeningPriced = await client.pipeOpeningPriceListEntry.count({
@@ -194,7 +200,10 @@ export async function getStructurePricingCompleteness(
   });
 
   return {
-    molds: { total: moldTotal, priced: moldPriced },
+    circularTemplates: {
+      total: circularTemplateTotal,
+      priced: circularTemplatePriced,
+    },
     rectTemplates: { total: rectTemplateTotal, priced: rectTemplatePriced },
     pipeOpenings: { total: pipeOpeningTotal, priced: pipeOpeningPriced },
     rectOpenings: { total: rectOpeningTotal, priced: rectOpeningPriced },
@@ -202,9 +211,9 @@ export async function getStructurePricingCompleteness(
 }
 
 /**
- * The default list is the fallback for every other list, so its mold and
- * rect-template prices must be complete (openings may legitimately be
- * unpriced per row).
+ * The default list is the fallback for every other list, so its template
+ * prices, round and rectangular, must be complete (openings may legitimately
+ * be unpriced per row).
  */
 export async function assertStructurePricingCompleteForDefault(
   priceListId: string,
@@ -215,9 +224,11 @@ export async function assertStructurePricingCompleteForDefault(
     client,
   );
   const problems: string[] = [];
-  if (completeness.molds.priced < completeness.molds.total) {
+  if (
+    completeness.circularTemplates.priced < completeness.circularTemplates.total
+  ) {
     problems.push(
-      `${completeness.molds.total - completeness.molds.priced} mold(s) missing wall/base prices`,
+      `${completeness.circularTemplates.total - completeness.circularTemplates.priced} round template(s) missing wall/base prices`,
     );
   }
   if (completeness.rectTemplates.priced < completeness.rectTemplates.total) {
@@ -240,32 +251,30 @@ export async function copyStructurePriceEntries(
   sourcePriceListId: string,
   client: DbClient = prisma,
 ): Promise<void> {
-  const diameterRows = await client.diameterPriceListEntry.findMany({
-    where: { priceListId: sourcePriceListId },
-    select: { diameterConfigId: true, wallPricePerFoot: true, basePrice: true },
-  });
-  const existingDiameters = new Set(
+  const circularTemplateRows =
+    await client.circularTemplatePriceListEntry.findMany({
+      where: { priceListId: sourcePriceListId },
+      select: { templateId: true, wallPricePerFoot: true, basePrice: true },
+    });
+  const existingCircularTemplates = new Set(
     (
-      await client.diameterPriceListEntry.findMany({
+      await client.circularTemplatePriceListEntry.findMany({
         where: { priceListId: targetPriceListId },
-        select: { diameterConfigId: true },
+        select: { templateId: true },
       })
-    ).map((row) => row.diameterConfigId),
+    ).map((row) => row.templateId),
   );
-  await client.diameterPriceListEntry.createMany({
-    data: diameterRows
-      .filter((row) => !existingDiameters.has(row.diameterConfigId))
+  await client.circularTemplatePriceListEntry.createMany({
+    data: circularTemplateRows
+      .filter((row) => !existingCircularTemplates.has(row.templateId))
       .map((row) => ({ priceListId: targetPriceListId, ...row })),
   });
-  for (const { diameterConfigId, ...prices } of diameterRows.filter((row) =>
-    existingDiameters.has(row.diameterConfigId),
+  for (const { templateId, ...prices } of circularTemplateRows.filter((row) =>
+    existingCircularTemplates.has(row.templateId),
   )) {
-    await client.diameterPriceListEntry.update({
+    await client.circularTemplatePriceListEntry.update({
       where: {
-        priceListId_diameterConfigId: {
-          priceListId: targetPriceListId,
-          diameterConfigId,
-        },
+        priceListId_templateId: { priceListId: targetPriceListId, templateId },
       },
       data: prices,
     });

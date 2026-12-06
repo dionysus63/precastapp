@@ -15,6 +15,7 @@ import {
 import {
   createDiscountRuleLookup,
   emptyQuoteDiscountPricing,
+  type DiscountRuleLine,
   type QuoteDiscountBasis,
   type QuoteDiscountPricing,
 } from "@/lib/pricing/line-discount";
@@ -44,12 +45,29 @@ function withStandardDiscount(
 }
 
 /**
+ * What decides a line's standard discount: its product, galley family or
+ * ring, and for a structure the template it is built on.
+ */
+function discountRuleLine(line: EditableQuoteLineItem): DiscountRuleLine {
+  return {
+    productId: line.productId,
+    galleyFamilyCode: line.galleyFamilyCode,
+    isDrainRing: line.isDrainRing,
+    structureTemplateId:
+      line.structureConfig?.templateId ||
+      line.rectStructureConfig?.templateId ||
+      null,
+  };
+}
+
+/**
  * The discount side of the quote form: whether the quote is priced delivered
  * or picked up, whether the printed quote shows the discount, and the
  * standard discount of every line that has none of its own.
  *
  * Lines are stored as the estimator left them. A line whose `discountPercent`
- * is undefined follows the standard discount of its product group; this hook
+ * is undefined follows the standard discount of its product group, or of its
+ * template when it is a structure; this hook
  * hands back the same lines with that discount filled in, so the table, the
  * totals and the save all read one number per line.
  */
@@ -82,7 +100,7 @@ export function useQuoteDiscounts({
         if (line.discountPercent !== undefined || isNonBillableLineItem(line.type)) {
           return line;
         }
-        const rule = ruleFor(line, discountBasis);
+        const rule = ruleFor(discountRuleLine(line), discountBasis);
         return withStandardDiscount(line, rule > 0 ? String(rule) : "");
       }),
     [storedLineItems, ruleFor, discountBasis],
