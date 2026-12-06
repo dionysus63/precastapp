@@ -317,10 +317,58 @@ describe("the ticked invoices", () => {
     ]);
   });
 
-  it("names the file after the invoice, or the range of invoices", () => {
-    expect(selectedInvoicesFileName(["I10212"])).toBe("invoice-I10212.pdf");
-    expect(selectedInvoicesFileName(["I10215", "I10210", "I10212"])).toBe(
-      "invoices-3-selected-I10210-to-I10215.pdf",
-    );
+  it("names one invoice's file after the invoice", () => {
+    expect(
+      selectedInvoicesFileName([
+        { invoiceNumber: "I10212", customerName: "Acme Paving" },
+      ]),
+    ).toBe("invoice-I10212.pdf");
+  });
+
+  it("names several invoices of one contractor after the contractor", () => {
+    expect(
+      selectedInvoicesFileName([
+        { invoiceNumber: "I10215", customerName: "Acme Paving" },
+        { invoiceNumber: "I10210", customerName: "Acme Paving" },
+        { invoiceNumber: "I10212", customerName: "Acme Paving" },
+      ]),
+    ).toBe("Acme Paving - Invoices.pdf");
+    // The same contractor typed with other capitals or spacing.
+    expect(
+      selectedInvoicesFileName([
+        { invoiceNumber: "I10210", customerName: "Acme Paving" },
+        { invoiceNumber: "I10212", customerName: " ACME  Paving " },
+      ]),
+    ).toBe("Acme Paving - Invoices.pdf");
+  });
+
+  it("leaves out what Windows refuses in a file name", () => {
+    expect(
+      selectedInvoicesFileName([
+        { invoiceNumber: "I10210", customerName: 'A/B "Site" Work: East?' },
+        { invoiceNumber: "I10212", customerName: 'A/B "Site" Work: East?' },
+      ]),
+    ).toBe("A-B -Site- Work- East - Invoices.pdf");
+    expect(
+      selectedInvoicesFileName([
+        { invoiceNumber: "I10210", customerName: "J. Smith & Sons, Inc." },
+        { invoiceNumber: "I10212", customerName: "J. Smith & Sons, Inc." },
+      ]),
+    ).toBe("J. Smith & Sons, Inc. - Invoices.pdf");
+  });
+
+  it("is plain Invoices for more than one contractor, or none", () => {
+    expect(
+      selectedInvoicesFileName([
+        { invoiceNumber: "I10210", customerName: "Acme Paving" },
+        { invoiceNumber: "I10212", customerName: "Bay Excavating" },
+      ]),
+    ).toBe("Invoices.pdf");
+    expect(
+      selectedInvoicesFileName([
+        { invoiceNumber: "I10210", customerName: "" },
+        { invoiceNumber: "I10212", customerName: " " },
+      ]),
+    ).toBe("Invoices.pdf");
   });
 });
