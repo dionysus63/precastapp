@@ -27,6 +27,8 @@ const template: TemplateConfig = {
   sumpFixedInches: null,
   openingToJointMinTopInches: 0,
   openingToJointMinBottomInches: 0,
+  wallPricePerFoot: 135,
+  basePrice: 530,
 };
 
 const diameter: DiameterConfig = {
@@ -36,8 +38,6 @@ const diameter: DiameterConfig = {
   wallThicknessInches: 5,
   // 12" slab less this key = the 0.66' keyless slab on Nick's sheet.
   keyHeightFeet: 0.34,
-  wallPricePerFoot: 135,
-  basePrice: 530,
 };
 
 const pipeOpeningSizes: PipeOpeningSizeEntry[] = [

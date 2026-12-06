@@ -49,8 +49,6 @@ function circularInput(
       maxBaseHeightFeet: 8,
       maxRiserHeightFeet: 4,
       keyHeightFeet: 0.33,
-      wallPricePerFoot: 100,
-      basePrice: 500,
       wallThicknessInches: 5,
     },
     template: {
@@ -63,6 +61,8 @@ function circularInput(
       sumpFixedInches: null,
       openingToJointMinTopInches: 4,
       openingToJointMinBottomInches: 4,
+      wallPricePerFoot: 100,
+      basePrice: 500,
     },
     pipeOpeningSizes: [
       {
@@ -256,6 +256,8 @@ const circularOptions: OneOffCircularOptions = {
       defaultCastingProductId: "cast-frame",
       defaultCastingHeightFeet: 0.5,
       diameters: [{ id: "d4", insideDiameterFeet: 4 }],
+      wallPricePerFoot: 100,
+      basePrice: 500,
     },
   ],
   castings: [{ id: "cast-frame", name: "Frame & Cover", heightFeet: 0.5 }],
@@ -268,8 +270,6 @@ const circularOptions: OneOffCircularOptions = {
       maxBaseHeightFeet: 8,
       maxRiserHeightFeet: 4,
       keyHeightFeet: 0.33,
-      wallPricePerFoot: 100,
-      basePrice: 500,
     },
   ],
 };

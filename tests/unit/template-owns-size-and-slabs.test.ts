@@ -191,6 +191,8 @@ const roundTemplate = {
   defaultCastingProductId: null,
   defaultCastingHeightFeet: 0.5,
   diameters: [{ id: "d4", insideDiameterFeet: 4 }],
+  wallPricePerFoot: 135,
+  basePrice: 530,
 };
 
 const roundOptions: StructureWorkbookOptions = {
@@ -204,8 +206,6 @@ const roundOptions: StructureWorkbookOptions = {
     maxBaseHeightFeet: 4,
     maxRiserHeightFeet: 4,
     keyHeightFeet: 0.33,
-    wallPricePerFoot: feet === 4 ? 135 : 180,
-    basePrice: feet === 4 ? 530 : 700,
   })),
 };
 

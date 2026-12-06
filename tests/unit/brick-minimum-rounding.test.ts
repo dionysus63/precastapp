@@ -76,8 +76,6 @@ describe("drill sheet with exactly the minimum brick", () => {
         maxRiserHeightFeet: 4,
         wallThicknessInches: 5,
         keyHeightFeet: 0.3333,
-        wallPricePerFoot: 135,
-        basePrice: 530,
       },
       template: {
         wallThicknessInches: 5,
@@ -89,6 +87,8 @@ describe("drill sheet with exactly the minimum brick", () => {
         sumpFixedInches: null,
         openingToJointMinTopInches: 4,
         openingToJointMinBottomInches: 4,
+        wallPricePerFoot: 135,
+        basePrice: 530,
       },
       pipeOpeningSizes: [
         {

@@ -23,6 +23,8 @@ const options: StructureWorkbookOptions = {
       sumpFixedInches: null,
       openingToJointMinTopInches: 4,
       openingToJointMinBottomInches: 4,
+      wallPricePerFoot: 135,
+      basePrice: 530,
       topSlabOpeningInches: null,
       defaultCastingProductId: "cast-default",
       defaultCastingHeightFeet: 0.25,
@@ -45,8 +47,6 @@ const options: StructureWorkbookOptions = {
       maxBaseHeightFeet: 4.5,
       maxRiserHeightFeet: 5,
       keyHeightFeet: 0.42,
-      wallPricePerFoot: 135,
-      basePrice: 530,
     },
   ],
 };

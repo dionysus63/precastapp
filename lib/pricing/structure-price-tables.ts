@@ -8,7 +8,7 @@ import { parsePriceInput } from "@/lib/pricing/price-input";
  */
 
 export const STRUCTURE_PRICE_TABLE_KEYS = [
-  "molds",
+  "roundTemplates",
   "rectTemplates",
   "boots",
   "rectOpenings",
@@ -49,14 +49,14 @@ export const STRUCTURE_PRICE_TABLES: Record<
   StructurePriceTableKey,
   StructurePriceTableDefinition
 > = {
-  molds: {
+  roundTemplates: {
     title: "Round Structures",
-    rowLabel: "Mold",
+    rowLabel: "Template",
     columns: [
       { key: "wallPricePerFoot", label: "Wall per Foot", kind: "price" },
       { key: "basePrice", label: "Base Price", kind: "price" },
     ],
-    home: { href: "/settings/diameters", label: "Structure Molds" },
+    home: { href: "/structures", label: "Structure Templates" },
   },
   rectTemplates: {
     title: "Rectangular Structures",

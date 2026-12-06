@@ -70,6 +70,17 @@ export default async function EditStructureTemplatePage({
   }
 
   const selectedPriceList = pickSelectedPriceList(priceLists, priceList);
+  const circularPriceEntry =
+    selectedPriceList && template.shape === "CIRCULAR"
+      ? await prisma.circularTemplatePriceListEntry.findUnique({
+          where: {
+            priceListId_templateId: {
+              priceListId: selectedPriceList.id,
+              templateId: template.id,
+            },
+          },
+        })
+      : null;
   const rectPriceEntry = selectedPriceList
     ? await prisma.rectTemplatePriceListEntry.findUnique({
         where: {
@@ -119,6 +130,12 @@ export default async function EditStructureTemplatePage({
       template.topSlabOpeningInches != null
         ? String(template.topSlabOpeningInches)
         : "",
+    circularWallPricePerFoot: circularPriceEntry
+      ? String(circularPriceEntry.wallPricePerFoot)
+      : "",
+    circularBasePrice: circularPriceEntry
+      ? String(circularPriceEntry.basePrice)
+      : "",
     rectWallPricePerFoot: rectPriceEntry
       ? String(rectPriceEntry.wallPricePerFoot)
       : "",
@@ -158,13 +175,11 @@ export default async function EditStructureTemplatePage({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <BackButton href="/structures" label="Back to Structures" />
         <div className="flex flex-wrap items-center gap-3">
-          {template.shape === "RECTANGULAR" ? (
-            <PriceListSwitcher
-              priceLists={priceLists}
-              selectedId={selectedPriceList?.id ?? null}
-              basePath={`/structures/${template.id}`}
-            />
-          ) : null}
+          <PriceListSwitcher
+            priceLists={priceLists}
+            selectedId={selectedPriceList?.id ?? null}
+            basePath={`/structures/${template.id}`}
+          />
           <form action={duplicateStructureTemplate.bind(null, template.id)}>
             <button
               type="submit"

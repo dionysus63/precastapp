@@ -21,9 +21,6 @@ type DiameterConfigPayload = {
   /** False = keyless mold; keyHeightFeet is kept but ignored by the calc. */
   hasKey: boolean;
   sheetDiameterBasis: MoldDiameterBasis;
-  /** "" = no price entry on the selected list (falls back to the default list). */
-  wallPricePerFoot: string;
-  basePrice: string;
 };
 
 function decimal(value: number): Prisma.Decimal {
@@ -108,20 +105,10 @@ function parseDiameterConfigPayload(formData: FormData): DiameterConfigPayload[]
       keyHeightFeet,
       hasKey,
       sheetDiameterBasis,
-      wallPricePerFoot: String(row.wallPricePerFoot ?? "").trim(),
-      basePrice: String(row.basePrice ?? "").trim(),
     });
   }
 
   return result;
-}
-
-function parsePrice(raw: string, label: string): number {
-  const value = Number(raw);
-  if (!Number.isFinite(value) || value < 0) {
-    throw new Error(`${label} must be a non-negative number (or blank).`);
-  }
-  return value;
 }
 
 /** Errors come back as `{ error }` (see returnActionError). */
@@ -131,7 +118,6 @@ export async function saveStructureDiameterConfigs(formData: FormData) {
 }
 
 async function saveStructureDiameterConfigsOrThrow(formData: FormData) {
-  const priceListId = String(formData.get("priceListId") ?? "").trim();
   const entries = parseDiameterConfigPayload(formData);
 
   const keys = new Set<number>();
@@ -142,15 +128,9 @@ async function saveStructureDiameterConfigsOrThrow(formData: FormData) {
     keys.add(entry.insideDiameterFeet);
   }
 
-  const priceList = priceListId
-    ? await prisma.priceList.findUnique({ where: { id: priceListId } })
-    : null;
-  if (!priceList) {
-    throw new Error("Pick a price list before saving mold prices.");
-  }
-
-  // Upsert by inside diameter so config ids stay stable — price list entries
-  // (and anything else referencing a mold) survive a settings save.
+  // Upsert by inside diameter so config ids stay stable for anything that
+  // refers to a mold. A mold holds no prices: round structures are priced by
+  // their template (Pricing → Structures).
   await prisma.$transaction(async (tx) => {
     const existing = await tx.structureDiameterConfig.findMany();
     const existingByDiameter = new Map(
@@ -185,44 +165,9 @@ async function saveStructureDiameterConfigsOrThrow(formData: FormData) {
             },
           });
       keptIds.add(config.id);
-
-      const hasPrice =
-        entry.wallPricePerFoot !== "" || entry.basePrice !== "";
-      if (hasPrice) {
-        const wallPricePerFoot = parsePrice(
-          entry.wallPricePerFoot || "0",
-          `Wall $/ft for ${entry.insideDiameterFeet}'`,
-        );
-        const basePrice = parsePrice(
-          entry.basePrice || "0",
-          `Base price for ${entry.insideDiameterFeet}'`,
-        );
-        await tx.diameterPriceListEntry.upsert({
-          where: {
-            priceListId_diameterConfigId: {
-              priceListId,
-              diameterConfigId: config.id,
-            },
-          },
-          create: {
-            priceListId,
-            diameterConfigId: config.id,
-            wallPricePerFoot: decimal(wallPricePerFoot),
-            basePrice: decimal(basePrice),
-          },
-          update: {
-            wallPricePerFoot: decimal(wallPricePerFoot),
-            basePrice: decimal(basePrice),
-          },
-        });
-      } else {
-        await tx.diameterPriceListEntry.deleteMany({
-          where: { priceListId, diameterConfigId: config.id },
-        });
-      }
     }
 
-    // Molds removed from the grid go away entirely (their entries cascade).
+    // Molds removed from the grid go away entirely.
     await tx.structureDiameterConfig.deleteMany({
       where: { id: { notIn: [...keptIds] } },
     });
@@ -230,7 +175,5 @@ async function saveStructureDiameterConfigsOrThrow(formData: FormData) {
 
   revalidatePath("/settings");
   revalidatePath("/settings/diameters");
-  redirect(
-    `/settings/diameters?success=1&priceList=${encodeURIComponent(priceListId)}`,
-  );
+  redirect("/settings/diameters?success=1");
 }

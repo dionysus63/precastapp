@@ -61,7 +61,7 @@ const SAVED_NOTE_MS = 2500;
 
 /**
  * Every number a structure's price is worked out from, on one tab: round
- * molds, rectangular templates, the two opening catalogs and ring prices
+ * and rectangular templates, the two opening catalogs and ring prices
  * per foot. A row saves when you leave it.
  */
 export function StructurePricesGrid({
@@ -203,7 +203,7 @@ function StructurePriceSheet({
   }, []);
 
   const showDiscountColumns = ringRates != null && hasAnyDiscount(ringRates);
-  const flagsUnpriced = table === "molds" || table === "rectTemplates";
+  const flagsUnpriced = table === "roundTemplates" || table === "rectTemplates";
 
   function noteSaved(ids: string[]) {
     setStatus((current) => {

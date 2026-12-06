@@ -13,6 +13,7 @@ import {
   assertSheetPdfFitsTemplate,
   assertSizeAndSlabsUnchangedForSheets,
   buildNestedCreate,
+  circularPriceEntryFromPayload,
   parseTemplateData,
   rectPriceEntryFromPayload,
   type TemplatePayload,
@@ -74,7 +75,7 @@ async function assertDiametersHaveMolds(payload: TemplatePayload) {
   }
 }
 
-/** The list rect template prices save to: form's pick, else the default. */
+/** The list a template's prices save to: form's pick, else the default. */
 async function resolvePriceListIdForTemplateSave(
   formData: FormData,
 ): Promise<string | null> {
@@ -91,24 +92,49 @@ async function resolvePriceListIdForTemplateSave(
   return getDefaultPriceListId();
 }
 
-async function saveRectPriceEntry(
+/**
+ * Save the template's prices on one price list. Each shape has its own price
+ * table; whatever the template holds in the other shape's table (it changed
+ * shape) goes away, on every list.
+ */
+async function saveTemplatePriceEntry(
   tx: Prisma.TransactionClient,
   templateId: string,
   payload: TemplatePayload,
   priceListId: string | null,
 ) {
-  if (payload.shape !== "RECTANGULAR" || !priceListId) {
+  if (payload.shape === "RECTANGULAR") {
+    await tx.circularTemplatePriceListEntry.deleteMany({ where: { templateId } });
+  } else {
+    await tx.rectTemplatePriceListEntry.deleteMany({ where: { templateId } });
+  }
+  if (!priceListId) {
     return;
   }
-  const entry = rectPriceEntryFromPayload(payload);
+  if (payload.shape === "RECTANGULAR") {
+    const entry = rectPriceEntryFromPayload(payload);
+    if (entry) {
+      await tx.rectTemplatePriceListEntry.upsert({
+        where: { priceListId_templateId: { priceListId, templateId } },
+        create: { priceListId, templateId, ...entry },
+        update: entry,
+      });
+    } else {
+      await tx.rectTemplatePriceListEntry.deleteMany({
+        where: { priceListId, templateId },
+      });
+    }
+    return;
+  }
+  const entry = circularPriceEntryFromPayload(payload);
   if (entry) {
-    await tx.rectTemplatePriceListEntry.upsert({
+    await tx.circularTemplatePriceListEntry.upsert({
       where: { priceListId_templateId: { priceListId, templateId } },
       create: { priceListId, templateId, ...entry },
       update: entry,
     });
   } else {
-    await tx.rectTemplatePriceListEntry.deleteMany({
+    await tx.circularTemplatePriceListEntry.deleteMany({
       where: { priceListId, templateId },
     });
   }
@@ -131,7 +157,7 @@ async function createStructureTemplateOrThrow(formData: FormData) {
       const created = await tx.structureTemplate.create({
         data: buildNestedCreate(payload),
       });
-      await saveRectPriceEntry(tx, created.id, payload, priceListId);
+      await saveTemplatePriceEntry(tx, created.id, payload, priceListId);
     });
   } catch (error) {
     handlePrismaError(error);
@@ -254,7 +280,7 @@ async function updateStructureTemplateOrThrow(
           extraCastings: nested.extraCastings,
         },
       });
-      await saveRectPriceEntry(tx, templateId, payload, priceListId);
+      await saveTemplatePriceEntry(tx, templateId, payload, priceListId);
     });
   } catch (error) {
     handlePrismaError(error);
@@ -267,7 +293,7 @@ async function updateStructureTemplateOrThrow(
 
 /**
  * Deep-copy a template under a unique "(Copy)" name: scalars, offered
- * diameters / rect footprint, and per-price-list rect prices. The Sheet PDF
+ * diameters / rect footprint, and its prices on every price list. The Sheet PDF
  * and casting product carry over by reference; legacy per-template PDF
  * uploads (dormant) are not copied.
  */
@@ -283,6 +309,7 @@ export async function duplicateStructureTemplate(templateId: string) {
           diameters: { orderBy: { sortOrder: "asc" } },
           rectSizes: { orderBy: { sortOrder: "asc" } },
           rectPriceEntries: true,
+          circularPriceEntries: true,
           extraCastings: { orderBy: { position: "asc" } },
         },
       });
@@ -351,6 +378,13 @@ export async function duplicateStructureTemplate(templateId: string) {
               wallPricePerFoot: entry.wallPricePerFoot,
               topSlabPrice: entry.topSlabPrice,
               baseSlabPrice: entry.baseSlabPrice,
+            })),
+          },
+          circularPriceEntries: {
+            create: source.circularPriceEntries.map((entry) => ({
+              priceListId: entry.priceListId,
+              wallPricePerFoot: entry.wallPricePerFoot,
+              basePrice: entry.basePrice,
             })),
           },
         },

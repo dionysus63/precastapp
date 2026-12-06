@@ -11,8 +11,6 @@ function diameter(overrides: Partial<DiameterConfig> = {}): DiameterConfig {
     maxBaseHeightFeet: 8,
     maxRiserHeightFeet: 4,
     keyHeightFeet: 4 / 12,
-    wallPricePerFoot: 0,
-    basePrice: 0,
     ...overrides,
   };
 }
@@ -28,6 +26,8 @@ function template(overrides: Partial<TemplateConfig> = {}): TemplateConfig {
     sumpFixedInches: null,
     openingToJointMinTopInches: 4,
     openingToJointMinBottomInches: 4,
+    wallPricePerFoot: 0,
+    basePrice: 0,
     ...overrides,
   };
 }

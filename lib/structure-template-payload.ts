@@ -45,6 +45,12 @@ export type TemplatePayload = {
   openingToJointMinBottomInches: number;
   /** Circular only: top slab clear opening in whole inches. */
   topSlabOpeningInches: number | null;
+  /**
+   * Circular only: the template's prices on the price list being saved to.
+   * Both null = the list holds no prices for this template.
+   */
+  circularWallPricePerFoot: number | null;
+  circularBasePrice: number | null;
   rectWallPricePerFoot: number | null;
   rectMinPricingHeightFeet: number | null;
   /** Rectangular only: default top-slab access opening, inherited by structures. */
@@ -266,6 +272,14 @@ export function parseTemplateData(data: Record<string, unknown>): TemplatePayloa
       }
       return value;
     })(),
+    circularWallPricePerFoot:
+      shape === "CIRCULAR"
+        ? optionalNonNegativeNumber(data.circularWallPricePerFoot)
+        : null,
+    circularBasePrice:
+      shape === "CIRCULAR"
+        ? optionalNonNegativeNumber(data.circularBasePrice)
+        : null,
     rectWallPricePerFoot:
       shape === "RECTANGULAR"
         ? optionalNonNegativeNumber(data.rectWallPricePerFoot)
@@ -530,6 +544,29 @@ export function rectPriceEntryFromPayload(payload: TemplatePayload): {
     wallPricePerFoot: decimal(payload.rectWallPricePerFoot ?? 0),
     topSlabPrice: decimal(payload.rectTopSlabPrice ?? 0),
     baseSlabPrice: decimal(payload.rectBaseSlabPrice ?? 0),
+  };
+}
+
+/**
+ * The wall and base prices from a round template's payload as a price-list
+ * entry, or null when the payload prices nothing (delete the list's entry).
+ */
+export function circularPriceEntryFromPayload(payload: TemplatePayload): {
+  wallPricePerFoot: Prisma.Decimal;
+  basePrice: Prisma.Decimal;
+} | null {
+  if (payload.shape !== "CIRCULAR") {
+    return null;
+  }
+  if (
+    payload.circularWallPricePerFoot === null &&
+    payload.circularBasePrice === null
+  ) {
+    return null;
+  }
+  return {
+    wallPricePerFoot: decimal(payload.circularWallPricePerFoot ?? 0),
+    basePrice: decimal(payload.circularBasePrice ?? 0),
   };
 }
 

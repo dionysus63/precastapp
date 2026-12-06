@@ -18,8 +18,6 @@ function diameterConfig(
     maxBaseHeightFeet: 6,
     maxRiserHeightFeet: 6,
     keyHeightFeet: 4 / 12,
-    wallPricePerFoot: 0,
-    basePrice: 0,
     wallThicknessInches: 4,
     ...overrides,
   };
@@ -38,6 +36,8 @@ function templateConfig(
     sumpFixedInches: null,
     openingToJointMinTopInches: 4,
     openingToJointMinBottomInches: 4,
+    wallPricePerFoot: 0,
+    basePrice: 0,
     ...overrides,
   };
 }

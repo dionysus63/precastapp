@@ -10,7 +10,10 @@ import type {
 } from "@/components/drill-sheets/rect-sheet-form";
 import type { MoldDiameterBasis } from "@/lib/mold-sheet-settings";
 import { prisma } from "@/lib/prisma";
-import { loadStructurePricing } from "@/lib/structure-pricing";
+import {
+  loadStructurePricing,
+  type CircularTemplatePricing,
+} from "@/lib/structure-pricing";
 
 export type DrillSheetFormOptions = {
   templateOptions: DrillSheetTemplateOption[];
@@ -39,11 +42,6 @@ export type DrillSheetFormOptions = {
     hasKey: boolean;
     /** Which diameter the mold's drill sheets print. */
     sheetDiameterBasis: MoldDiameterBasis;
-    wallPricePerFoot: number;
-    basePrice: number;
-    /** No price entry on any list — priced at 0 until settings are filled in. */
-    priceMissing?: boolean;
-    priceUsedFallback?: boolean;
   }[];
 };
 
@@ -132,6 +130,7 @@ export async function loadDrillSheetFormOptions(
         id: diameter.id,
         insideDiameterFeet: Number(diameter.insideDiameterFeet),
       })),
+      ...circularTemplatePriceFields(pricing.circularTemplates.get(template.id)),
     }),
   );
 
@@ -160,26 +159,37 @@ export async function loadDrillSheetFormOptions(
         priceUsedFallback: price?.usedFallback ?? false,
       };
     }),
-    diameterConfigs: diameterConfigs.map((config) => {
-      const price = pricing.diameters.get(config.id);
-      return {
-        label: config.label,
-        insideDiameterFeet: Number(config.insideDiameterFeet),
-        wallThicknessInches:
-          config.wallThicknessInches != null
-            ? Number(config.wallThicknessInches)
-            : null,
-        maxBaseHeightFeet: Number(config.maxBaseHeightFeet),
-        maxRiserHeightFeet: Number(config.maxRiserHeightFeet),
-        keyHeightFeet: Number(config.keyHeightFeet),
-        hasKey: config.hasKey,
-        sheetDiameterBasis: config.sheetDiameterBasis,
-        wallPricePerFoot: price?.wallPricePerFoot ?? 0,
-        basePrice: price?.basePrice ?? 0,
-        priceMissing: !price,
-        priceUsedFallback: price?.usedFallback ?? false,
-      };
-    }),
+    diameterConfigs: diameterConfigs.map((config) => ({
+      label: config.label,
+      insideDiameterFeet: Number(config.insideDiameterFeet),
+      wallThicknessInches:
+        config.wallThicknessInches != null
+          ? Number(config.wallThicknessInches)
+          : null,
+      maxBaseHeightFeet: Number(config.maxBaseHeightFeet),
+      maxRiserHeightFeet: Number(config.maxRiserHeightFeet),
+      keyHeightFeet: Number(config.keyHeightFeet),
+      hasKey: config.hasKey,
+      sheetDiameterBasis: config.sheetDiameterBasis,
+    })),
+  };
+}
+
+/**
+ * A round template's own prices as its option carries them. A template with
+ * no entry on the list or on the default list prices at 0 and says so.
+ */
+function circularTemplatePriceFields(
+  price: CircularTemplatePricing | undefined,
+): Pick<
+  DrillSheetTemplateOption,
+  "wallPricePerFoot" | "basePrice" | "priceMissing" | "priceUsedFallback"
+> {
+  return {
+    wallPricePerFoot: price?.wallPricePerFoot ?? 0,
+    basePrice: price?.basePrice ?? 0,
+    priceMissing: !price,
+    priceUsedFallback: price?.usedFallback ?? false,
   };
 }
 

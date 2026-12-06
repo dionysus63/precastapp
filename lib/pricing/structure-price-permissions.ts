@@ -3,14 +3,14 @@ import type { StructurePriceTableKey } from "@/lib/pricing/structure-price-table
 
 /**
  * Who may change each structure price sheet: the permission of the screen
- * its numbers were always edited on, so the Pricing screen opens no door
- * that was closed before. Molds and rings sit in Settings; templates and
- * opening catalogs sit under Structures.
+ * its numbers are also edited on, so the Pricing screen opens no door that
+ * is closed there. Rings sit in Settings; templates (round and rectangular)
+ * and opening catalogs sit under Structures.
  */
 export function structurePriceTablePermission(
   table: StructurePriceTableKey,
 ): AppPermission {
-  return table === "molds" || table === "rings"
+  return table === "rings"
     ? AppPermission.SETTINGS_MANAGE
     : AppPermission.STRUCTURES_MANAGE;
 }

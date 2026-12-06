@@ -18,7 +18,7 @@ describe("what a mold row is saved as", () => {
   it("saves the prices typed", () => {
     expect(
       resolveStructurePriceRow(
-        "molds",
+        "roundTemplates",
         { wallPricePerFoot: "$185", basePrice: "1,620.5" },
         { values: NO_PRICES, inherited: null, disabledColumns: [] },
       ),
@@ -32,7 +32,7 @@ describe("what a mold row is saved as", () => {
   it("takes the row off the list when every price is blank", () => {
     expect(
       resolveStructurePriceRow(
-        "molds",
+        "roundTemplates",
         { wallPricePerFoot: " ", basePrice: "" },
         {
           values: { wallPricePerFoot: "185.00", basePrice: "620.00" },
@@ -48,7 +48,7 @@ describe("what a mold row is saved as", () => {
     // must not quietly make the base free.
     expect(
       resolveStructurePriceRow(
-        "molds",
+        "roundTemplates",
         { wallPricePerFoot: "200", basePrice: "" },
         {
           values: NO_PRICES,
@@ -62,7 +62,7 @@ describe("what a mold row is saved as", () => {
   it("makes a price cleared on the list's own row zero", () => {
     expect(
       resolveStructurePriceRow(
-        "molds",
+        "roundTemplates",
         { wallPricePerFoot: "200", basePrice: "" },
         {
           values: { wallPricePerFoot: "200.00", basePrice: "640.00" },
@@ -76,7 +76,7 @@ describe("what a mold row is saved as", () => {
   it("is zero for a blank price with nothing to fall back on", () => {
     expect(
       resolveStructurePriceRow(
-        "molds",
+        "roundTemplates",
         { wallPricePerFoot: "200" },
         { values: NO_PRICES, inherited: null, disabledColumns: [] },
       ),
@@ -86,7 +86,7 @@ describe("what a mold row is saved as", () => {
   it("names the column of a price it cannot read", () => {
     expect(
       resolveStructurePriceRow(
-        "molds",
+        "roundTemplates",
         { wallPricePerFoot: "200", basePrice: "six" },
         { values: NO_PRICES, inherited: null, disabledColumns: [] },
       ),

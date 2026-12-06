@@ -710,6 +710,8 @@ function templateToConfig(template: DrillSheetTemplateOption): TemplateConfig {
     sumpFixedInches: template.sumpFixedInches,
     openingToJointMinTopInches: template.openingToJointMinTopInches,
     openingToJointMinBottomInches: template.openingToJointMinBottomInches,
+    wallPricePerFoot: template.wallPricePerFoot,
+    basePrice: template.basePrice,
   };
 }
 

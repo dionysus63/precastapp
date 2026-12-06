@@ -70,6 +70,9 @@ export type StructureTemplateFormValue = {
   openingToJointMinBottomInches: string;
   /** Circular only: top slab clear opening in whole inches. */
   topSlabOpeningInches: string;
+  /** Circular only: the template's prices on the price list shown. */
+  circularWallPricePerFoot?: string;
+  circularBasePrice?: string;
   rectWallPricePerFoot: string;
   rectMinPricingHeightFeet: string;
   rectTopSlabPrice: string;
@@ -119,7 +122,7 @@ type StructureTemplateFormProps = {
   sheetPdfOptions?: SheetPdfOption[];
   /** Circular templates can only offer diameters with a registered mold. */
   moldOptions?: TemplateMoldOption[];
-  /** Rect wall/slab prices read and write this price list's entry. */
+  /** The template's prices read and write this price list's entry. */
   priceListId?: string | null;
   priceListName?: string | null;
   /** Drill sheets using this template: the shape is locked while any do. */
@@ -255,6 +258,12 @@ export function StructureTemplateForm({
   const [topSlabOpeningInches, setTopSlabOpeningInches] = useState(
     initial.topSlabOpeningInches,
   );
+  const [circularWallPricePerFoot, setCircularWallPricePerFoot] = useState(
+    initial.circularWallPricePerFoot ?? "",
+  );
+  const [circularBasePrice, setCircularBasePrice] = useState(
+    initial.circularBasePrice ?? "",
+  );
   const [rectWallPricePerFoot, setRectWallPricePerFoot] = useState(
     initial.rectWallPricePerFoot,
   );
@@ -362,6 +371,8 @@ export function StructureTemplateForm({
       openingToJointMinTopInches,
       openingToJointMinBottomInches,
       topSlabOpeningInches: topSlabOpeningInches || null,
+      circularWallPricePerFoot: circularWallPricePerFoot || null,
+      circularBasePrice: circularBasePrice || null,
       rectWallPricePerFoot: rectWallPricePerFoot || null,
       rectMinPricingHeightFeet: rectMinPricingHeightFeet || null,
       rectTopSlabPrice: rectTopSlabPrice || null,
@@ -400,6 +411,8 @@ export function StructureTemplateForm({
     openingToJointMinTopInches,
     openingToJointMinBottomInches,
     topSlabOpeningInches,
+    circularWallPricePerFoot,
+    circularBasePrice,
     rectWallPricePerFoot,
     rectMinPricingHeightFeet,
     rectTopSlabPrice,
@@ -1004,8 +1017,50 @@ export function StructureTemplateForm({
         ) : null}
       </SectionCard>
 
-      <SectionCard title={isRect ? "Pricing and Other Settings" : "Other Settings"}>
+      <SectionCard title="Pricing and Other Settings">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {!isRect ? (
+            <>
+              <div>
+                <label
+                  htmlFor="template-wall-price"
+                  className="block text-xs font-medium text-slate-700"
+                >
+                  Wall Price per Vertical Foot ($)
+                  {priceListName ? ` — ${priceListName}` : ""}
+                </label>
+                <input
+                  id="template-wall-price"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={circularWallPricePerFoot}
+                  onChange={(e) => setCircularWallPricePerFoot(e.target.value)}
+                  placeholder="185.00"
+                  className={structureInputClassName}
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="template-base-price"
+                  className="block text-xs font-medium text-slate-700"
+                >
+                  Base Price ($)
+                  {priceListName ? ` — ${priceListName}` : ""}
+                </label>
+                <input
+                  id="template-base-price"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={circularBasePrice}
+                  onChange={(e) => setCircularBasePrice(e.target.value)}
+                  placeholder="620.00"
+                  className={structureInputClassName}
+                />
+              </div>
+            </>
+          ) : null}
           {isRect ? (
             <>
               <div>

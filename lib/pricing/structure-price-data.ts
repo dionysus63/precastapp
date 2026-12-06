@@ -23,9 +23,9 @@ type DbClient = Prisma.TransactionClient | typeof prisma;
 
 /**
  * The structure price sheets of the Pricing screen, read and written per
- * price list. The numbers live where they always did (the four structure
- * price tables and the ring builder settings); this is one way in to all of
- * them.
+ * price list. The numbers live in the structure price tables (a template's
+ * prices, round or rectangular, and the two opening catalogs) and in the ring
+ * builder settings; this is one way in to all of them.
  */
 
 /** Feet or inches without trailing zeros: 4, 2.5. */
@@ -64,26 +64,51 @@ function splitEntries<Entry extends { priceListId: string }>(
   return { own, fallback };
 }
 
-async function loadMoldRows(
+async function loadRoundTemplateRows(
   priceListId: string,
   fallbackId: string | null,
   client: DbClient,
 ): Promise<StructurePriceRow[]> {
-  const molds = await client.structureDiameterConfig.findMany({
-    orderBy: [{ sortOrder: "asc" }, { insideDiameterFeet: "asc" }],
+  const templates = await client.structureTemplate.findMany({
+    where: { shape: "CIRCULAR", status: "ACTIVE" },
+    orderBy: { name: "asc" },
+    select: {
+      id: true,
+      name: true,
+      agencyStandard: true,
+      diameters: {
+        orderBy: [{ sortOrder: "asc" }, { insideDiameterFeet: "asc" }],
+        take: 1,
+        select: { insideDiameterFeet: true },
+      },
+    },
   });
-  const entries = await client.diameterPriceListEntry.findMany({
+  const molds = await client.structureDiameterConfig.findMany({
+    select: { label: true, insideDiameterFeet: true },
+  });
+  const entries = await client.circularTemplatePriceListEntry.findMany({
     where: { priceListId: { in: listIds(priceListId, fallbackId) } },
   });
-  const { own, fallback } = splitEntries(entries, priceListId, (entry) => entry.diameterConfigId);
-  return molds.map((mold) => {
-    const ownEntry = own.get(mold.id);
-    const fallbackEntry = fallback.get(mold.id);
-    const diameter = `${plainNumber(mold.insideDiameterFeet)}' inside diameter`;
+  const { own, fallback } = splitEntries(entries, priceListId, (entry) => entry.templateId);
+  return templates.map((template) => {
+    const ownEntry = own.get(template.id);
+    const fallbackEntry = fallback.get(template.id);
+    // The mold the template is cast in tells two templates of one name apart
+    // and shows which rows used to share a price.
+    const diameter = template.diameters[0]?.insideDiameterFeet ?? null;
+    const mold =
+      diameter != null
+        ? molds.find((entry) => Number(entry.insideDiameterFeet) === Number(diameter))
+        : null;
+    const moldText =
+      diameter == null
+        ? null
+        : mold?.label?.trim() || `${plainNumber(diameter)}' inside diameter`;
     return {
-      id: mold.id,
-      label: mold.label?.trim() || diameter,
-      detail: mold.label?.trim() ? diameter : null,
+      id: template.id,
+      label: template.name,
+      detail:
+        [template.agencyStandard?.trim(), moldText].filter(Boolean).join(" · ") || null,
       values: {
         wallPricePerFoot: ownEntry ? money(ownEntry.wallPricePerFoot) : null,
         basePrice: ownEntry ? money(ownEntry.basePrice) : null,
@@ -261,8 +286,8 @@ async function loadTableRows(
   client: DbClient,
 ): Promise<StructurePriceRow[]> {
   switch (table) {
-    case "molds":
-      return loadMoldRows(priceListId, fallbackId, client);
+    case "roundTemplates":
+      return loadRoundTemplateRows(priceListId, fallbackId, client);
     case "rectTemplates":
       return loadRectTemplateRows(priceListId, fallbackId, client);
     case "boots":
@@ -307,10 +332,10 @@ async function writeRow(
   tx: Prisma.TransactionClient,
 ): Promise<void> {
   switch (table) {
-    case "molds": {
+    case "roundTemplates": {
       if (!prices) {
-        await tx.diameterPriceListEntry.deleteMany({
-          where: { priceListId, diameterConfigId: rowId },
+        await tx.circularTemplatePriceListEntry.deleteMany({
+          where: { priceListId, templateId: rowId },
         });
         return;
       }
@@ -318,9 +343,9 @@ async function writeRow(
         wallPricePerFoot: decimal(prices.wallPricePerFoot),
         basePrice: decimal(prices.basePrice),
       };
-      await tx.diameterPriceListEntry.upsert({
-        where: { priceListId_diameterConfigId: { priceListId, diameterConfigId: rowId } },
-        create: { priceListId, diameterConfigId: rowId, ...data },
+      await tx.circularTemplatePriceListEntry.upsert({
+        where: { priceListId_templateId: { priceListId, templateId: rowId } },
+        create: { priceListId, templateId: rowId, ...data },
         update: data,
       });
       return;
