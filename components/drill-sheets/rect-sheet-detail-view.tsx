@@ -398,14 +398,6 @@ export function RectSheetDetailView({
                       </td>
                     </tr>
                   ) : null}
-                  {result.openingsPrice > 0 ? (
-                    <tr className={tableRowClassName}>
-                      <td className={tableCellClassName}>Openings</td>
-                      <td className={tableNumericCellClassName}>
-                        ${result.openingsPrice.toFixed(2)}
-                      </td>
-                    </tr>
-                  ) : null}
                   <tr className={tableRowClassName}>
                     <td className={`${tableCellClassName} font-semibold`}>
                       Total

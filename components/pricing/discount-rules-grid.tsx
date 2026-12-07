@@ -29,13 +29,17 @@ type RowStatus =
 
 type DiscountRulesGridProps = {
   rates: DiscountRateTable;
-  /** Active products in each group, so a row shows what it covers. */
+  /**
+   * Active products in each group, so a row shows what it covers. For Boots,
+   * the boots in the round structure openings catalog.
+   */
   productCounts: Record<DiscountGroupKey, number>;
   canEdit: boolean;
 };
 
 /** What the group covers, for the rows whose name does not say it all. */
 const GROUP_NOTES: Partial<Record<DiscountGroupKey, string>> = {
+  BOOTS: "The boots in a round structure's pipe openings",
   OTHER: "Accessories, services, and castings with no supplier set",
 };
 
@@ -210,7 +214,9 @@ export function DiscountRulesGrid({ rates, productCounts, canEdit }: DiscountRul
       <p className="max-w-3xl text-xs text-slate-500">
         Percent off list price. Blank means no discount. The same discounts apply to every
         price list. A manhole or catch basin is in none of these groups: it takes the two
-        discounts of its template, on the Structures tab.
+        discounts of its template, on the Structures tab, and its boots take the Boots
+        discount. A structure is one line on a quote, so when the two differ the line shows
+        one percent in between, each counted by its share of the price.
       </p>
     </div>
   );

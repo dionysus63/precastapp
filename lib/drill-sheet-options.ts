@@ -299,20 +299,15 @@ export async function loadRectSheetFormOptions(
       id: job.id,
       label: `${job.jobNumber} — ${job.projectName}`,
     })),
-    openingSizes: openingSizes.map((entry) => {
-      const price = pricing.rectOpenings.get(entry.id);
-      return {
-        pipeMaterial: entry.pipeMaterial,
-        pipeSizeInches: Number(entry.pipeSizeInches),
-        openingWidthInches: Number(entry.openingWidthInches),
-        openingHeightInches: Number(entry.openingHeightInches),
-        pipeWallThicknessInches:
-          Number(entry.pipeWallThicknessInches) > 0
-            ? Number(entry.pipeWallThicknessInches)
-            : null,
-        pricePerOpening: price?.price ?? null,
-        priceUsedFallback: price?.usedFallback ?? false,
-      };
-    }),
+    openingSizes: openingSizes.map((entry) => ({
+      pipeMaterial: entry.pipeMaterial,
+      pipeSizeInches: Number(entry.pipeSizeInches),
+      openingWidthInches: Number(entry.openingWidthInches),
+      openingHeightInches: Number(entry.openingHeightInches),
+      pipeWallThicknessInches:
+        Number(entry.pipeWallThicknessInches) > 0
+          ? Number(entry.pipeWallThicknessInches)
+          : null,
+    })),
   };
 }

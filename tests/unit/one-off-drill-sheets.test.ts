@@ -129,7 +129,6 @@ const rectOptions: OneOffRectOptions = {
       openingWidthInches: 24,
       openingHeightInches: 24,
       pipeWallThicknessInches: 2.25,
-      pricePerOpening: 40,
     },
   ],
 };

@@ -414,6 +414,10 @@ export async function reviseQuoteInTransaction(
       deliveryNotes: source.deliveryNotes,
       discountBasis: source.discountBasis,
       showDiscount: source.showDiscount,
+      showStructureRimInvert: source.showStructureRimInvert,
+      showStructureWallHeight: source.showStructureWallHeight,
+      showStructurePipes: source.showStructurePipes,
+      bootsOnOwnLines: source.bootsOnOwnLines,
       lineItems: {
         create: source.lineItems.map((line, index) =>
           mapLineItemForCreate(line, lineTotals[index], {

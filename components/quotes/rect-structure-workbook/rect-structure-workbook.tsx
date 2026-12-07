@@ -432,13 +432,11 @@ export function RectStructureWorkbook({
 
   return (
     <div className="space-y-4">
-      {templates.some((template) => template.priceUsedFallback) ||
-      openingSizes.some((entry) => entry.priceUsedFallback) ? (
+      {templates.some((template) => template.priceUsedFallback) ? (
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-800">
-          Some template or opening prices are missing on this quote&apos;s
-          price list — the default list&apos;s prices are being used for
-          those. Fill them in on the template editor / Rect Structure
-          Openings.
+          Some template prices are missing on this quote&apos;s price list —
+          the default list&apos;s prices are being used for those. Fill them
+          in on the template editor.
         </div>
       ) : null}
       <RectDefaultsPanel

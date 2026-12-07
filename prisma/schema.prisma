@@ -1304,6 +1304,16 @@ model Quote {
   /// Off = the printed quote shows the price after discount only, with no
   /// discount column. A quote with no discounted line prints that way anyway.
   showDiscount       Boolean     @default(true)
+  /// Which parts the descriptions of the quote's structure lines show (the
+  /// check boxes above the lines). The description itself is saved on each
+  /// line; these say how the form writes it the next time.
+  showStructureRimInvert  Boolean @default(true)
+  showStructureWallHeight Boolean @default(true)
+  showStructurePipes      Boolean @default(true)
+  /// The quote lists the boots of its round structures on lines of their own
+  /// (one per kind of boot, under the structures) instead of inside each
+  /// structure's price. Off = each structure's line carries its boots.
+  bootsOnOwnLines         Boolean @default(false)
   sentAt             DateTime?
   createdAt          DateTime    @default(now())
   updatedAt          DateTime    @updatedAt
@@ -2284,6 +2294,10 @@ enum DiscountGroup {
   /// Everything else: accessories, services, configurable products and
   /// castings with no supplier set.
   OTHER
+  /// The boots of a round structure's pipe openings. No product is in this
+  /// group: the boots are part of the structure's price, and this is the
+  /// discount that part takes.
+  BOOTS
 }
 
 /// The standard discount off list price for one group, as a percent

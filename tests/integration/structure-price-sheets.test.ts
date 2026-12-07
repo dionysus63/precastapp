@@ -208,10 +208,34 @@ describe("reading the structure price sheets", () => {
       disabledColumns: ["topSlabPrice"],
       inherited: null,
     });
-    expect(await rowOf("rectOpenings", rectOpeningId)).toMatchObject({
-      label: `18" ${tag} RCP`,
-      detail: '26" x 26" opening',
+  });
+
+  it("lists only what is charged for: no opening without a boot", async () => {
+    const noBoot = await prisma.pipeOpeningSize.create({
+      data: {
+        pipeMaterial: `${tag} PVC`,
+        pipeSizeInches: 12,
+        pipeType: "",
+        hasBoot: false,
+        holeDiameterInches: 14,
+      },
     });
+    const tables = await loadStructurePriceTables(listId);
+    // Rectangular openings have no boots, so they have no sheet at all.
+    expect(Object.keys(tables)).toEqual(["roundTemplates", "rectTemplates", "boots", "rings"]);
+    expect(tables.boots.some((row) => row.id === bootId)).toBe(true);
+    expect(tables.boots.some((row) => row.id === noBoot.id)).toBe(false);
+    // And a price cannot be saved for one.
+    expect(
+      await saveStructurePrices(listId, "boots", [
+        { rowId: noBoot.id, values: { pricePerBoot: "40" } },
+      ]),
+    ).toEqual({ error: expect.any(String) });
+    expect(
+      await prisma.pipeOpeningPriceListEntry.count({
+        where: { pipeOpeningSizeId: noBoot.id },
+      }),
+    ).toBe(0);
   });
 });
 
@@ -321,16 +345,17 @@ describe("saving opening prices", () => {
     expect(pricing.pipeOpenings.get(bootId)).toEqual({ price: 118.5, usedFallback: false });
   });
 
-  it("saves and clears a rectangular opening price", async () => {
-    await save("rectOpenings", rectOpeningId, { pricePerOpening: "75" });
-    expect(await rowOf("rectOpenings", rectOpeningId)).toMatchObject({
-      values: { pricePerOpening: "75.00" },
-    });
-    await save("rectOpenings", rectOpeningId, { pricePerOpening: "" });
-    expect(await rowOf("rectOpenings", rectOpeningId)).toMatchObject({
-      values: { pricePerOpening: null },
-      inherited: null,
-    });
+  it("has no sheet to price a rectangular opening on", async () => {
+    expect(
+      await saveStructurePrices(listId, "rectOpenings", [
+        { rowId: rectOpeningId, values: { pricePerOpening: "75" } },
+      ]),
+    ).toEqual({ error: expect.any(String) });
+    expect(
+      await prisma.rectOpeningPriceListEntry.count({
+        where: { rectOpeningSizeId: rectOpeningId },
+      }),
+    ).toBe(0);
   });
 });
 

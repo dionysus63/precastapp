@@ -16,6 +16,7 @@ import { computeMoneyTotals } from "@/lib/money";
 import {
   createDiscountRuleLookup,
   isQuoteDiscountBasis,
+  structureBootsShare,
   structureTemplateIdFromConfig,
   type DiscountRuleLookup,
   type QuoteDiscountBasis,
@@ -27,6 +28,7 @@ import {
 } from "@/lib/pricing/load-price";
 import { loadDiscountPricingForProducts } from "@/lib/pricing/pricing-data";
 import { computeDeliveryAmount } from "@/lib/quotes/money-rules";
+import { bootKeyFromConfigJson } from "@/lib/quotes/structure-boots";
 import { richTextToPlainText } from "@/lib/rich-text";
 
 function mapDeliveryLineTypeToInvoiceLineType(
@@ -160,6 +162,8 @@ function quoteLinePriceForLoad(
       galleyFamilyCode: quoteLine.galleyFamilyCode,
       isDrainRing: quoteLine.isDrainRing,
       structureTemplateId: quoteLine.structureTemplateId,
+      bootsShare: quoteLine.bootsShare,
+      isStructureBoot: quoteLine.isStructureBoot,
       unitPrice: Number(quoteLine.unitPrice),
       listPrice: quoteLine.listPrice != null ? Number(quoteLine.listPrice) : null,
       discountPercent:
@@ -442,6 +446,10 @@ type QuoteLinePricing = {
   galleyFamilyCode: string | null;
   /** The template of the line's structure; null for anything else. */
   structureTemplateId: string | null;
+  /** How much of a structure's list price is its boots, 0 to 1. */
+  bootsShare: number;
+  /** A line of boots listed on their own: it takes the Boots discount. */
+  isStructureBoot: boolean;
   /** How the line's quote was priced: delivered or picked up. */
   quoteBasis: QuoteDiscountBasis;
 };
@@ -552,6 +560,12 @@ async function preloadUnitPriceLookups(
           structureTemplateId:
             line.jobStructure?.structureTemplateId ??
             structureTemplateIdFromConfig(line.structureConfigJson),
+          bootsShare: structureBootsShare(
+            line.structureConfigJson,
+            Number(line.listPrice ?? line.unitPrice),
+          ),
+          isStructureBoot:
+            bootKeyFromConfigJson(line.structureConfigJson) != null,
           quoteBasis: isQuoteDiscountBasis(line.quote.discountBasis)
             ? line.quote.discountBasis
             : "DELIVERED",

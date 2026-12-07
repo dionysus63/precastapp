@@ -15,7 +15,6 @@ export const STRUCTURE_PRICE_TABLE_KEYS = [
   "roundTemplates",
   "rectTemplates",
   "boots",
-  "rectOpenings",
   "rings",
 ] as const;
 
@@ -93,17 +92,13 @@ export const STRUCTURE_PRICE_TABLES: Record<
     ],
     home: { href: "/structures", label: "Structure Templates" },
   },
+  // Only a boot is charged for: an opening with no boot, round or
+  // rectangular, costs nothing and so has no row here.
   boots: {
-    title: "Round Structure Openings",
+    title: "Boots",
     rowLabel: "Pipe",
     columns: [{ key: "pricePerBoot", label: "Price per Boot", kind: "price" }],
     home: { href: "/structures/pipe-openings", label: "Round Structure Openings" },
-  },
-  rectOpenings: {
-    title: "Rectangular Structure Openings",
-    rowLabel: "Pipe",
-    columns: [{ key: "pricePerOpening", label: "Price per Opening", kind: "price" }],
-    home: { href: "/structures/rect-openings", label: "Rect Structure Openings" },
   },
   rings: {
     title: "Rings",

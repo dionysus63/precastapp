@@ -177,7 +177,6 @@ function rectInput(overrides: Partial<RectStructureInput> = {}): RectStructureIn
         openingWidthInches: 20,
         openingHeightInches: 20,
         pipeWallThicknessInches: 2,
-        pricePerOpening: null,
       },
     ],
     openings: [

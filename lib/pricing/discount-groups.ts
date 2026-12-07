@@ -7,6 +7,10 @@ import { Decimal, toDecimal, type DecimalInstance, type DecimalLike } from "@/li
  * get none. This file is the one place that says which group a product is in
  * and how a discount turns a list price into the price charged.
  *
+ * One group holds no product: BOOTS, the boots of a round structure's pipe
+ * openings. They are priced inside the structure, and that part of the
+ * structure's price takes this group's discount instead of the template's.
+ *
  * Safe to import from both server and client modules.
  */
 
@@ -16,6 +20,7 @@ export const DISCOUNT_GROUP_KEYS = [
   "CASTING_DOMESTIC",
   "ADS_PIPE",
   "RCP_PIPE",
+  "BOOTS",
   "OTHER",
 ] as const;
 
@@ -27,6 +32,7 @@ export const DISCOUNT_GROUP_LABELS: Record<DiscountGroupKey, string> = {
   CASTING_DOMESTIC: "Cast Iron, Domestic",
   ADS_PIPE: "ADS Pipe",
   RCP_PIPE: "RCP Pipe",
+  BOOTS: "Boots",
   OTHER: "Everything Else",
 };
 
@@ -46,7 +52,8 @@ export type DiscountGroupProduct = {
 /**
  * The group a product's standard discount comes from. A casting with no
  * supplier lands in OTHER (no discount): the app cannot tell imported from
- * domestic, and giving a discount by mistake costs money.
+ * domestic, and giving a discount by mistake costs money. No product is ever
+ * in BOOTS.
  */
 export function discountGroupForProduct(
   product: DiscountGroupProduct,
@@ -89,6 +96,7 @@ export function emptyDiscountRateTable(): DiscountRateTable {
     CASTING_DOMESTIC: { ...NO_DISCOUNT },
     ADS_PIPE: { ...NO_DISCOUNT },
     RCP_PIPE: { ...NO_DISCOUNT },
+    BOOTS: { ...NO_DISCOUNT },
     OTHER: { ...NO_DISCOUNT },
   };
 }

@@ -58,7 +58,6 @@ const options: RectWorkbookOptions = {
       openingWidthInches: 22,
       openingHeightInches: 22,
       pipeWallThicknessInches: null,
-      pricePerOpening: 50,
     },
   ],
 };

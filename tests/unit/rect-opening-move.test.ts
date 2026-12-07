@@ -116,7 +116,6 @@ describe("a move on the plan", () => {
           openingWidthInches: 24,
           openingHeightInches: 24,
           pipeWallThicknessInches: 1.5,
-          pricePerOpening: null,
         },
       ],
       openings: [

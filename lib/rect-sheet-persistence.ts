@@ -86,7 +86,6 @@ export type LoadedRectSheet = {
   result: RectStructureResult;
   pricing: {
     wallPrice: Prisma.Decimal;
-    openingsPrice: Prisma.Decimal;
     totalPrice: Prisma.Decimal;
   };
 };
@@ -302,7 +301,6 @@ export async function loadAndComputeRectSheet(
         Number(entry.pipeWallThicknessInches) > 0
           ? Number(entry.pipeWallThicknessInches)
           : null,
-      pricePerOpening: pricing.rectOpenings.get(entry.id)?.price ?? null,
     })),
     openings: payload.openings.map((opening) => ({
       label: opening.label,
@@ -346,7 +344,6 @@ export async function loadAndComputeRectSheet(
       wallPrice: new Prisma.Decimal(
         String(result.wallPrice + result.topSlabPrice + result.baseSlabPrice),
       ),
-      openingsPrice: new Prisma.Decimal(String(result.openingsPrice)),
       totalPrice: new Prisma.Decimal(String(result.totalPrice)),
     },
   };
@@ -385,8 +382,8 @@ export function buildRectCalcData(
     insideWidthFeet: decimal(result.insideWidthFeet),
     baseSlabThicknessFeet: decimal(result.baseSlabThicknessFeet),
     wallPrice: pricing.wallPrice,
-    // Rect sheets have no boots; the openings total reuses the boots column.
-    bootsPrice: pricing.openingsPrice,
+    // Rect sheets have no boots, and an opening without one costs nothing.
+    bootsPrice: new Prisma.Decimal(0),
     totalPrice: pricing.totalPrice,
     errorMessage: result.errorMessage,
   };
@@ -408,7 +405,8 @@ export function buildRectOpeningsCreate(result: RectStructureResult) {
     bottomOfOpeningFeet: decimal(opening.bottomOfOpeningFeet),
     topOfOpeningFeet: decimal(opening.topOfOpeningFeet),
     baseTopToOpeningBottomInches: opening.floorToOpeningBottomInches,
-    pricePerBoot: decimal(opening.pricePerOpening),
+    // No boot, no charge (the column is the round sheets' boot price).
+    pricePerBoot: null,
   }));
 }
 

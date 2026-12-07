@@ -526,9 +526,6 @@ function SummaryPanel({
             {result.baseSlabPrice > 0
               ? ` + base $${result.baseSlabPrice.toFixed(2)}`
               : ""}
-            {result.openingsPrice > 0
-              ? ` + openings $${result.openingsPrice.toFixed(2)}`
-              : ""}
           </span>
         </p>
         {meta.castingName ? (

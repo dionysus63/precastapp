@@ -1271,10 +1271,13 @@ function computePricing(
   const wallPrice = round2(
     template.basePrice + wallHeightFeet * template.wallPricePerFoot,
   );
+  // Only a boot is charged for. An opening with no boot costs nothing, also
+  // when its catalog row still carries a price from before that rule.
   let bootsPrice = 0;
   for (const opening of openings) {
     if (
       opening.connectionType === "KOR_N_SEAL" &&
+      opening.hasBoot &&
       opening.pricePerBoot != null
     ) {
       bootsPrice += opening.pricePerBoot;

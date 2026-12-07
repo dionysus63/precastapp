@@ -211,7 +211,9 @@ async function loadBootRows(
   fallbackId: string | null,
   client: DbClient,
 ): Promise<StructurePriceRow[]> {
+  // Only the openings that take a boot: one with no boot costs nothing.
   const sizes = await client.pipeOpeningSize.findMany({
+    where: { hasBoot: true },
     orderBy: [{ sortOrder: "asc" }, { pipeMaterial: "asc" }, { pipeSizeInches: "asc" }],
   });
   const entries = await client.pipeOpeningPriceListEntry.findMany({
@@ -229,42 +231,10 @@ async function loadBootRows(
     return {
       id: size.id,
       label: `${plainNumber(size.pipeSizeInches)}" ${material}`.trim(),
-      detail: size.hasBoot
-        ? size.bootModel?.trim()
-          ? `Boot ${size.bootModel.trim()}`
-          : "With boot"
-        : "No boot",
+      detail: size.bootModel?.trim() ? `Boot ${size.bootModel.trim()}` : null,
       values: { pricePerBoot: ownEntry ? money(ownEntry.pricePerBoot) : null },
       inherited: fallbackEntry
         ? { pricePerBoot: money(fallbackEntry.pricePerBoot) }
-        : null,
-      disabledColumns: [],
-    };
-  });
-}
-
-async function loadRectOpeningRows(
-  priceListId: string,
-  fallbackId: string | null,
-  client: DbClient,
-): Promise<StructurePriceRow[]> {
-  const sizes = await client.rectOpeningSize.findMany({
-    orderBy: [{ sortOrder: "asc" }, { pipeMaterial: "asc" }, { pipeSizeInches: "asc" }],
-  });
-  const entries = await client.rectOpeningPriceListEntry.findMany({
-    where: { priceListId: { in: listIds(priceListId, fallbackId) } },
-  });
-  const { own, fallback } = splitEntries(entries, priceListId, (entry) => entry.rectOpeningSizeId);
-  return sizes.map((size) => {
-    const ownEntry = own.get(size.id);
-    const fallbackEntry = fallback.get(size.id);
-    return {
-      id: size.id,
-      label: `${plainNumber(size.pipeSizeInches)}" ${size.pipeMaterial.trim()}`.trim(),
-      detail: `${plainNumber(size.openingWidthInches)}" x ${plainNumber(size.openingHeightInches)}" opening`,
-      values: { pricePerOpening: ownEntry ? money(ownEntry.pricePerOpening) : null },
-      inherited: fallbackEntry
-        ? { pricePerOpening: money(fallbackEntry.pricePerOpening) }
         : null,
       disabledColumns: [],
     };
@@ -318,8 +288,6 @@ async function loadTableRows(
       return loadRectTemplateRows(priceListId, fallbackId, client);
     case "boots":
       return loadBootRows(priceListId, fallbackId, client);
-    case "rectOpenings":
-      return loadRectOpeningRows(priceListId, fallbackId, client);
     case "rings":
       return loadRingRows(priceListId, client);
   }
@@ -420,21 +388,6 @@ async function writeRow(
       await tx.pipeOpeningPriceListEntry.upsert({
         where: { priceListId_pipeOpeningSizeId: { priceListId, pipeOpeningSizeId: rowId } },
         create: { priceListId, pipeOpeningSizeId: rowId, ...data },
-        update: data,
-      });
-      return;
-    }
-    case "rectOpenings": {
-      if (!prices) {
-        await tx.rectOpeningPriceListEntry.deleteMany({
-          where: { priceListId, rectOpeningSizeId: rowId },
-        });
-        return;
-      }
-      const data = { pricePerOpening: decimal(prices.pricePerOpening) };
-      await tx.rectOpeningPriceListEntry.upsert({
-        where: { priceListId_rectOpeningSizeId: { priceListId, rectOpeningSizeId: rowId } },
-        create: { priceListId, rectOpeningSizeId: rowId, ...data },
         update: data,
       });
       return;

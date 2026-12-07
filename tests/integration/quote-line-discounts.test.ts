@@ -25,6 +25,7 @@ import { prisma } from "@/lib/prisma";
 import { mapQuoteToFormInitialValues } from "@/lib/quote-mapper";
 import { QUOTE_PDF_INCLUDE, quotePrintsDiscounts } from "@/lib/quote-pdf-data";
 import { reviseQuoteInTransaction } from "@/lib/quote-revision";
+import { bootLineConfigJson } from "@/lib/quotes/structure-boots";
 
 const tag = `QDISC-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 let quoteCounter = 0;
@@ -294,6 +295,144 @@ describe("quote line discounts", () => {
 
     expect(quotePrintsDiscounts(await forPdf(shown.id))).toBe(true);
     expect(quotePrintsDiscounts(await forPdf(hidden.id))).toBe(false);
+  });
+});
+
+describe("the quote's check boxes for structure line descriptions", () => {
+  it("start all shown, save with the quote and come back in the form", async () => {
+    const plain = await createAndLoad([lineInput(1, {})]);
+    expect(plain).toMatchObject({
+      showStructureRimInvert: true,
+      showStructureWallHeight: true,
+      showStructurePipes: true,
+    });
+
+    const quote = await createAndLoad([lineInput(1, {})], {
+      structureDescriptionParts: { rimInvert: true, wallHeight: false, pipes: false },
+    });
+    expect(quote).toMatchObject({
+      showStructureRimInvert: true,
+      showStructureWallHeight: false,
+      showStructurePipes: false,
+    });
+    const form = mapQuoteToFormInitialValues(
+      quote as unknown as Parameters<typeof mapQuoteToFormInitialValues>[0],
+    );
+    expect(form.structureDescriptionParts).toEqual({
+      rimInvert: true,
+      wallHeight: false,
+      pipes: false,
+    });
+
+    const result = await updateQuote(
+      quote.id,
+      quoteInput(
+        quote.jobId,
+        [lineInput(1, { existingLineItemId: quote.lineItems[0].id })],
+        {
+          expectedUpdatedAt: quote.updatedAt.toISOString(),
+          structureDescriptionParts: { rimInvert: false, wallHeight: false, pipes: true },
+        },
+      ),
+    );
+    expect(result).toBeUndefined();
+    expect(await loadQuote({ id: quote.id })).toMatchObject({
+      showStructureRimInvert: false,
+      showStructureWallHeight: false,
+      showStructurePipes: true,
+    });
+  });
+
+  it("go onto a revision", async () => {
+    const quote = await createAndLoad([lineInput(1, {})], {
+      status: "SENT",
+      structureDescriptionParts: { rimInvert: false, wallHeight: true, pipes: false },
+    });
+    const revisionId = await prisma.$transaction((tx) =>
+      reviseQuoteInTransaction(tx, quote.id),
+    );
+    expect(await loadQuote({ id: revisionId })).toMatchObject({
+      showStructureRimInvert: false,
+      showStructureWallHeight: true,
+      showStructurePipes: false,
+    });
+  });
+});
+
+describe("the quote's Boots on their own lines box", () => {
+  const bootKey = '12" hdpe|s106-12|95.00';
+  const manholeConfig = {
+    templateId: "tpl",
+    diameterFeet: 4,
+    rimElevation: 24.5,
+    lowInvertElevation: 18.2,
+    bootCount: 2,
+    wallPrice: 2000,
+    bootsPrice: 190,
+    boots: [{ label: '12" HDPE', model: "S106-12", qty: 2, unitPrice: 95 }],
+    bootsOnOwnLines: true,
+    totalPrice: 2000,
+  };
+
+  it("starts cleared, saves with the quote and its boot lines, and comes back in the form", async () => {
+    const plain = await createAndLoad([lineInput(1, {})]);
+    expect(plain.bootsOnOwnLines).toBe(false);
+
+    const quote = await createAndLoad(
+      [
+        lineInput(1, {
+          lineType: "CONFIGURABLE_STRUCTURE",
+          itemCode: "MH-1",
+          quantity: 1,
+          unitPrice: 2000,
+          structureConfigJson: manholeConfig,
+        }),
+        lineInput(2, {
+          lineType: "MISC",
+          itemCode: "BOOT",
+          description: '12" HDPE Boot (S106-12)',
+          quantity: 2,
+          unitPrice: 95,
+          structureConfigJson: bootLineConfigJson(bootKey),
+        }),
+      ],
+      { bootsOnOwnLines: true },
+    );
+    expect(quote.bootsOnOwnLines).toBe(true);
+
+    const form = mapQuoteToFormInitialValues(
+      quote as unknown as Parameters<typeof mapQuoteToFormInitialValues>[0],
+    );
+    expect(form.bootsOnOwnLines).toBe(true);
+    expect(form.lineItems?.[0]).toMatchObject({
+      item: "MH-1",
+      unitPrice: "2000",
+      structureConfig: { bootsOnOwnLines: true, totalPrice: 2000, bootsPrice: 190 },
+    });
+    expect(form.lineItems?.[0].bootKey ?? null).toBeNull();
+    expect(form.lineItems?.[1]).toMatchObject({ item: "BOOT", qty: "2", bootKey });
+
+    const result = await updateQuote(
+      quote.id,
+      quoteInput(
+        quote.jobId,
+        [lineInput(1, { existingLineItemId: quote.lineItems[0].id })],
+        { expectedUpdatedAt: quote.updatedAt.toISOString(), bootsOnOwnLines: false },
+      ),
+    );
+    expect(result).toBeUndefined();
+    expect((await loadQuote({ id: quote.id })).bootsOnOwnLines).toBe(false);
+  });
+
+  it("goes onto a revision", async () => {
+    const quote = await createAndLoad([lineInput(1, {})], {
+      status: "SENT",
+      bootsOnOwnLines: true,
+    });
+    const revisionId = await prisma.$transaction((tx) =>
+      reviseQuoteInTransaction(tx, quote.id),
+    );
+    expect((await loadQuote({ id: revisionId })).bootsOnOwnLines).toBe(true);
   });
 });
 

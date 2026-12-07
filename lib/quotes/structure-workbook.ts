@@ -8,6 +8,19 @@ import type { DrillSheetTemplateOption } from "@/components/drill-sheets/drill-s
 import type { EditableQuoteLineItem } from "@/lib/quotes/types";
 import { quoteLineItemTypeLabels } from "@/lib/quotes/constants";
 import {
+  collectStructureBoots,
+  parseStructureBootsJson,
+  type QuoteStructureBoot,
+} from "@/lib/quotes/structure-boots";
+import {
+  ALL_STRUCTURE_DESCRIPTION_PARTS,
+  countedPipesText,
+  joinStructureDescription,
+  rimInvertText,
+  wallHeightText,
+  type StructureDescriptionParts,
+} from "@/lib/quotes/structure-description";
+import {
   isSavedSheetLine,
   withoutSavedSheetLines,
 } from "@/lib/quotes/saved-sheet-line";
@@ -92,7 +105,19 @@ export type QuoteStructureConfig = {
   /** Computed structure weight (lb) from the mold geometry, when available. */
   totalWeightLb?: number | null;
   wallPrice?: number;
+  /** What the structure's boots cost together, at list price. */
   bootsPrice?: number;
+  /**
+   * The boots behind `bootsPrice`, by kind. Missing on a line saved before
+   * 2026-12-07 (lib/quotes/structure-boots.ts reads those as one set).
+   */
+  boots?: QuoteStructureBoot[];
+  /**
+   * The quote lists this structure's boots on lines of their own, so
+   * `totalPrice` (and the line's price) leaves `bootsPrice` out. Only the
+   * quote form sets it; a calculation always comes with the boots in.
+   */
+  bootsOnOwnLines?: boolean;
   totalPrice?: number;
   warnings?: string[];
   errorMessage?: string | null;
@@ -767,10 +792,16 @@ function computePenetrationsBootsPrice(
   penetrations: StructureWorkbookPenetration[],
   pipeOpeningSizes: PipeOpeningSizeEntry[],
   connectionType: PipeConnectionType,
-): { bootsPrice: number; bootCount: number; missingPrices: string[] } {
+): {
+  bootsPrice: number;
+  bootCount: number;
+  missingPrices: string[];
+  boots: QuoteStructureBoot[];
+} {
   let bootsPrice = 0;
   let bootCount = 0;
   const missingPrices: string[] = [];
+  const boots: QuoteStructureBoot[] = [];
 
   for (const penetration of penetrations) {
     const size = parseNum(penetration.pipeSizeInches);
@@ -789,8 +820,19 @@ function computePenetrationsBootsPrice(
       size,
       true,
     );
+    if (match && !match.hasBoot) {
+      // The catalog has no boot for this pipe, and an opening with no boot
+      // costs nothing.
+      continue;
+    }
     if (match?.pricePerBoot != null) {
       bootsPrice += match.pricePerBoot * qty;
+      boots.push({
+        label: `${size}" ${penetration.pipeMaterial.trim()}`,
+        model: match.bootModel?.trim() || null,
+        qty,
+        unitPrice: match.pricePerBoot,
+      });
     } else {
       missingPrices.push(`${size}" ${penetration.pipeMaterial}`);
     }
@@ -800,6 +842,7 @@ function computePenetrationsBootsPrice(
     bootsPrice: Math.round(bootsPrice * 100) / 100,
     bootCount,
     missingPrices,
+    boots: collectStructureBoots(boots),
   };
 }
 
@@ -971,6 +1014,25 @@ export function computeWorkbookRowPrice(
     workingRow.pipeMaterial.trim() !== "" && pipeSize != null;
 
   let bootsPrice = result.bootsPrice;
+  // The boots behind that price, the way computeDrillSheet charges them.
+  let boots = collectStructureBoots(
+    result.openings.flatMap((opening) =>
+      opening.connectionType === "KOR_N_SEAL" &&
+      opening.hasBoot &&
+      opening.pricePerBoot != null &&
+      opening.pipeSizeInches != null
+        ? [
+            {
+              label:
+                `${opening.pipeSizeInches}" ${(opening.pipeMaterial ?? "").trim()}`.trim(),
+              model: opening.bootModel?.trim() || null,
+              qty: 1,
+              unitPrice: opening.pricePerBoot,
+            },
+          ]
+        : [],
+    ),
+  );
   let bootCount = Math.max(
     0,
     Math.floor(parseNum(workingRow.bootCount) ?? 0),
@@ -985,6 +1047,7 @@ export function computeWorkbookRowPrice(
       template.connectionType,
     );
     bootsPrice = penetrationPricing.bootsPrice;
+    boots = penetrationPricing.boots;
     bootCount = penetrationPricing.bootCount;
     for (const missing of penetrationPricing.missingPrices) {
       warnings.push(`No boot price found for ${missing}.`);
@@ -1040,6 +1103,7 @@ export function computeWorkbookRowPrice(
     totalWeightLb: result.totalWeightLb,
     wallPrice: result.wallPrice,
     bootsPrice,
+    ...(boots.length > 0 ? { boots } : {}),
     totalPrice,
     warnings,
     errorMessage: result.errorMessage,
@@ -1069,40 +1133,39 @@ export function computeWorkbookRowPrice(
 export function formatPenetrationsSummary(
   penetrations: QuoteStructurePenetration[] | undefined,
 ): string {
-  if (!penetrations?.length) {
-    return "";
-  }
-  return penetrations
-    .map(
-      (penetration) =>
-        `${penetration.qty}×${penetration.pipeSizeInches}" ${penetration.pipeMaterial}`,
-    )
-    .join(", ");
+  return countedPipesText(
+    (penetrations ?? []).map((penetration) => ({
+      sizeInches: penetration.pipeSizeInches,
+      material: penetration.pipeMaterial,
+      qty: penetration.qty,
+    })),
+  );
 }
 
+/**
+ * What a circular structure line says on a quote, with the parts the quote
+ * shows: "5'Ø Storm MH, Rim 33.15, Inv 28.75, 2.5' Wall, 12\" HDPE".
+ */
 export function formatStructureDescription(
   config: QuoteStructureConfig,
+  parts: StructureDescriptionParts = ALL_STRUCTURE_DESCRIPTION_PARTS,
 ): string {
   // The template name already carries the size (e.g. "SCDPW 4'Ø MH"), so no
   // diameter prefix.
-  const templateName = config.templateName ?? "Structure";
-  const wall =
-    config.wallHeightFeet != null
-      ? `${config.wallHeightFeet.toFixed(1)}' wall`
-      : "";
-  const rim = config.rimElevation.toFixed(2);
-  const inv = config.lowInvertElevation.toFixed(2);
-  const pipes = formatPenetrationsSummary(config.penetrations);
-  const base = `${templateName} — Rim ${rim}' / Inv ${inv}'${wall ? ` — ${wall}` : ""}`.trim();
-  const described = pipes ? `${base} — Pipes: ${pipes}` : base;
-  const byOthers = castingsByOthersNote(
-    allStructureCastings(
-      config.castingProductId,
-      config.castingByOthers,
-      config.extraCastings,
+  return joinStructureDescription([
+    config.templateName ?? "Structure",
+    parts.rimInvert &&
+      rimInvertText(config.rimElevation, config.lowInvertElevation),
+    parts.wallHeight && wallHeightText(config.wallHeightFeet),
+    parts.pipes && formatPenetrationsSummary(config.penetrations),
+    castingsByOthersNote(
+      allStructureCastings(
+        config.castingProductId,
+        config.castingByOthers,
+        config.extraCastings,
+      ),
     ),
-  );
-  return byOthers ? `${described} — ${byOthers}` : described;
+  ]);
 }
 
 export function workbookRowToLineItem(
@@ -1436,6 +1499,10 @@ export function parseStructureConfigJson(
     wallPrice: typeof data.wallPrice === "number" ? data.wallPrice : undefined,
     bootsPrice:
       typeof data.bootsPrice === "number" ? data.bootsPrice : undefined,
+    ...(parseStructureBootsJson(data.boots)
+      ? { boots: parseStructureBootsJson(data.boots) }
+      : {}),
+    ...(data.bootsOnOwnLines === true ? { bootsOnOwnLines: true } : {}),
     totalPrice:
       typeof data.totalPrice === "number" ? data.totalPrice : undefined,
     warnings: Array.isArray(data.warnings)
