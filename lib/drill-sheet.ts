@@ -1465,7 +1465,24 @@ export function computeDrillSheet(input: DrillSheetInput): DrillSheetResult {
           );
           errorMessage = `Highest pipe opening top (${highestOpening.toFixed(2)}') is too close to the top of the wall (${wallTopNoKey.toFixed(2)}'). Minimum clearance is ${template.openingToJointMinTopInches}".`;
           if (!fits) {
-            errorMessage += ` The wall would have to be ${neededWallFeet.toFixed(2)}', ${formatInchesShort(neededWallFeet - spaceFeet)} more than fits under this rim even with no brick.`;
+            // The sheet still shows this wall and its brick, so say how far
+            // the brick falls short of the next wall, not just "no brick".
+            const brickHereFeet = Math.max(
+              spaceFeet - heights.wallHeightFeet,
+              0,
+            );
+            const shortFeet = neededWallFeet - spaceFeet;
+            const tallerText = formatInchesShort(
+              neededWallFeet - heights.wallHeightFeet,
+            );
+            const brickText =
+              brickHereFeet > FEET_ROUNDING_SLACK
+                ? `there is only ${formatInchesShort(brickHereFeet)} of brick to give up, so it comes up ${formatInchesShort(shortFeet)} short`
+                : "there is no brick to give up";
+            // Rims are typed to two places: the first one that fits.
+            const raiseRimFeet =
+              Math.ceil((shortFeet - FEET_ROUNDING_SLACK) * 100) / 100;
+            errorMessage += ` It takes a ${neededWallFeet.toFixed(2)}' wall to cover it, ${tallerText} taller than this one, and ${brickText}. Raise the rim ${raiseRimFeet.toFixed(2)}' or lower the pipe.`;
           }
         }
       }

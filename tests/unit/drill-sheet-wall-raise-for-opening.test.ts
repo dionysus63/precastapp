@@ -128,7 +128,20 @@ describe("wall raised into the brick for a pipe opening", () => {
     const result = sheet({ rimElevation: 29.5 });
     expect(result.wallHeightFeet).toBe(2);
     expect(result.errorMessage).toBe(
-      "Highest pipe opening top (28.43') is too close to the top of the wall (27.68'). Minimum clearance is 0\". The wall would have to be 3.00', 2.12\" more than fits under this rim even with no brick.",
+      "Highest pipe opening top (28.43') is too close to the top of the wall (27.68'). Minimum clearance is 0\". It takes a 3.00' wall to cover it, 12\" taller than this one, and there is only 9.88\" of brick to give up, so it comes up 2.12\" short. Raise the rim 0.18' or lower the pipe.",
+    );
+    // The rim it names is the first one that works.
+    expect(sheet({ rimElevation: 29.68 }).errorMessage).toBeNull();
+    expect(sheet({ rimElevation: 29.67 }).errorMessage).not.toBeNull();
+  });
+
+  it("says so when there is no brick at all to give up", () => {
+    // Rim 29.1766: 2.5' under the casting. The usual wall is 2'-0" with 6"
+    // of brick; raised 6" by hand it is 2'-6" with none.
+    const result = sheet({ rimElevation: 29.1766, wallHeightAdjustInches: 6 });
+    expect(result.wallHeightFeet).toBe(2.5);
+    expect(result.errorMessage).toMatch(
+      /It takes a 3\.00' wall to cover it, 6" taller than this one, and there is no brick to give up\. Raise the rim 0\.50' or lower the pipe\.$/,
     );
   });
 
@@ -147,7 +160,7 @@ describe("wall raised into the brick for a pipe opening", () => {
     expect(lowered.errorMessage).toMatch(
       /too close to the top of the wall \(28\.18'\)/,
     );
-    expect(lowered.errorMessage).not.toMatch(/would have to be/);
+    expect(lowered.errorMessage).not.toMatch(/It takes a/);
   });
 });
 
@@ -180,5 +193,79 @@ describe("wall raised by hand that only fits without the key", () => {
     expect(tooTall.errorMessage).toMatch(
       /Wall raised 12" by hand is .* too tall/,
     );
+  });
+});
+
+// Nick's S-3 (2026-12-07, SCDPW 8'Ø grease trap, keyless mold, 5' sump): rim
+// 33.85, A 6" at 30.25 and B 8" at 31.50, both in 12" holes. B's hole tops
+// out at 32.33', 7" above the 6'-6" wall the sheet shows with 9" of brick.
+// The old message ended "more than fits under this rim even with no brick",
+// which read as if the sheet had no brick.
+describe("hole the brick cannot cover", () => {
+  const boot = (pipeSizeInches: number): PipeOpeningSizeEntry => ({
+    pipeMaterial: "DR-18",
+    pipeSizeInches,
+    pipeType: "",
+    hasBoot: true,
+    holeDiameterInches: 12,
+    pipeWallThicknessInches: 0.5,
+    bootModel: "S106-12T",
+    pricePerBoot: 0,
+  });
+
+  function greaseTrap(overrides: Partial<DrillSheetInput> = {}) {
+    return computeDrillSheet({
+      rimElevation: 33.85,
+      castingHeightFeet: 0.67,
+      diameter: {
+        insideDiameterFeet: 7.33,
+        maxBaseHeightFeet: 8,
+        maxRiserHeightFeet: 8,
+        wallThicknessInches: 4,
+        keyHeightFeet: 0,
+        hasKey: false,
+      },
+      template: {
+        ...template,
+        wallThicknessInches: 4,
+        topSlabThicknessInches: 8,
+        sumpMode: "FIXED",
+        sumpFixedInches: 60,
+        openingToJointMinTopInches: 3,
+      },
+      pipeOpeningSizes: [boot(6), boot(8)],
+      openings: [
+        {
+          label: "A",
+          pipeMaterial: "DR-18",
+          pipeSizeInches: 6,
+          invertElevation: 30.25,
+          angleDegrees: 0,
+        },
+        {
+          label: "B",
+          pipeMaterial: "DR-18",
+          pipeSizeInches: 8,
+          invertElevation: 31.5,
+          angleDegrees: 180,
+        },
+      ],
+      ...overrides,
+    });
+  }
+
+  it("names the brick on the sheet and how far short it falls", () => {
+    const result = greaseTrap();
+    expect(result.wallHeightFeet).toBe(6.5);
+    expect(result.brickFeet).toBeCloseTo(0.7633, 4);
+    expect(result.errorMessage).toBe(
+      "Highest pipe opening top (32.33') is too close to the top of the wall (31.75'). Minimum clearance is 3\". It takes a 7.50' wall to cover it, 12\" taller than this one, and there is only 9.16\" of brick to give up, so it comes up 2.84\" short. Raise the rim 0.24' or lower the pipe.",
+    );
+  });
+
+  it("is Ready at the rim the message names", () => {
+    const result = greaseTrap({ rimElevation: 34.09 });
+    expect(result.wallHeightFeet).toBe(7.5);
+    expect(result.errorMessage).toBeNull();
   });
 });
