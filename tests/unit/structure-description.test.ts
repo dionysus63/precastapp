@@ -168,7 +168,7 @@ describe("the wording of a structure line", () => {
 
   it("leaves out a part that has nothing to say", () => {
     expect(
-      formatStructureDescription(round({ penetrations: [], wallHeightFeet: null })),
+      formatStructureDescription(round({ penetrations: [], wallHeightFeet: undefined })),
     ).toBe("5'Ø Storm MH, Rim 33.15, Inv 28.75");
   });
 
