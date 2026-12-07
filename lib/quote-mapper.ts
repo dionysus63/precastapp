@@ -20,6 +20,7 @@ import {
 } from "@/lib/approve-drawing/current";
 import { parseRectStructureConfigJson } from "@/lib/quotes/rect-structure-workbook";
 import { parseCustomStructureConfigJson } from "@/lib/quotes/custom-structure";
+import { resolveStructureDescriptionParts } from "@/lib/quotes/structure-description";
 import {
   type QuoteFormInitialValues,
   type QuoteLineItemType,
@@ -91,6 +92,10 @@ export type QuoteRecord = {
   discountBasis?: string;
   /** False prints the quote without the discount column. */
   showDiscount?: boolean;
+  /** The quote's check boxes for structure line descriptions. */
+  showStructureRimInvert?: boolean;
+  showStructureWallHeight?: boolean;
+  showStructurePipes?: boolean;
   priceListId: string | null;
   sentAt: Date | null;
   jobBidderId: string | null;
@@ -667,6 +672,11 @@ export function mapQuoteToFormInitialValues(
     fob: quote.fob?.trim() ?? "",
     discountBasis: quote.discountBasis === "PICKUP" ? "PICKUP" : "DELIVERED",
     showDiscount: quote.showDiscount ?? true,
+    structureDescriptionParts: resolveStructureDescriptionParts({
+      rimInvert: quote.showStructureRimInvert,
+      wallHeight: quote.showStructureWallHeight,
+      pipes: quote.showStructurePipes,
+    }),
     lineItems: quote.lineItems.map((line) => ({
       id: line.id,
       lineNumber: line.lineNumber,

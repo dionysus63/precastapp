@@ -5,6 +5,7 @@ import type {
   StructureDrillSheetStatus,
 } from "@/lib/quotes/structure-workbook";
 import type { RectQuoteStructureConfig } from "@/lib/quotes/rect-structure-workbook";
+import type { StructureDescriptionParts } from "@/lib/quotes/structure-description";
 
 export type QuoteStatus =
   | "DRAFT"
@@ -152,6 +153,8 @@ export type QuoteFormInitialValues = {
   discountBasis?: "DELIVERED" | "PICKUP";
   /** False prints the quote without the discount column. */
   showDiscount?: boolean;
+  /** Which parts the structure line descriptions show; all when absent. */
+  structureDescriptionParts?: StructureDescriptionParts;
   lineItems: EditableQuoteLineItem[];
 };
 

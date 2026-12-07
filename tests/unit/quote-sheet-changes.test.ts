@@ -506,7 +506,7 @@ describe("the structure workbooks and saved sheet lines", () => {
 describe("a casting supplied by others", () => {
   it("is named on the structure's line", () => {
     expect(formatStructureDescription(config({ castingByOthers: true }))).toBe(
-      `${formatStructureDescription(config())} — Casting by others`,
+      `${formatStructureDescription(config())}, Casting by others`,
     );
   });
 
@@ -627,14 +627,14 @@ describe("a structure with more than one casting", () => {
         ...twoCovers,
         extraCastings: [{ castingProductId: "cover", byOthers: true }],
       }),
-    ).toBe(`${plain} — 1 of 2 castings by others`);
+    ).toBe(`${plain}, 1 of 2 castings by others`);
     expect(
       formatStructureDescription({
         ...twoCovers,
         castingByOthers: true,
         extraCastings: [{ castingProductId: "cover", byOthers: true }],
       }),
-    ).toBe(`${plain} — Castings by others`);
+    ).toBe(`${plain}, Castings by others`);
   });
 
   it("counts every casting we supply when a second one is added on the sheet", () => {

@@ -69,6 +69,7 @@ export function QuoteLineItemsSection({
   onAddNoteLine,
   onAddPageBreakLine,
   discountBar,
+  descriptionPartsBar,
   lineItems,
   onUpdateLine,
   onRemoveLine,
@@ -89,6 +90,8 @@ export function QuoteLineItemsSection({
   onAddPageBreakLine: () => void;
   /** Delivered or picked up, and whether the quote prints the discount. */
   discountBar?: ReactNode;
+  /** Which parts the structure line descriptions show. */
+  descriptionPartsBar?: ReactNode;
 } & QuoteLineItemsTableProps) {
   const products: AddButton[] = [
     {
@@ -172,6 +175,8 @@ export function QuoteLineItemsSection({
         </div>
 
         {discountBar}
+
+        {descriptionPartsBar}
 
         <QuoteLineItemsTable
           lineItems={lineItems}

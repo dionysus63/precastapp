@@ -19,6 +19,16 @@ import type {
   RectSheetTemplateOption,
 } from "@/components/drill-sheets/rect-sheet-form";
 import { quoteLineItemTypeLabels } from "@/lib/quotes/constants";
+import {
+  ALL_STRUCTURE_DESCRIPTION_PARTS,
+  countedPipesText,
+  joinStructureDescription,
+  nameCarriesRectSize,
+  rimInvertText,
+  shortRectSize,
+  wallHeightText,
+  type StructureDescriptionParts,
+} from "@/lib/quotes/structure-description";
 import type { EditableQuoteLineItem } from "@/lib/quotes/types";
 import { createRowId } from "@/lib/quotes/structure-workbook";
 import {
@@ -30,7 +40,6 @@ import {
   type RectWall,
 } from "@/lib/rect-structure";
 import {
-  formatFeetInchesShort,
   normalizeWallHeightAdjustInches,
 } from "@/lib/drill-sheet";
 import {
@@ -775,10 +784,24 @@ function buildRectQuoteConfig(
   };
 }
 
+/**
+ * What a rectangular structure line says on a quote, with the parts the
+ * quote shows: "4'x2'-6\" w/ Footing - 2' Sump (No Top Slab), Rim 33.10,
+ * Inv 29.55, 4.5' Wall, (2) 12\" HDPE". The inside size is said once: in
+ * front of the template name only when the name does not carry it already.
+ */
 export function formatRectStructureDescription(
   config: RectQuoteStructureConfig,
+  parts: StructureDescriptionParts = ALL_STRUCTURE_DESCRIPTION_PARTS,
 ): string {
-  const size = `${formatFeetInchesShort(config.insideLengthFeet)} x ${formatFeetInchesShort(config.insideWidthFeet)}`;
+  const templateName = config.templateName ?? "Rect Structure";
+  const size = nameCarriesRectSize(
+    templateName,
+    config.insideLengthFeet,
+    config.insideWidthFeet,
+  )
+    ? ""
+    : `${shortRectSize(config.insideLengthFeet, config.insideWidthFeet)} `;
   const slabs =
     config.hasTopSlab && config.hasBaseSlab
       ? "Top + Base"
@@ -787,22 +810,32 @@ export function formatRectStructureDescription(
         : config.hasBaseSlab
           ? "No Top Slab"
           : "Open Top + Bottom";
-  const wall =
-    config.wallHeightFeet != null
-      ? ` — ${config.wallHeightFeet.toFixed(1)}' wall`
-      : "";
-  const pipeSummary = config.openings
-    .filter((opening) => opening.pipeSizeInches != null)
-    .map((opening) => `${opening.pipeSizeInches}" ${opening.pipeMaterial ?? ""}`.trim())
-    .join(", ");
-  const byOthers = castingsByOthersNote(
-    allStructureCastings(
-      config.castingProductId,
-      config.castingByOthers,
-      config.extraCastings,
+  return joinStructureDescription([
+    `${size}${templateName} (${slabs})`,
+    parts.rimInvert &&
+      rimInvertText(config.rimElevation, config.lowInvertElevation),
+    parts.wallHeight && wallHeightText(config.wallHeightFeet),
+    parts.pipes &&
+      countedPipesText(
+        config.openings.flatMap((opening) =>
+          opening.pipeSizeInches != null
+            ? [
+                {
+                  sizeInches: opening.pipeSizeInches,
+                  material: opening.pipeMaterial,
+                },
+              ]
+            : [],
+        ),
+      ),
+    castingsByOthersNote(
+      allStructureCastings(
+        config.castingProductId,
+        config.castingByOthers,
+        config.extraCastings,
+      ),
     ),
-  );
-  return `${size} ${config.templateName ?? "Rect Structure"} (${slabs}) — Rim ${config.rimElevation.toFixed(2)}' / Inv ${config.lowInvertElevation.toFixed(2)}'${wall}${pipeSummary ? ` — Pipes: ${pipeSummary}` : ""}${byOthers ? ` — ${byOthers}` : ""}`;
+  ]);
 }
 
 export function rectWorkbookRowToLineItem(

@@ -8,6 +8,14 @@ import type { DrillSheetTemplateOption } from "@/components/drill-sheets/drill-s
 import type { EditableQuoteLineItem } from "@/lib/quotes/types";
 import { quoteLineItemTypeLabels } from "@/lib/quotes/constants";
 import {
+  ALL_STRUCTURE_DESCRIPTION_PARTS,
+  countedPipesText,
+  joinStructureDescription,
+  rimInvertText,
+  wallHeightText,
+  type StructureDescriptionParts,
+} from "@/lib/quotes/structure-description";
+import {
   isSavedSheetLine,
   withoutSavedSheetLines,
 } from "@/lib/quotes/saved-sheet-line";
@@ -1069,40 +1077,39 @@ export function computeWorkbookRowPrice(
 export function formatPenetrationsSummary(
   penetrations: QuoteStructurePenetration[] | undefined,
 ): string {
-  if (!penetrations?.length) {
-    return "";
-  }
-  return penetrations
-    .map(
-      (penetration) =>
-        `${penetration.qty}×${penetration.pipeSizeInches}" ${penetration.pipeMaterial}`,
-    )
-    .join(", ");
+  return countedPipesText(
+    (penetrations ?? []).map((penetration) => ({
+      sizeInches: penetration.pipeSizeInches,
+      material: penetration.pipeMaterial,
+      qty: penetration.qty,
+    })),
+  );
 }
 
+/**
+ * What a circular structure line says on a quote, with the parts the quote
+ * shows: "5'Ø Storm MH, Rim 33.15, Inv 28.75, 2.5' Wall, 12\" HDPE".
+ */
 export function formatStructureDescription(
   config: QuoteStructureConfig,
+  parts: StructureDescriptionParts = ALL_STRUCTURE_DESCRIPTION_PARTS,
 ): string {
   // The template name already carries the size (e.g. "SCDPW 4'Ø MH"), so no
   // diameter prefix.
-  const templateName = config.templateName ?? "Structure";
-  const wall =
-    config.wallHeightFeet != null
-      ? `${config.wallHeightFeet.toFixed(1)}' wall`
-      : "";
-  const rim = config.rimElevation.toFixed(2);
-  const inv = config.lowInvertElevation.toFixed(2);
-  const pipes = formatPenetrationsSummary(config.penetrations);
-  const base = `${templateName} — Rim ${rim}' / Inv ${inv}'${wall ? ` — ${wall}` : ""}`.trim();
-  const described = pipes ? `${base} — Pipes: ${pipes}` : base;
-  const byOthers = castingsByOthersNote(
-    allStructureCastings(
-      config.castingProductId,
-      config.castingByOthers,
-      config.extraCastings,
+  return joinStructureDescription([
+    config.templateName ?? "Structure",
+    parts.rimInvert &&
+      rimInvertText(config.rimElevation, config.lowInvertElevation),
+    parts.wallHeight && wallHeightText(config.wallHeightFeet),
+    parts.pipes && formatPenetrationsSummary(config.penetrations),
+    castingsByOthersNote(
+      allStructureCastings(
+        config.castingProductId,
+        config.castingByOthers,
+        config.extraCastings,
+      ),
     ),
-  );
-  return byOthers ? `${described} — ${byOthers}` : described;
+  ]);
 }
 
 export function workbookRowToLineItem(

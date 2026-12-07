@@ -297,6 +297,67 @@ describe("quote line discounts", () => {
   });
 });
 
+describe("the quote's check boxes for structure line descriptions", () => {
+  it("start all shown, save with the quote and come back in the form", async () => {
+    const plain = await createAndLoad([lineInput(1, {})]);
+    expect(plain).toMatchObject({
+      showStructureRimInvert: true,
+      showStructureWallHeight: true,
+      showStructurePipes: true,
+    });
+
+    const quote = await createAndLoad([lineInput(1, {})], {
+      structureDescriptionParts: { rimInvert: true, wallHeight: false, pipes: false },
+    });
+    expect(quote).toMatchObject({
+      showStructureRimInvert: true,
+      showStructureWallHeight: false,
+      showStructurePipes: false,
+    });
+    const form = mapQuoteToFormInitialValues(
+      quote as unknown as Parameters<typeof mapQuoteToFormInitialValues>[0],
+    );
+    expect(form.structureDescriptionParts).toEqual({
+      rimInvert: true,
+      wallHeight: false,
+      pipes: false,
+    });
+
+    const result = await updateQuote(
+      quote.id,
+      quoteInput(
+        quote.jobId,
+        [lineInput(1, { existingLineItemId: quote.lineItems[0].id })],
+        {
+          expectedUpdatedAt: quote.updatedAt.toISOString(),
+          structureDescriptionParts: { rimInvert: false, wallHeight: false, pipes: true },
+        },
+      ),
+    );
+    expect(result).toBeUndefined();
+    expect(await loadQuote({ id: quote.id })).toMatchObject({
+      showStructureRimInvert: false,
+      showStructureWallHeight: false,
+      showStructurePipes: true,
+    });
+  });
+
+  it("go onto a revision", async () => {
+    const quote = await createAndLoad([lineInput(1, {})], {
+      status: "SENT",
+      structureDescriptionParts: { rimInvert: false, wallHeight: true, pipes: false },
+    });
+    const revisionId = await prisma.$transaction((tx) =>
+      reviseQuoteInTransaction(tx, quote.id),
+    );
+    expect(await loadQuote({ id: revisionId })).toMatchObject({
+      showStructureRimInvert: false,
+      showStructureWallHeight: true,
+      showStructurePipes: false,
+    });
+  });
+});
+
 describe("every quote belongs to a job", () => {
   it("does not save a new quote with no job", async () => {
     const result = await createQuote(quoteInput(null, [lineInput(1, {})]));

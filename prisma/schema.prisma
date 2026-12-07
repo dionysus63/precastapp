@@ -1304,6 +1304,12 @@ model Quote {
   /// Off = the printed quote shows the price after discount only, with no
   /// discount column. A quote with no discounted line prints that way anyway.
   showDiscount       Boolean     @default(true)
+  /// Which parts the descriptions of the quote's structure lines show (the
+  /// check boxes above the lines). The description itself is saved on each
+  /// line; these say how the form writes it the next time.
+  showStructureRimInvert  Boolean @default(true)
+  showStructureWallHeight Boolean @default(true)
+  showStructurePipes      Boolean @default(true)
   sentAt             DateTime?
   createdAt          DateTime    @default(now())
   updatedAt          DateTime    @updatedAt

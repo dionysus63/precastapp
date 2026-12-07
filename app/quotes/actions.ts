@@ -59,6 +59,10 @@ import {
 } from "@/lib/quotes/line-discount-input";
 import { getAppSettings } from "@/lib/app-settings";
 import {
+  resolveStructureDescriptionParts,
+  type StructureDescriptionParts,
+} from "@/lib/quotes/structure-description";
+import {
   isNonBillableLineItem,
   resolveQuoteLineQuantityForStorage,
 } from "@/lib/quotes/constants";
@@ -140,6 +144,11 @@ export type CreateQuoteInput = {
   discountBasis?: QuoteDiscountBasis;
   /** False prints the quote without the discount column; shown when absent. */
   showDiscount?: boolean;
+  /**
+   * Which parts the structure line descriptions show (the check boxes above
+   * the lines); all shown when absent.
+   */
+  structureDescriptionParts?: Partial<StructureDescriptionParts>;
   /** ISO updatedAt from when the edit form loaded the quote. When provided,
    * updateQuote rejects the save if someone else changed the quote since
    * (optimistic concurrency — same pattern as delivery tickets). */
@@ -312,6 +321,18 @@ async function assertGalleyFamiliesExist(input: CreateQuoteInput) {
 
 function toDecimal(value: number) {
   return new Prisma.Decimal(value);
+}
+
+/** The quote's three check boxes for structure line descriptions. */
+function structureDescriptionColumns(
+  parts: Partial<StructureDescriptionParts> | undefined,
+) {
+  const resolved = resolveStructureDescriptionParts(parts);
+  return {
+    showStructureRimInvert: resolved.rimInvert,
+    showStructureWallHeight: resolved.wallHeight,
+    showStructurePipes: resolved.pipes,
+  };
 }
 
 function resolveDiscountBasis(value: unknown): QuoteDiscountBasis {
@@ -545,6 +566,7 @@ export async function createQuote(
         deliveryNotes: input.deliveryNotes,
         discountBasis: resolveDiscountBasis(input.discountBasis),
         showDiscount: input.showDiscount ?? true,
+        ...structureDescriptionColumns(input.structureDescriptionParts),
         lineItems: {
           create: input.lineItems.map((line, index) => ({
             lineNumber: line.lineNumber,
@@ -888,6 +910,7 @@ export async function updateQuote(
             deliveryNotes: input.deliveryNotes,
             discountBasis: resolveDiscountBasis(input.discountBasis),
             showDiscount: input.showDiscount ?? true,
+            ...structureDescriptionColumns(input.structureDescriptionParts),
             lineItems: {
               create: input.lineItems.map((line, index) => {
                 const prior = line.existingLineItemId

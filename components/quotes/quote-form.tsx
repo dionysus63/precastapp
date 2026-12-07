@@ -124,6 +124,13 @@ import {
 import { useQuoteDeliveryPricing } from "@/components/quotes/quote-form/use-quote-delivery-pricing";
 import { useQuoteDiscounts } from "@/components/quotes/quote-form/use-quote-discounts";
 import { QuoteDiscountBar } from "@/components/quotes/quote-form/quote-discount-bar";
+import { StructureDescriptionBar } from "@/components/quotes/quote-form/structure-description-bar";
+import {
+  ALL_STRUCTURE_DESCRIPTION_PARTS,
+  type StructureDescriptionPart,
+  type StructureDescriptionParts,
+} from "@/lib/quotes/structure-description";
+import { applyStructureDescriptionParts } from "@/lib/quotes/structure-line-description";
 import {
   fobAfterDiscountBasisChange,
   fobForDiscountBasis,
@@ -320,16 +327,46 @@ export function QuoteForm({
   const [storedLineItems, setStoredLineItems] = useState<EditableQuoteLineItem[]>(
     initialValues?.lineItems ?? initialLineItems ?? [],
   );
+  // Which parts the structure line descriptions show: the check boxes above
+  // the lines. Kept in a ref too, so the one way lines change (below) reads
+  // the boxes as they stand without being rebuilt at every tick.
+  const [descriptionParts, setDescriptionParts] =
+    useState<StructureDescriptionParts>(
+      () =>
+        initialValues?.structureDescriptionParts ??
+        ALL_STRUCTURE_DESCRIPTION_PARTS,
+    );
+  const descriptionPartsRef = useRef(descriptionParts);
   // Every change to the lines goes through here, so a line added to a pickup
-  // quote lands above its "picked up" note.
+  // quote lands above its "picked up" note, and a structure line that comes
+  // in or is updated from its sheet reads the way the check boxes say.
   const setLineItems = useCallback<Dispatch<SetStateAction<EditableQuoteLineItem[]>>>(
     (update) =>
       setStoredLineItems((current) =>
-        keepPickupNoteLast(
-          current,
-          typeof update === "function" ? update(current) : update,
+        applyStructureDescriptionParts(
+          keepPickupNoteLast(
+            current,
+            typeof update === "function" ? update(current) : update,
+          ),
+          descriptionPartsRef.current,
+          "incoming",
         ),
       ),
+    [],
+  );
+  /** A check box was ticked or cleared: every structure line follows. */
+  const changeDescriptionPart = useCallback(
+    (part: StructureDescriptionPart, shown: boolean) => {
+      const next = { ...descriptionPartsRef.current, [part]: shown };
+      descriptionPartsRef.current = next;
+      setDescriptionParts(next);
+      // Also lines still in the wording of before 2026-12-07; only a
+      // description typed by hand stays as it is.
+      setStoredLineItems((current) =>
+        applyStructureDescriptionParts(current, next, "all"),
+      );
+      setIsDirty(true);
+    },
     [],
   );
   // The same lines with each one's standard discount filled in; everything
@@ -1041,6 +1078,7 @@ export function QuoteForm({
       deliveryNotes: deliveryNotes.trim() || null,
       discountBasis,
       showDiscount,
+      structureDescriptionParts: descriptionParts,
       expectedUpdatedAt,
       planSheetId,
       lineItems: buildQuoteLineItemsInput(lineItems),
@@ -1592,6 +1630,12 @@ export function QuoteForm({
             onAddCategoryLine={addCategoryLine}
             onAddNoteLine={addNoteLine}
             onAddPageBreakLine={addPageBreakLine}
+            descriptionPartsBar={
+              <StructureDescriptionBar
+                parts={descriptionParts}
+                onChange={changeDescriptionPart}
+              />
+            }
             discountBar={
               <QuoteDiscountBar
                 discountBasis={discountBasis}

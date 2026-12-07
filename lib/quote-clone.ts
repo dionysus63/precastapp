@@ -136,6 +136,9 @@ export async function cloneQuoteForBidder(
       deliveryNotes: template.deliveryNotes,
       discountBasis: template.discountBasis,
       showDiscount: template.showDiscount,
+      showStructureRimInvert: template.showStructureRimInvert,
+      showStructureWallHeight: template.showStructureWallHeight,
+      showStructurePipes: template.showStructurePipes,
       lineItems: {
         create: template.lineItems.map((line, index) =>
           mapLineItemForCreate(line, lineTotals[index]),
