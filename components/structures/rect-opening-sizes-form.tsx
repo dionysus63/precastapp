@@ -36,9 +36,6 @@ type RectOpeningSizesFormProps = {
    */
   action: (formData: FormData) => Promise<{ success: string } | ActionError>;
   defaultRows: RectOpeningRow[];
-  /** Price/Opening reads and writes this list's entries; blank = no entry. */
-  priceListId: string;
-  priceListName: string;
 };
 
 function uid() {
@@ -53,8 +50,6 @@ const cellClassName = catalogCellClassName;
 export function RectOpeningSizesForm({
   action,
   defaultRows,
-  priceListId,
-  priceListName,
 }: RectOpeningSizesFormProps) {
   const [groups, setGroups] = useState<RectOpeningMaterialGroup[]>(() => {
     const grouped = groupRectOpeningRows(defaultRows, uid);
@@ -74,7 +69,6 @@ export function RectOpeningSizesForm({
           openingWidthInches: row.openingWidthInches,
           openingHeightInches: row.openingHeightInches,
           pipeWallThicknessInches: row.pipeWallThicknessInches || null,
-          pricePerOpening: row.pricePerOpening || null,
         })),
       ),
     [groups],
@@ -133,11 +127,10 @@ export function RectOpeningSizesForm({
       className="space-y-4"
     >
       <input type="hidden" name="payload" value={payloadJson} />
-      <input type="hidden" name="priceListId" value={priceListId} />
 
       <SectionCard
         title="Rect Structure Opening Catalog"
-        description="Grouped by pipe material. Each pipe size maps to the block-out opening width and height. Skewed pipes widen the opening manually on the sheet. Pipe wall sets the outside top of pipe (invert + size + wall) for wall-height checks."
+        description="Grouped by pipe material. Each pipe size maps to the block-out opening width and height. Skewed pipes widen the opening manually on the sheet. Pipe wall sets the outside top of pipe (invert + size + wall) for wall-height checks. An opening is not charged for."
       >
         <div className="space-y-3">
           <CatalogFilterBar
@@ -236,12 +229,6 @@ export function RectOpeningSizesForm({
                       >
                         Pipe Wall (in)
                       </th>
-                      <th
-                        className={catalogHeaderCellClassName}
-                        title={`Prices on the "${priceListName}" price list. Blank = no entry — quotes on this list fall back to the default list's price.`}
-                      >
-                        Price/Opening
-                      </th>
                       <th className={catalogHeaderCellClassName} />
                     </tr>
                   </thead>
@@ -292,12 +279,6 @@ export function RectOpeningSizesForm({
                           {input(line, "pipeWallThicknessInches", {
                             label: "Pipe wall (in)",
                             placeholder: "2.5",
-                          })}
-                        </td>
-                        <td className={cellClassName}>
-                          {input(line, "pricePerOpening", {
-                            label: `Price per opening (${priceListName})`,
-                            placeholder: "50.00",
                           })}
                         </td>
                         <td className={`${cellClassName} px-2`}>

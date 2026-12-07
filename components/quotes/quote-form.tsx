@@ -91,6 +91,7 @@ import type { ProductTaxonomyCategory } from "@/lib/product-taxonomy";
 import type { RingBuilderConfig } from "@/lib/ring-builder-settings";
 import {
   clearWorkbookApplyPayload,
+  createRowId,
   mergeWorkbookLineItems,
   readWorkbookApplyPayload,
   readWorkbookSession,
@@ -130,6 +131,7 @@ import {
   type StructureDescriptionPart,
   type StructureDescriptionParts,
 } from "@/lib/quotes/structure-description";
+import { applyBootsPlacement } from "@/lib/quotes/structure-boots";
 import { applyStructureDescriptionParts } from "@/lib/quotes/structure-line-description";
 import {
   fobAfterDiscountBasisChange,
@@ -337,23 +339,44 @@ export function QuoteForm({
         ALL_STRUCTURE_DESCRIPTION_PARTS,
     );
   const descriptionPartsRef = useRef(descriptionParts);
+  // Where the boots of the quote's round structures are priced: inside each
+  // structure's line, or on lines of their own (the last check box of that
+  // row). A ref too, for the same reason.
+  const [bootsOnOwnLines, setBootsOnOwnLines] = useState(
+    () => initialValues?.bootsOnOwnLines === true,
+  );
+  const bootsOnOwnLinesRef = useRef(bootsOnOwnLines);
   // Every change to the lines goes through here, so a line added to a pickup
-  // quote lands above its "picked up" note, and a structure line that comes
-  // in or is updated from its sheet reads the way the check boxes say.
+  // quote lands above its "picked up" note, a structure line that comes
+  // in or is updated from its sheet reads the way the check boxes say, and
+  // the boots sit where their check box says, counted from the structures.
   const setLineItems = useCallback<Dispatch<SetStateAction<EditableQuoteLineItem[]>>>(
     (update) =>
       setStoredLineItems((current) =>
-        applyStructureDescriptionParts(
-          keepPickupNoteLast(
-            current,
-            typeof update === "function" ? update(current) : update,
+        applyBootsPlacement(
+          applyStructureDescriptionParts(
+            keepPickupNoteLast(
+              current,
+              typeof update === "function" ? update(current) : update,
+            ),
+            descriptionPartsRef.current,
+            "incoming",
           ),
-          descriptionPartsRef.current,
-          "incoming",
+          bootsOnOwnLinesRef.current,
+          createRowId,
         ),
       ),
     [],
   );
+  /** Boots on their own lines, or back inside the structures. */
+  const changeBootsOnOwnLines = useCallback((ownLines: boolean) => {
+    bootsOnOwnLinesRef.current = ownLines;
+    setBootsOnOwnLines(ownLines);
+    setStoredLineItems((current) =>
+      applyBootsPlacement(current, ownLines, createRowId),
+    );
+    setIsDirty(true);
+  }, []);
   /** A check box was ticked or cleared: every structure line follows. */
   const changeDescriptionPart = useCallback(
     (part: StructureDescriptionPart, shown: boolean) => {
@@ -1079,6 +1102,7 @@ export function QuoteForm({
       discountBasis,
       showDiscount,
       structureDescriptionParts: descriptionParts,
+      bootsOnOwnLines,
       expectedUpdatedAt,
       planSheetId,
       lineItems: buildQuoteLineItemsInput(lineItems),
@@ -1634,6 +1658,8 @@ export function QuoteForm({
               <StructureDescriptionBar
                 parts={descriptionParts}
                 onChange={changeDescriptionPart}
+                bootsOnOwnLines={bootsOnOwnLines}
+                onBootsOnOwnLinesChange={changeBootsOnOwnLines}
               />
             }
             discountBar={

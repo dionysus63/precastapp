@@ -65,7 +65,6 @@ export type RectOpeningSizeEntry = {
   openingHeightInches: number;
   /** Pipe wall thickness (null when not recorded): invert + pipe size + wall = top of pipe. */
   pipeWallThicknessInches: number | null;
-  pricePerOpening: number | null;
 };
 
 export type RectTemplateConfig = {
@@ -205,7 +204,6 @@ export type ComputedRectOpening = RectOpeningInput & {
    * concrete strip over an opening cracks in shipping — or above it.
    */
   extendsToTop: boolean;
-  pricePerOpening: number | null;
   isLowInvert: boolean;
   bottomOfOpeningFeet: number | null;
   topOfOpeningFeet: number | null;
@@ -278,7 +276,7 @@ export type RectStructureResult = {
   topSlabPrice: number;
   /** Base slab component price (0 when the sheet has no base slab). */
   baseSlabPrice: number;
-  openingsPrice: number;
+  /** Walls plus slabs. An opening costs nothing: a rectangular one has no boot. */
   totalPrice: number;
   /** True when the minimum billed height kicked in. */
   minPricingApplied: boolean;
@@ -394,7 +392,6 @@ function resolveOpenings(
       openingHeightInches: match?.openingHeightInches ?? null,
       pipeWallThicknessInches: match?.pipeWallThicknessInches ?? null,
       extendsToTop: false,
-      pricePerOpening: match?.pricePerOpening ?? null,
       isLowInvert:
         opening.invertElevation != null &&
         lowInvert != null &&
@@ -709,12 +706,10 @@ function computeRectPricing(
   hasTopSlab: boolean,
   hasBaseSlab: boolean,
   template: RectTemplateConfig,
-  openings: ComputedRectOpening[],
 ): {
   wallPrice: number;
   topSlabPrice: number;
   baseSlabPrice: number;
-  openingsPrice: number;
   totalPrice: number;
   minPricingApplied: boolean;
 } {
@@ -725,21 +720,13 @@ function computeRectPricing(
   const wallPrice = round2(billedHeight * template.wallPricePerFoot);
   const topSlabPrice = hasTopSlab ? round2(template.topSlabPrice ?? 0) : 0;
   const baseSlabPrice = hasBaseSlab ? round2(template.baseSlabPrice ?? 0) : 0;
-  let openingsPrice = 0;
-  for (const opening of openings) {
-    if (opening.pricePerOpening != null) {
-      openingsPrice += opening.pricePerOpening;
-    }
-  }
-  openingsPrice = round2(openingsPrice);
+  // Openings are not charged for: only a boot is, and a rectangular
+  // structure's block-outs have none.
   return {
     wallPrice,
     topSlabPrice,
     baseSlabPrice,
-    openingsPrice,
-    totalPrice: round2(
-      wallPrice + topSlabPrice + baseSlabPrice + openingsPrice,
-    ),
+    totalPrice: round2(wallPrice + topSlabPrice + baseSlabPrice),
     minPricingApplied:
       wallHeightFeet > EPSILON &&
       billedHeight > wallHeightFeet + EPSILON,
@@ -1349,7 +1336,6 @@ export function computeRectStructure(
     hasTopSlab,
     hasBaseSlab,
     template,
-    openings,
   );
 
   const totalHeightFeet =
@@ -1403,7 +1389,6 @@ export function computeRectStructure(
     wallPrice: pricing.wallPrice,
     topSlabPrice: pricing.topSlabPrice,
     baseSlabPrice: pricing.baseSlabPrice,
-    openingsPrice: pricing.openingsPrice,
     totalPrice: pricing.totalPrice,
     minPricingApplied: pricing.minPricingApplied,
     errorMessage,

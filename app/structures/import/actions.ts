@@ -5,6 +5,7 @@ import { AppPermission } from "@/app/generated/prisma/client";
 import type { ActionError } from "@/lib/action-result";
 import { requirePermission } from "@/lib/auth/session";
 import { prisma } from "@/lib/prisma";
+import { getDefaultPriceListId } from "@/lib/price-list-service";
 import { returnActionError } from "@/lib/server/action-errors";
 import {
   getImportTypeDefinition,
@@ -275,7 +276,9 @@ async function importRectOpeningsOrThrow(
 
   for (const row of rows) {
     try {
-      const [material, size, width, height, wallThk, price] = row.cells;
+      // A sixth column (the old Price) may still be on a sheet; it is not
+      // read: a rectangular opening has no boot, so it is not charged for.
+      const [material, size, width, height, wallThk] = row.cells;
       const pipeMaterial = (material ?? "").trim();
       if (!pipeMaterial) {
         throw new Error("Material is required.");
@@ -286,7 +289,6 @@ async function importRectOpeningsOrThrow(
         pipeWallThicknessInches: (wallThk ?? "").trim()
           ? String(Number(wallThk))
           : "0",
-        pricePerOpening: (price ?? "").trim() ? String(Number(price)) : null,
       };
       const where = {
         pipeMaterial_pipeSizeInches: {
@@ -345,6 +347,7 @@ async function importPipeOpeningsOrThrow(
     _max: { sortOrder: true },
   });
   let nextSortOrder = (maxAggregate._max.sortOrder ?? -1) + 1;
+  const defaultPriceListId = await getDefaultPriceListId(prisma);
 
   for (const row of rows) {
     try {
@@ -385,8 +388,12 @@ async function importPipeOpeningsOrThrow(
           ? String(Number(wallThk))
           : "0",
         bootModel: (bootModel ?? "").trim() || null,
-        pricePerBoot: (bootPrice ?? "").trim() ? String(Number(bootPrice)) : null,
       };
+      // The price belongs to a price list, not to the catalog row: it goes
+      // on the default list. Only a boot has one; an opening with no boot
+      // costs nothing.
+      const price =
+        hasBoot && (bootPrice ?? "").trim() ? String(Number(bootPrice)) : null;
       const where = {
         pipeMaterial_pipeSizeInches_pipeType_hasBoot: {
           pipeMaterial,
@@ -396,11 +403,13 @@ async function importPipeOpeningsOrThrow(
         },
       };
       const existing = await prisma.pipeOpeningSize.findUnique({ where });
+      let pipeOpeningSizeId: string;
       if (existing) {
         await prisma.pipeOpeningSize.update({ where, data });
+        pipeOpeningSizeId = existing.id;
         result.updated += 1;
       } else {
-        await prisma.pipeOpeningSize.create({
+        const created = await prisma.pipeOpeningSize.create({
           data: {
             pipeMaterial,
             pipeSizeInches,
@@ -410,8 +419,33 @@ async function importPipeOpeningsOrThrow(
             sortOrder: nextSortOrder,
           },
         });
+        pipeOpeningSizeId = created.id;
         nextSortOrder += 1;
         result.created += 1;
+      }
+      if (price != null) {
+        if (defaultPriceListId) {
+          await prisma.pipeOpeningPriceListEntry.upsert({
+            where: {
+              priceListId_pipeOpeningSizeId: {
+                priceListId: defaultPriceListId,
+                pipeOpeningSizeId,
+              },
+            },
+            create: {
+              priceListId: defaultPriceListId,
+              pipeOpeningSizeId,
+              pricePerBoot: price,
+            },
+            update: { pricePerBoot: price },
+          });
+        } else {
+          result.warnings.push({
+            line: row.lineNumber,
+            message:
+              "The boot price was not saved: there is no price list yet. Type it on the Pricing screen once there is one.",
+          });
+        }
       }
     } catch (error) {
       result.errors.push({

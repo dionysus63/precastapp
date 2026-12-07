@@ -1310,6 +1310,10 @@ model Quote {
   showStructureRimInvert  Boolean @default(true)
   showStructureWallHeight Boolean @default(true)
   showStructurePipes      Boolean @default(true)
+  /// The quote lists the boots of its round structures on lines of their own
+  /// (one per kind of boot, under the structures) instead of inside each
+  /// structure's price. Off = each structure's line carries its boots.
+  bootsOnOwnLines         Boolean @default(false)
   sentAt             DateTime?
   createdAt          DateTime    @default(now())
   updatedAt          DateTime    @updatedAt
@@ -2290,6 +2294,10 @@ enum DiscountGroup {
   /// Everything else: accessories, services, configurable products and
   /// castings with no supplier set.
   OTHER
+  /// The boots of a round structure's pipe openings. No product is in this
+  /// group: the boots are part of the structure's price, and this is the
+  /// discount that part takes.
+  BOOTS
 }
 
 /// The standard discount off list price for one group, as a percent

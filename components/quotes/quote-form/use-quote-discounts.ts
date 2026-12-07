@@ -15,6 +15,7 @@ import {
 import {
   createDiscountRuleLookup,
   emptyQuoteDiscountPricing,
+  structureBootsShare,
   type DiscountRuleLine,
   type QuoteDiscountBasis,
   type QuoteDiscountPricing,
@@ -46,10 +47,15 @@ function withStandardDiscount(
 
 /**
  * What decides a line's standard discount: its product, galley family or
- * ring, and for a structure the template it is built on.
+ * ring, and for a structure the template it is built on and how much of its
+ * list price is boots.
  */
 function discountRuleLine(line: EditableQuoteLineItem): DiscountRuleLine {
   return {
+    isStructureBoot: Boolean(line.bootKey),
+    bootsShare: line.structureConfig
+      ? structureBootsShare(line.structureConfig, Number.parseFloat(line.unitPrice))
+      : 0,
     productId: line.productId,
     galleyFamilyCode: line.galleyFamilyCode,
     isDrainRing: line.isDrainRing,

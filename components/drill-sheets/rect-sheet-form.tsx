@@ -101,9 +101,6 @@ export type RectSheetOpeningSizeOption = {
   openingWidthInches: number;
   openingHeightInches: number;
   pipeWallThicknessInches: number | null;
-  pricePerOpening: number | null;
-  /** Price came from the default list, not the requested one. */
-  priceUsedFallback?: boolean;
 };
 
 export type RectOpeningField = {

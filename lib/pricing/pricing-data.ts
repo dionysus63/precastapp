@@ -81,6 +81,9 @@ export function productWhereForDiscountGroup(
       return { productType: "ADS_PIPE" };
     case "RCP_PIPE":
       return { productType: "PRECAST_PIPE" };
+    case "BOOTS":
+      // Boots are priced inside a round structure; no product is one.
+      return { id: { in: [] } };
     case "OTHER":
       return {
         OR: [
@@ -210,6 +213,11 @@ export type DiscountGroupCounts = Record<
   DiscountGroupKey,
   { products: number; unpriced: number }
 >;
+
+/** How many boots the round structure openings catalog holds. */
+export async function countCatalogBoots(client: DbClient = prisma): Promise<number> {
+  return client.pipeOpeningSize.count({ where: { hasBoot: true } });
+}
 
 /** How many active products each group has, and how many have no price on the list. */
 export async function loadDiscountGroupCounts(

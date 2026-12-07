@@ -149,6 +149,11 @@ export type CreateQuoteInput = {
    * the lines); all shown when absent.
    */
   structureDescriptionParts?: Partial<StructureDescriptionParts>;
+  /**
+   * The quote lists the boots of its round structures on lines of their own
+   * (the "Boots on their own lines" box); inside the structures when absent.
+   */
+  bootsOnOwnLines?: boolean;
   /** ISO updatedAt from when the edit form loaded the quote. When provided,
    * updateQuote rejects the save if someone else changed the quote since
    * (optimistic concurrency — same pattern as delivery tickets). */
@@ -567,6 +572,7 @@ export async function createQuote(
         discountBasis: resolveDiscountBasis(input.discountBasis),
         showDiscount: input.showDiscount ?? true,
         ...structureDescriptionColumns(input.structureDescriptionParts),
+        bootsOnOwnLines: input.bootsOnOwnLines === true,
         lineItems: {
           create: input.lineItems.map((line, index) => ({
             lineNumber: line.lineNumber,
@@ -911,6 +917,7 @@ export async function updateQuote(
             discountBasis: resolveDiscountBasis(input.discountBasis),
             showDiscount: input.showDiscount ?? true,
             ...structureDescriptionColumns(input.structureDescriptionParts),
+            bootsOnOwnLines: input.bootsOnOwnLines === true,
             lineItems: {
               create: input.lineItems.map((line, index) => {
                 const prior = line.existingLineItemId

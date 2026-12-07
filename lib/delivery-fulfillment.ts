@@ -23,10 +23,12 @@ import {
 } from "@/lib/casting-service";
 import { promoteJobStatus } from "@/lib/job-status-workflow";
 import { isDeliveryServiceLine } from "@/lib/quotes/money-rules";
+import { bootKeyFromConfigJson } from "@/lib/quotes/structure-boots";
 import { richTextToPlainText } from "@/lib/rich-text";
 import {
   createDiscountRuleLookup,
   isQuoteDiscountBasis,
+  structureBootsShare,
   structureTemplateIdFromConfig,
   type QuoteDiscountBasis,
 } from "@/lib/pricing/line-discount";
@@ -1158,6 +1160,11 @@ async function buildFulfillmentFromContext(
       structureTemplateId:
         line.jobStructure?.structureTemplateId ??
         structureTemplateIdFromConfig(line.structureConfigJson),
+      bootsShare: structureBootsShare(
+        line.structureConfigJson,
+        line.listPrice != null ? Number(line.listPrice) : quotedUnitPrice,
+      ),
+      isStructureBoot: bootKeyFromConfigJson(line.structureConfigJson) != null,
       unitPrice: quotedUnitPrice,
       listPrice: line.listPrice != null ? Number(line.listPrice) : null,
       discountPercent:

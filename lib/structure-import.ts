@@ -196,17 +196,14 @@ export const STRUCTURE_IMPORT_TYPES: StructureImportTypeDefinition[] = [
       "Opening W (in)",
       "Opening H (in)",
       "Pipe Wall Thk (in)",
-      "Price",
     ],
-    example: ["PVC\t12\t16\t16\t0.36\t45", "RCP\t15\t22\t22\t2.25\t55"].join(
-      "\n",
-    ),
+    example: ["PVC\t12\t16\t16\t0.36", "RCP\t15\t22\t22\t2.25"].join("\n"),
   },
   {
     type: "pipe-openings",
     label: "Round Structure Openings",
     description:
-      "Cored/boot openings for circular structures. Rows are matched by Material + Pipe Size + Has Boot and updated in place.",
+      "Cored/boot openings for circular structures. Rows are matched by Material + Pipe Size + Has Boot and updated in place. Boot Price goes on the default price list; an opening with no boot has no price.",
     columns: [
       "Material",
       "Pipe Size (in)",
@@ -336,7 +333,6 @@ function validateRectOpeningRow(cells: string[]): string[] {
     numberIssue(cells[2], "Opening width", { required: true, allowZero: false }),
     numberIssue(cells[3], "Opening height", { required: true, allowZero: false }),
     numberIssue(cells[4], "Pipe wall thickness"),
-    numberIssue(cells[5], "Price"),
   ]) {
     if (issue) issues.push(issue);
   }

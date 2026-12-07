@@ -27,6 +27,7 @@ import {
 import {
   loadDiscountGroupCounts,
   loadDiscountRateTable,
+  loadQuoteDiscountPricing,
   loadPricingRows,
   productWhereForDiscountGroup,
 } from "@/lib/pricing/pricing-data";
@@ -306,6 +307,25 @@ describe("saveDiscountRule", () => {
     // And saving brings the row back.
     await saveDiscountRule("RCP_PIPE", "0", "0");
     expect(await prisma.discountRule.count({ where: { group: "RCP_PIPE" } })).toBe(1);
+  });
+
+  it("saves the Boots row, which has no row until a percent is typed", async () => {
+    expect(await prisma.discountRule.count({ where: { group: "BOOTS" } })).toBe(0);
+    expect((await loadDiscountRateTable()).BOOTS).toEqual({
+      deliveredPercent: 0,
+      pickupPercent: 0,
+    });
+    expect(await saveDiscountRule("BOOTS", "5", "10")).toEqual({
+      deliveredPercent: "5",
+      pickupPercent: "10",
+    });
+    expect((await loadDiscountRateTable()).BOOTS).toEqual({
+      deliveredPercent: 5,
+      pickupPercent: 10,
+    });
+    // No product is ever in the group.
+    expect((await loadQuoteDiscountPricing(prisma)).productIdsByGroup.BOOTS ?? []).toEqual([]);
+    await prisma.discountRule.deleteMany({ where: { group: "BOOTS" } });
   });
 
   it("refuses a bad percentage or an unknown group and changes nothing", async () => {

@@ -8,6 +8,10 @@ type DbClient = Prisma.TransactionClient | typeof prisma;
  * Per-price-list structure pricing with default-list fallback: a quote's
  * list wins; anything it does not price falls back to the default list's
  * entry (flagged so UIs can warn); no entry anywhere = unpriced.
+ *
+ * Of a structure's openings only a boot is charged for. A rectangular
+ * opening has none, so its old per-opening prices (RectOpeningPriceListEntry)
+ * are no longer read; the rows are kept, and still copied with a list.
  */
 
 /** A round template's own prices: a base price plus a price per foot of wall. */
@@ -36,8 +40,8 @@ export type StructurePricing = {
   /** Round templates by template id. */
   circularTemplates: Map<string, CircularTemplatePricing>;
   rectTemplates: Map<string, RectTemplatePricing>;
+  /** Boot prices by round opening catalog row. */
   pipeOpenings: Map<string, OpeningPricing>;
-  rectOpenings: Map<string, OpeningPricing>;
 };
 
 /**
@@ -80,7 +84,6 @@ export async function loadStructurePricing(
       circularTemplates: new Map(),
       rectTemplates: new Map(),
       pipeOpenings: new Map(),
-      rectOpenings: new Map(),
     };
   }
 
@@ -95,9 +98,6 @@ export async function loadStructurePricing(
   const pipeOpeningRows = await client.pipeOpeningPriceListEntry.findMany({
     where: { priceListId: { in: listIds } },
   });
-  const rectOpeningRows = await client.rectOpeningPriceListEntry.findMany({
-    where: { priceListId: { in: listIds } },
-  });
 
   const split = <Row extends { priceListId: string }>(rows: Row[]) => ({
     target: rows.filter((row) => row.priceListId === targetId),
@@ -109,7 +109,6 @@ export async function loadStructurePricing(
   const circularTemplateSplit = split(circularTemplateRows);
   const rectTemplateSplit = split(rectTemplateRows);
   const pipeOpeningSplit = split(pipeOpeningRows);
-  const rectOpeningSplit = split(rectOpeningRows);
 
   return {
     requestedPriceListId: priceListId,
@@ -147,28 +146,18 @@ export async function loadStructurePricing(
       }),
       targetIsDefault,
     ),
-    rectOpenings: mergePriceEntries(
-      rectOpeningSplit.target,
-      rectOpeningSplit.fallback,
-      (row) => row.rectOpeningSizeId,
-      (row, usedFallback) => ({
-        price: Number(row.pricePerOpening),
-        usedFallback,
-      }),
-      targetIsDefault,
-    ),
   };
 }
 
 export type StructurePricingCompleteness = {
   circularTemplates: { total: number; priced: number };
   rectTemplates: { total: number; priced: number };
+  /** The round openings that take a boot, and how many have a boot price. */
   pipeOpenings: { total: number; priced: number };
-  rectOpenings: { total: number; priced: number };
 };
 
 /**
- * How much of the structure-pricing surface a list covers. Opening prices
+ * How much of the structure-pricing surface a list covers. Boot prices
  * are optional per row, so their counts are informational; active templates
  * of both shapes should be fully priced on the default list.
  */
@@ -190,13 +179,11 @@ export async function getStructurePricingCompleteness(
   const rectTemplatePriced = await client.rectTemplatePriceListEntry.count({
     where: { priceListId, template: { shape: "RECTANGULAR", status: "ACTIVE" } },
   });
-  const pipeOpeningTotal = await client.pipeOpeningSize.count();
-  const pipeOpeningPriced = await client.pipeOpeningPriceListEntry.count({
-    where: { priceListId },
+  const pipeOpeningTotal = await client.pipeOpeningSize.count({
+    where: { hasBoot: true },
   });
-  const rectOpeningTotal = await client.rectOpeningSize.count();
-  const rectOpeningPriced = await client.rectOpeningPriceListEntry.count({
-    where: { priceListId },
+  const pipeOpeningPriced = await client.pipeOpeningPriceListEntry.count({
+    where: { priceListId, pipeOpeningSize: { hasBoot: true } },
   });
 
   return {
@@ -206,7 +193,6 @@ export async function getStructurePricingCompleteness(
     },
     rectTemplates: { total: rectTemplateTotal, priced: rectTemplatePriced },
     pipeOpenings: { total: pipeOpeningTotal, priced: pipeOpeningPriced },
-    rectOpenings: { total: rectOpeningTotal, priced: rectOpeningPriced },
   };
 }
 
