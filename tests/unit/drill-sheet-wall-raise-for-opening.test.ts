@@ -128,7 +128,7 @@ describe("wall raised into the brick for a pipe opening", () => {
     const result = sheet({ rimElevation: 29.5 });
     expect(result.wallHeightFeet).toBe(2);
     expect(result.errorMessage).toBe(
-      "Highest pipe opening top (28.43') is too close to the top of the wall (27.68'). Minimum clearance is 0\". It takes a 3.00' wall to cover it, 12\" taller than this one, and there is only 9.88\" of brick to give up, so it comes up 2.12\" short. Raise the rim 0.18' or lower the pipe.",
+      "Highest pipe opening top (28.43') is 9\" above the top of the wall (27.68'). It takes a 3.00' wall to keep the hole inside it, 12\" taller than this one, and there is only 9.88\" of brick to give up, so it comes up 2.12\" short. Raise the rim 0.18' or lower the pipe.",
     );
     // The rim it names is the first one that works.
     expect(sheet({ rimElevation: 29.68 }).errorMessage).toBeNull();
@@ -141,7 +141,7 @@ describe("wall raised into the brick for a pipe opening", () => {
     const result = sheet({ rimElevation: 29.1766, wallHeightAdjustInches: 6 });
     expect(result.wallHeightFeet).toBe(2.5);
     expect(result.errorMessage).toMatch(
-      /It takes a 3\.00' wall to cover it, 6" taller than this one, and there is no brick to give up\. Raise the rim 0\.50' or lower the pipe\.$/,
+      /is 3" above the top of the wall \(28\.18'\)\. It takes a 3\.00' wall to keep the hole inside it, 6" taller than this one, and there is no brick to give up\. Raise the rim 0\.50' or lower the pipe\.$/,
     );
   });
 
@@ -201,7 +201,13 @@ describe("wall raised by hand that only fits without the key", () => {
 // out at 32.33', 7" above the 6'-6" wall the sheet shows with 9" of brick.
 // The old message ended "more than fits under this rim even with no brick",
 // which read as if the sheet had no brick.
-describe("hole the brick cannot cover", () => {
+//
+// His second try the same morning: A at 30.75, B at 31.25. A 6'-6" wall (6"
+// less brick) holds B's hole with 2" of wall over it, 1" under the template's
+// 3". The 7'-0" wall with the full 3" does not fit, and the sheet used to fall
+// back to 6'-0" with the hole 4" out of the wall. It now takes the 6'-6" wall
+// and warns about the 2".
+describe("hole the brick cannot hold", () => {
   const boot = (pipeSizeInches: number): PipeOpeningSizeEntry => ({
     pipeMaterial: "DR-18",
     pipeSizeInches,
@@ -259,7 +265,7 @@ describe("hole the brick cannot cover", () => {
     expect(result.wallHeightFeet).toBe(6.5);
     expect(result.brickFeet).toBeCloseTo(0.7633, 4);
     expect(result.errorMessage).toBe(
-      "Highest pipe opening top (32.33') is too close to the top of the wall (31.75'). Minimum clearance is 3\". It takes a 7.50' wall to cover it, 12\" taller than this one, and there is only 9.16\" of brick to give up, so it comes up 2.84\" short. Raise the rim 0.24' or lower the pipe.",
+      "Highest pipe opening top (32.33') is 7\" above the top of the wall (31.75'). It takes a 7.50' wall to keep the hole inside it, 12\" taller than this one, and there is only 9.16\" of brick to give up, so it comes up 2.84\" short. Raise the rim 0.24' or lower the pipe.",
     );
   });
 
@@ -267,5 +273,80 @@ describe("hole the brick cannot cover", () => {
     const result = greaseTrap({ rimElevation: 34.09 });
     expect(result.wallHeightFeet).toBe(7.5);
     expect(result.errorMessage).toBeNull();
+  });
+
+  describe("held with less wall over it than the template asks for", () => {
+    const secondTry = (overrides: Partial<DrillSheetInput> = {}) =>
+      greaseTrap({
+        openings: [
+          {
+            label: "A",
+            pipeMaterial: "DR-18",
+            pipeSizeInches: 6,
+            invertElevation: 30.75,
+            angleDegrees: 0,
+          },
+          {
+            label: "B",
+            pipeMaterial: "DR-18",
+            pipeSizeInches: 8,
+            invertElevation: 31.25,
+            angleDegrees: 180,
+          },
+        ],
+        ...overrides,
+      });
+
+    it("takes the tallest wall that fits and warns about the clearance", () => {
+      const result = secondTry();
+      expect(result.openings[1].baseTopToOpeningBottomInches).toBe(64);
+      expect(result.wallHeightFeet).toBe(6.5);
+      expect(result.brickFeet).toBeCloseTo(0.2633, 4);
+      expect(result.errorMessage).toBeNull();
+      expect(result.sections.map((s) => s.heightFeet)).toEqual([6.5]);
+      expect(result.warnings).toEqual([
+        'Wall raised to 6.50\' so the highest pipe opening stays inside the wall. Brick (3.16") is below the 4" minimum.',
+        'Only 2" of wall is over the highest pipe opening. The template asks for 3", and a taller wall does not fit under this rim.',
+      ]);
+    });
+
+    it("keeps the full clearance whenever the wall that gives it fits", () => {
+      // Rim 34.09: the 7'-0" wall fits, 8" over the hole, nothing to warn of
+      // but the brick.
+      const result = secondTry({ rimElevation: 34.09 });
+      expect(result.wallHeightFeet).toBe(7);
+      expect(result.errorMessage).toBeNull();
+      expect(result.warnings.join(" ")).not.toMatch(/Only .* of wall is over/);
+    });
+
+    it("counts a change made by hand from that wall", () => {
+      // Down 6": back to 6'-0", the hole 4" out of the wall.
+      const lowered = secondTry({ wallHeightAdjustInches: -6 });
+      expect(lowered.wallHeightFeet).toBe(6);
+      expect(lowered.errorMessage).toMatch(
+        /too close to the top of the wall \(31\.75'\)/,
+      );
+      // Up 6": 7'-0" does not fit under this rim.
+      const raised = secondTry({ wallHeightAdjustInches: 6 });
+      expect(raised.errorMessage).toMatch(/Wall raised 6" by hand is .* too tall/);
+    });
+
+    it("leaves a joint between sections at the template's clearance", () => {
+      // 4' molds: 6'-6" is a base and a riser. Only the top of the wall may
+      // run under the 3"; the solver still finds a split for the joint.
+      const result = secondTry({
+        diameter: {
+          insideDiameterFeet: 7.33,
+          maxBaseHeightFeet: 4,
+          maxRiserHeightFeet: 4,
+          wallThicknessInches: 4,
+          keyHeightFeet: 0,
+          hasKey: false,
+        },
+      });
+      expect(result.wallHeightFeet).toBe(6.5);
+      expect(result.errorMessage).toBeNull();
+      expect(result.sections.length).toBe(2);
+    });
   });
 });
