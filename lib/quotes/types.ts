@@ -117,6 +117,12 @@ export type EditableQuoteLineItem = {
   structureConfig?: QuoteStructureConfig | null;
   rectStructureConfig?: RectQuoteStructureConfig | null;
   costBreakdown?: CustomStructureCostItem[] | null;
+  /**
+   * Set on a line that lists boots taken out of the structures' prices (the
+   * quote's "Boots on their own lines" box); says which kind of boot. The
+   * line's count follows the structures (lib/quotes/structure-boots.ts).
+   */
+  bootKey?: string | null;
 };
 
 export type QuoteFormInitialValues = {
@@ -155,6 +161,8 @@ export type QuoteFormInitialValues = {
   showDiscount?: boolean;
   /** Which parts the structure line descriptions show; all when absent. */
   structureDescriptionParts?: StructureDescriptionParts;
+  /** The quote lists boots on lines of their own; in the structures when absent. */
+  bootsOnOwnLines?: boolean;
   lineItems: EditableQuoteLineItem[];
 };
 

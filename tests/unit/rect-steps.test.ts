@@ -43,7 +43,6 @@ const CATALOG = [
     openingWidthInches: 24,
     openingHeightInches: 24,
     pipeWallThicknessInches: 1.5,
-    pricePerOpening: null,
   },
 ];
 

@@ -7,7 +7,7 @@ import { prisma } from "@/lib/prisma";
 import { returnActionError } from "@/lib/server/action-errors";
 
 type RectOpeningPayload = {
-  /** Existing catalog row id, so a material rename keeps the row (and its prices). */
+  /** Existing catalog row id, so a material rename keeps the row. */
   id: string | null;
   /** Combined material/type description, e.g. "PVC SDR35". */
   pipeMaterial: string;
@@ -15,8 +15,6 @@ type RectOpeningPayload = {
   openingWidthInches: number;
   openingHeightInches: number;
   pipeWallThicknessInches: number;
-  /** "" = no price entry on the selected list. */
-  pricePerOpening: string;
 };
 
 function decimal(value: number): Prisma.Decimal {
@@ -69,7 +67,6 @@ function parseRectOpeningsPayload(formData: FormData): RectOpeningPayload[] {
       openingWidthInches,
       openingHeightInches,
       pipeWallThicknessInches,
-      pricePerOpening: String(row.pricePerOpening ?? "").trim(),
     });
   }
 
@@ -86,7 +83,6 @@ export async function saveRectOpeningSizes(formData: FormData) {
 }
 
 async function saveRectOpeningSizesOrThrow(formData: FormData) {
-  const priceListId = String(formData.get("priceListId") ?? "").trim();
   const entries = parseRectOpeningsPayload(formData);
 
   const keys = new Set<string>();
@@ -100,16 +96,10 @@ async function saveRectOpeningSizesOrThrow(formData: FormData) {
     keys.add(key);
   }
 
-  const priceList = priceListId
-    ? await prisma.priceList.findUnique({ where: { id: priceListId } })
-    : null;
-  if (!priceList) {
-    throw new Error("Pick a price list before saving opening prices.");
-  }
-
-  // Upsert by id, then by material/size, so catalog ids stay stable — price
-  // list entries reference rows by id and must survive a settings save
-  // (including a material rename).
+  // Upsert by id, then by material/size, so catalog ids stay stable through
+  // a settings save (including a material rename). An opening is not charged
+  // for (only a boot is, and a rectangular opening has none), so no price is
+  // saved here; prices typed before that rule are left where they are.
   await prisma.$transaction(async (tx) => {
     const existing = await tx.rectOpeningSize.findMany();
     const existingById = new Map(existing.map((row) => [row.id, row]));
@@ -148,35 +138,10 @@ async function saveRectOpeningSizesOrThrow(formData: FormData) {
         sortOrder: index,
       };
       const current = matches[index];
-      const saved = current
-        ? await tx.rectOpeningSize.update({ where: { id: current.id }, data })
-        : await tx.rectOpeningSize.create({ data });
-
-      if (entry.pricePerOpening !== "") {
-        const price = Number(entry.pricePerOpening);
-        if (!Number.isFinite(price) || price < 0) {
-          throw new Error(
-            `Price per opening for ${entry.pipeSizeInches}" ${entry.pipeMaterial} must be a non-negative number (or blank).`,
-          );
-        }
-        await tx.rectOpeningPriceListEntry.upsert({
-          where: {
-            priceListId_rectOpeningSizeId: {
-              priceListId,
-              rectOpeningSizeId: saved.id,
-            },
-          },
-          create: {
-            priceListId,
-            rectOpeningSizeId: saved.id,
-            pricePerOpening: decimal(price),
-          },
-          update: { pricePerOpening: decimal(price) },
-        });
+      if (current) {
+        await tx.rectOpeningSize.update({ where: { id: current.id }, data });
       } else {
-        await tx.rectOpeningPriceListEntry.deleteMany({
-          where: { priceListId, rectOpeningSizeId: saved.id },
-        });
+        await tx.rectOpeningSize.create({ data });
       }
     }
   });

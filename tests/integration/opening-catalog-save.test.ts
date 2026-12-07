@@ -50,7 +50,6 @@ async function existingRectPayload() {
     openingWidthInches: String(row.openingWidthInches),
     openingHeightInches: String(row.openingHeightInches),
     pipeWallThicknessInches: String(row.pipeWallThicknessInches),
-    pricePerOpening: null,
   }));
 }
 
@@ -199,13 +198,19 @@ describe("rect opening catalog save", () => {
       openingWidthInches: "34",
       openingHeightInches: "34",
       pipeWallThicknessInches: "3",
-      pricePerOpening: "55",
     };
     await saveRectOpeningSizes(
       form([...keep, { ...line, pipeMaterial: material }]),
     );
     const saved = await prisma.rectOpeningSize.findFirstOrThrow({
       where: { pipeMaterial: material },
+      include: { priceEntries: true },
+    });
+    // An opening is not charged for, so a save writes no price.
+    expect(saved.priceEntries).toEqual([]);
+    // A price typed before that rule is left where it is.
+    await prisma.rectOpeningPriceListEntry.create({
+      data: { priceListId, rectOpeningSizeId: saved.id, pricePerOpening: 55 },
     });
 
     const renamed = `${tag} RCP Class III`;

@@ -119,6 +119,10 @@ export type RectQuoteStructureConfig = {
   wallPrice?: number;
   topSlabPrice?: number;
   baseSlabPrice?: number;
+  /**
+   * Only on lines saved while openings were charged for; nothing writes it
+   * any more (an opening without a boot costs nothing).
+   */
   openingsPrice?: number;
   totalPrice?: number;
   warnings?: string[];
@@ -777,7 +781,6 @@ function buildRectQuoteConfig(
     wallPrice: result.wallPrice,
     topSlabPrice: result.topSlabPrice,
     baseSlabPrice: result.baseSlabPrice,
-    openingsPrice: result.openingsPrice,
     totalPrice: result.totalPrice,
     warnings: result.warnings,
     errorMessage: result.errorMessage,

@@ -17,6 +17,7 @@ import {
   serializeCustomStructureConfig,
 } from "@/lib/quotes/custom-structure";
 import { computeLineItemTotal } from "@/lib/quotes/money-rules";
+import { bootLineConfigJson } from "@/lib/quotes/structure-boots";
 import type { CustomStructureCostItem } from "@/lib/quotes/types";
 
 export type AddLineModalType = Exclude<QuoteLineItemType, "MISC" | "CATEGORY">;
@@ -333,7 +334,9 @@ export function buildQuoteLineItemsInput(
     structureConfigJson:
       line.type === "CUSTOM_STRUCTURE"
         ? serializeCustomStructureConfig(line.costBreakdown)
-        : (line.structureConfig ?? line.rectStructureConfig ?? null),
+        : line.bootKey
+          ? bootLineConfigJson(line.bootKey)
+          : (line.structureConfig ?? line.rectStructureConfig ?? null),
   }));
 }
 

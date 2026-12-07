@@ -54,7 +54,6 @@ export type RectOpeningCatalogRow = {
   openingWidthInches: string;
   openingHeightInches: string;
   pipeWallThicknessInches: string;
-  pricePerOpening: string;
 };
 
 export type RectOpeningSizeLine = Omit<
@@ -300,7 +299,6 @@ export function emptyRectSizeLine(key: string): RectOpeningSizeLine {
     openingWidthInches: "",
     openingHeightInches: "",
     pipeWallThicknessInches: "",
-    pricePerOpening: "",
   };
 }
 
@@ -320,7 +318,6 @@ function isBlankRectLine(line: RectOpeningSizeLine): boolean {
     line.openingWidthInches,
     line.openingHeightInches,
     line.pipeWallThicknessInches,
-    line.pricePerOpening,
   ].every((value) => value.trim() === "");
 }
 

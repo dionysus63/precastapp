@@ -20,6 +20,7 @@ import {
 } from "@/lib/approve-drawing/current";
 import { parseRectStructureConfigJson } from "@/lib/quotes/rect-structure-workbook";
 import { parseCustomStructureConfigJson } from "@/lib/quotes/custom-structure";
+import { bootKeyFromConfigJson } from "@/lib/quotes/structure-boots";
 import { resolveStructureDescriptionParts } from "@/lib/quotes/structure-description";
 import {
   type QuoteFormInitialValues,
@@ -96,6 +97,8 @@ export type QuoteRecord = {
   showStructureRimInvert?: boolean;
   showStructureWallHeight?: boolean;
   showStructurePipes?: boolean;
+  /** The quote lists boots on lines of their own. */
+  bootsOnOwnLines?: boolean;
   priceListId: string | null;
   sentAt: Date | null;
   jobBidderId: string | null;
@@ -677,6 +680,7 @@ export function mapQuoteToFormInitialValues(
       wallHeight: quote.showStructureWallHeight,
       pipes: quote.showStructurePipes,
     }),
+    bootsOnOwnLines: quote.bootsOnOwnLines === true,
     lineItems: quote.lineItems.map((line) => ({
       id: line.id,
       lineNumber: line.lineNumber,
@@ -724,6 +728,10 @@ export function mapQuoteToFormInitialValues(
       costBreakdown:
         line.lineType === "CUSTOM_STRUCTURE"
           ? parseCustomStructureConfigJson(line.structureConfigJson)
+          : null,
+      bootKey:
+        line.lineType === "MISC"
+          ? bootKeyFromConfigJson(line.structureConfigJson)
           : null,
     })),
   };

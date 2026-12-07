@@ -89,9 +89,7 @@ export default async function PriceListDetailPage({
             {structureCompleteness.rectTemplates.priced}/
             {structureCompleteness.rectTemplates.total} rect templates,{" "}
             {structureCompleteness.pipeOpenings.priced}/
-            {structureCompleteness.pipeOpenings.total} boots,{" "}
-            {structureCompleteness.rectOpenings.priced}/
-            {structureCompleteness.rectOpenings.total} rect openings priced
+            {structureCompleteness.pipeOpenings.total} boots priced
             {" — "}
             <Link
               href={`/settings/diameters?priceList=${priceList.id}`}

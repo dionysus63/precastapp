@@ -16,6 +16,7 @@ import {
   type DiscountGroupKey,
 } from "@/lib/pricing/discount-groups";
 import {
+  countCatalogBoots,
   loadDiscountGroupCounts,
   loadDiscountRateTable,
   loadPricingRows,
@@ -111,7 +112,7 @@ export default async function PricingPage({
     ]),
   ) as Record<StructurePriceTableKey, boolean>;
 
-  const { rates, counts, rows, structureTables, defaultPriceList } = await withDatabaseRetry(async (prisma) => {
+  const { rates, counts, rows, structureTables, defaultPriceList, bootCount } = await withDatabaseRetry(async (prisma) => {
     // Sequential on purpose: one connection, one query at a time.
     const loadedRates = await loadDiscountRateTable(prisma);
     const loadedCounts = await loadDiscountGroupCounts(priceList.id, prisma);
@@ -123,7 +124,10 @@ export default async function PricingPage({
       : null;
     // The list structure rows fall back on (the oldest, if none is flagged).
     const loadedDefaultList = showStructures ? await getDefaultPriceList(prisma) : null;
+    // The Boots row of the discounts table counts the catalog's boots.
+    const loadedBootCount = showDiscounts ? await countCatalogBoots(prisma) : 0;
     return {
+      bootCount: loadedBootCount,
       rates: loadedRates,
       counts: loadedCounts,
       rows: loadedRows,
@@ -133,7 +137,10 @@ export default async function PricingPage({
   });
 
   const productCounts = Object.fromEntries(
-    DISCOUNT_GROUP_KEYS.map((group) => [group, counts[group].products]),
+    DISCOUNT_GROUP_KEYS.map((group) => [
+      group,
+      group === "BOOTS" ? bootCount : counts[group].products,
+    ]),
   ) as Record<DiscountGroupKey, number>;
 
   return (

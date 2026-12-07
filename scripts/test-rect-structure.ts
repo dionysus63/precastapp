@@ -36,14 +36,12 @@ const catalog: RectOpeningSizeEntry[] = [
     pipeSizeInches: 12,
     openingWidthInches: 18,
     openingHeightInches: 16,
-    pricePerOpening: 50,
   },
   {
     pipeMaterial: "RCP",
     pipeSizeInches: 18,
     openingWidthInches: 26,
     openingHeightInches: 24,
-    pricePerOpening: 75,
   },
 ];
 
@@ -289,17 +287,17 @@ function input(overrides: Partial<RectStructureInput> = {}): RectStructureInput 
   );
 }
 
-// T9: pricing = wall (min height) + slab components (when present) + openings.
+// T9: pricing = wall (min height) + slab components (when present). An
+// opening costs nothing: a rectangular one has no boot.
 {
   console.log("T9: pricing");
   const r = computeRectStructure(input());
-  // Wall 3' but 4' minimum at $100 -> $400; slabs $300 + $200; one $50 opening.
+  // Wall 3' but 4' minimum at $100 -> $400; slabs $300 + $200; the opening is free.
   expect(approx(r.wallPrice, 400), "minimum height pricing applied");
   expect(r.minPricingApplied, "minimum flag set");
   expect(approx(r.topSlabPrice, 300), "top slab component charged");
   expect(approx(r.baseSlabPrice, 200), "base slab component charged");
-  expect(approx(r.openingsPrice, 50), "opening price from catalog");
-  expect(approx(r.totalPrice, 950), "total = wall + slabs + openings");
+  expect(approx(r.totalPrice, 900), "total = wall + slabs");
 
   const openBottom = computeRectStructure(
     input({

@@ -108,7 +108,6 @@ describe("mapRectSheetToWorkbookRow", () => {
             openingWidthInches: 28,
             openingHeightInches: 28,
             pipeWallThicknessInches: 2.5,
-            pricePerOpening: 55,
           },
         ],
       },

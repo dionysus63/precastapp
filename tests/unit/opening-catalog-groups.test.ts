@@ -156,7 +156,6 @@ describe("rect opening catalog groups", () => {
       openingWidthInches: "34",
       openingHeightInches: "34",
       pipeWallThicknessInches: "3",
-      pricePerOpening: "55",
     },
     {
       id: "r2",
@@ -165,7 +164,6 @@ describe("rect opening catalog groups", () => {
       openingWidthInches: "12",
       openingHeightInches: "12",
       pipeWallThicknessInches: "",
-      pricePerOpening: "",
     },
     {
       id: "r3",
@@ -174,7 +172,6 @@ describe("rect opening catalog groups", () => {
       openingWidthInches: "24",
       openingHeightInches: "24",
       pipeWallThicknessInches: "2.25",
-      pricePerOpening: "40",
     },
   ];
 

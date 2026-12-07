@@ -14,7 +14,6 @@ const OPENING_SIZES = [
     openingWidthInches: 28,
     openingHeightInches: 28,
     pipeWallThicknessInches: 2.5,
-    pricePerOpening: null,
   },
   {
     pipeMaterial: "RCP",
@@ -22,7 +21,6 @@ const OPENING_SIZES = [
     openingWidthInches: 20,
     openingHeightInches: 20,
     pipeWallThicknessInches: 2,
-    pricePerOpening: null,
   },
   {
     pipeMaterial: "RCP",
@@ -30,7 +28,6 @@ const OPENING_SIZES = [
     openingWidthInches: 36,
     openingHeightInches: 36,
     pipeWallThicknessInches: 3,
-    pricePerOpening: null,
   },
 ];
 

@@ -23,6 +23,10 @@ import {
   isSavedSheetLine,
   savedSheetLineNumbers,
 } from "@/lib/quotes/saved-sheet-line";
+import {
+  placeBootsLike,
+  structureBootsSignature,
+} from "@/lib/quotes/structure-boots";
 import { isCalculatedStructureDescription } from "@/lib/quotes/structure-line-description";
 import type { EditableQuoteLineItem } from "@/lib/quotes/types";
 import {
@@ -220,12 +224,16 @@ function planSheetChanges(
   };
 
   let lineItems = current.map((line) => {
-    const sheetLine = isSavedSheetLine(line)
+    const freshLine = isSavedSheetLine(line)
       ? freshByNumber.get(numberKey(line.item))
       : undefined;
-    if (!sheetLine) {
+    if (!freshLine) {
       return line;
     }
+    // A sheet always works its price out with the boots in. When the quote
+    // lists this structure's boots on lines of their own, the fresh line is
+    // read the same way, so only a real change shows.
+    const sheetLine = placeBootsLike(freshLine, line);
     const before = lineAsCalculated(line);
     const after = lineAsCalculated(sheetLine);
     const sheetPrice = toNumber(sheetLine.unitPrice);
@@ -243,7 +251,14 @@ function planSheetChanges(
     const descriptionChanged =
       before.description.trim() !== after.description.trim();
     const castingChanged = before.castingRaw !== after.castingRaw;
-    if (!priceChanged && !descriptionChanged && !castingChanged) {
+    // Boots on their own lines are counted from the structure's stored
+    // calculation, so other boots are a change even when the structure's
+    // own price and wording stay as they are.
+    const bootsChanged =
+      line.structureConfig?.bootsOnOwnLines === true &&
+      structureBootsSignature(line.structureConfig) !==
+        structureBootsSignature(sheetLine.structureConfig);
+    if (!priceChanged && !descriptionChanged && !castingChanged && !bootsChanged) {
       return line;
     }
 
@@ -282,6 +297,9 @@ function planSheetChanges(
             : `Castings ${castingsBefore.length} to ${castingsAfter.length}`,
         );
       }
+    }
+    if (bootsChanged && !what.some((entry) => entry.startsWith("Pipes "))) {
+      what.push("Boots");
     }
     if (what.length === 0) {
       what.push(priceChanged ? "Price on the price list" : "Details");

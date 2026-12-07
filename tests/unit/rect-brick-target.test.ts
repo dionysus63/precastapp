@@ -14,7 +14,6 @@ const OPENING_SIZES = [
     openingWidthInches: 20,
     openingHeightInches: 20,
     pipeWallThicknessInches: 2,
-    pricePerOpening: null,
   },
 ];
 
