@@ -644,7 +644,7 @@ describe("a casting supplied by others", () => {
       ["CONFIGURABLE_STRUCTURE", "MH-20"],
     ]);
     const line = result.lineItems[0];
-    expect(line.description.endsWith("— Casting by others")).toBe(true);
+    expect(line.description.endsWith(", Casting by others")).toBe(true);
     expect(line.structureConfig).toMatchObject({
       castingProductId: castingId,
       castingByOthers: true,
@@ -791,7 +791,7 @@ describe("a structure with more than one casting", () => {
       ["STOCK_PRODUCT", grateId, "1"],
     ]);
     const line = result.lineItems[0];
-    expect(line.description.endsWith("— 1 of 4 castings by others")).toBe(true);
+    expect(line.description.endsWith(", 1 of 4 castings by others")).toBe(true);
     expect(line.structureConfig).toMatchObject({
       castingProductId: castingId,
       extraCastings,

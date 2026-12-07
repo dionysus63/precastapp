@@ -23,6 +23,7 @@ import {
   isSavedSheetLine,
   savedSheetLineNumbers,
 } from "@/lib/quotes/saved-sheet-line";
+import { isCalculatedStructureDescription } from "@/lib/quotes/structure-line-description";
 import type { EditableQuoteLineItem } from "@/lib/quotes/types";
 import {
   allStructureCastings,
@@ -249,8 +250,15 @@ function planSheetChanges(
     // Typed by hand on the quote: no longer what the sheet gave the line.
     const oldPrice = toNumber(line.unitPrice);
     const priceTyped = !sameMoney(oldPrice, before.price);
-    const descriptionTyped =
-      line.description.trim() !== before.description.trim();
+    // The line may show fewer parts than the full wording (the quote's
+    // check boxes), or still read the way the app wrote it before
+    // 2026-12-07; neither is typed.
+    const ownConfig = lineConfig(line);
+    const descriptionTyped = ownConfig
+      ? !isCalculatedStructureDescription(line.description, ownConfig, {
+          legacy: true,
+        })
+      : line.description.trim() !== before.description.trim();
     const priceKept = priceChanged && priceTyped;
     const descriptionKept = descriptionChanged && descriptionTyped;
     const what = describeDifferences(lineConfig(line), lineConfig(sheetLine));
