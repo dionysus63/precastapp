@@ -29,17 +29,21 @@ import {
   RECT_STEPS_POSITION_OPTIONS,
   normalizeRectStepsPosition,
 } from "@/lib/rect-steps";
+import { rowIsQuotable } from "@/lib/quotes/job-quick-build";
 import {
   ONE_OFF_MAX_OPENINGS,
   ONE_OFF_MAX_ROWS,
+  DEPTH_QUOTE_STATUS,
   ONE_OFF_OPENING_SPECIALS,
   createRowFromSetup,
   isOpeningSpecial,
+  largestPipeCount,
   nextFreeStructureNumber,
   openingLetter,
   openingPipe,
   removeStructureQuestion,
   resizeRowOpenings,
+  rowHasDepthEntry,
   setOpeningPipeType,
   setOpeningSpecial,
   setOpeningWall,
@@ -78,7 +82,13 @@ import {
   oneOffPriceTotals,
   oneOffRowPrices,
   type OneOffPrices,
+  type QuotedPrice,
 } from "@/lib/quotes/one-off-prices";
+import {
+  awaitingNumberKey,
+  quotedDifferenceText,
+  quotedPriceDifference,
+} from "@/lib/quotes/awaiting-sheets";
 
 /** Width of each structure column, fixed so the grid stays compact. */
 const STRUCTURE_COLUMN_PX = 64;
@@ -135,6 +145,11 @@ type GridColumn = {
   groupLabel?: string;
   /** Long names (template, casting) wrap to two lines in the narrow cell. */
   wrap?: boolean;
+  /**
+   * A Quote by Depth row (Depth, Pipes). A block pasted from Excel passes
+   * over these unless the paste starts in one of them.
+   */
+  depthEntry?: boolean;
 };
 
 type OneOffGridProps = {
@@ -166,6 +181,18 @@ type OneOffGridProps = {
    * grid without prices.
    */
   prices?: OneOffPrices | null;
+  /**
+   * The job's own Quick Build: a "For Quote" row shows which structures are
+   * marked for a quote, and a click on it marks or unmarks one.
+   */
+  quoteMarks?: boolean;
+  /**
+   * What a won quote priced each structure at, by lower-cased structure
+   * number, for the structures still waiting for their drill sheets. The
+   * "Quoted $" row shows only when `prices` is set and a structure of this
+   * grid has one.
+   */
+  quotedPrices?: Record<string, QuotedPrice>;
 };
 
 function setOpening(
@@ -214,6 +241,8 @@ export function OneOffGrid({
   activeRowId = null,
   onActiveRowChange,
   prices = null,
+  quoteMarks = false,
+  quotedPrices,
 }: OneOffGridProps) {
   const confirm = useConfirm();
   const tableRef = useRef<HTMLTableElement>(null);
@@ -249,6 +278,13 @@ export function OneOffGrid({
   // The All column: put away until "Change All…" brings it out.
   const [allOpen, setAllOpen] = useState(false);
 
+  // Quote by Depth: the Depth and Pipes rows, put away until their button
+  // brings them out. They show by themselves while a structure uses them, so
+  // a typed depth is never hidden.
+  const [depthOpen, setDepthOpen] = useState(false);
+  const depthInUse = rows.some(rowHasDepthEntry);
+  const showDepthRows = !editMode && (depthOpen || depthInUse);
+
   // Every change made in the grid, so Undo can step back through them one at
   // a time. The list only holds while the grid shows what its last step left.
   const [undoSteps, setUndoSteps] = useState<GridUndoStep[]>([]);
@@ -266,6 +302,13 @@ export function OneOffGrid({
     const mergeKey = options?.mergeKey;
     const merge = mergeKey != null && typingKey.current === mergeKey;
     typingKey.current = mergeKey ?? null;
+    // A Pipes count past the openings showing brings the openings out.
+    let nextCount = options?.openingCount ?? openingCount;
+    const wanted = Math.min(ONE_OFF_MAX_OPENINGS, largestPipeCount(nextRows));
+    if (wanted > nextCount) {
+      nextCount = wanted;
+      nextRows = resizeRowOpenings(nextRows, wanted);
+    }
     setUndoSteps(
       addUndoStep(
         steps,
@@ -273,8 +316,8 @@ export function OneOffGrid({
         merge,
       ),
     );
-    if (options?.openingCount != null) {
-      onOpeningCountChange(options.openingCount);
+    if (nextCount !== openingCount) {
+      onOpeningCountChange(nextCount);
     }
     onRowsChange(nextRows);
   }
@@ -416,6 +459,49 @@ export function OneOffGrid({
         set: (row, value) => ({ ...row, rimElevation: value }),
       },
     );
+
+    // Quote by Depth: for a structure whose rim and inverts are not known
+    // yet. The pipes counted are the ones on its first inlets.
+    if (showDepthRows) {
+      const depthTitle = (row: OneOffRow, text: string) =>
+        row.openings.some((cell) => cell.invert.trim() !== "")
+          ? "Not used: this structure has inverts typed, so its rim and inverts set the price."
+          : text;
+      result.push(
+        {
+          key: "depth",
+          header: "Depth",
+          kind: "text",
+          numeric: true,
+          decimals: 2,
+          placeholder: "ft",
+          depthEntry: true,
+          get: (row) => row.depthFeet ?? "",
+          set: (row, value) => ({ ...row, depthFeet: value }),
+          titleFor: (row) =>
+            depthTitle(
+              row,
+              "How deep the structure is, rim down to the lowest invert, in feet. For a quote before the rim and inverts are known.",
+            ),
+        },
+        {
+          key: "pipes",
+          header: "Pipes",
+          kind: "text",
+          numeric: true,
+          decimals: 0,
+          placeholder: "#",
+          depthEntry: true,
+          get: (row) => row.pipeCount ?? "",
+          set: (row, value) => ({ ...row, pipeCount: value }),
+          titleFor: (row) =>
+            depthTitle(
+              row,
+              "How many pipes. They are the pipes on Inlet A, then B, then C, each at its own type and size.",
+            ),
+        },
+      );
+    }
 
     // Each inlet: invert, its own pipe (type and size), then angle (circular)
     // or wall (rect). Structures often take more than one kind of pipe.
@@ -678,6 +764,7 @@ export function OneOffGrid({
     movedInlets,
     widenMoveInlets,
     extraCastingSlots,
+    showDepthRows,
   ]);
 
   // Picking a special drops the cursor into its first cell (Widen's width,
@@ -975,8 +1062,13 @@ export function OneOffGrid({
       next.push(added);
     }
 
+    // A block laid out the usual way (casting, rim, inverts) passes over
+    // the Depth and Pipes rows, unless it is pasted into one of them.
+    const pasteColumns = columns[colIndex]?.depthEntry
+      ? columns.slice(colIndex)
+      : columns.slice(colIndex).filter((entry) => !entry.depthEntry);
     block.forEach((cells, fieldOffset) => {
-      const column = columns[colIndex + fieldOffset];
+      const column = pasteColumns[fieldOffset];
       if (!column) {
         return;
       }
@@ -1016,14 +1108,43 @@ export function OneOffGrid({
     commit([...rows, added], `Added ${structureName(added, rows.length)}.`);
   }
 
+  /** The For Quote row: marks or unmarks one structure. */
+  function toggleQuoteMark(rowIndex: number) {
+    const row = rows[rowIndex];
+    if (!row) {
+      return;
+    }
+    const marked = row.quoteReady === true;
+    const next = rows.map((entry, index) => {
+      if (index !== rowIndex) {
+        return entry;
+      }
+      if (!marked) {
+        return { ...entry, quoteReady: true };
+      }
+      const { quoteReady: _mark, ...rest } = entry;
+      void _mark;
+      return rest;
+    });
+    commit(
+      next,
+      marked
+        ? `${structureName(row, rowIndex)} is no longer marked for a quote.`
+        : `${structureName(row, rowIndex)} marked for a quote.`,
+    );
+  }
+
   function duplicateRow(rowIndex: number) {
     if (rows.length >= ONE_OFF_MAX_ROWS) {
       return;
     }
     const source = rows[rowIndex];
     const number = nextFreeStructureNumber(setup.prefix, allNumbers);
+    // A copy is a new structure: it is not marked for a quote until asked.
+    const { quoteReady: _mark, ...unmarked } = source;
+    void _mark;
     const copy: OneOffRow = {
-      ...source,
+      ...unmarked,
       id: createRowId(),
       structureNumber: `${setup.prefix}${number}`,
       openings: source.openings.map((cell) => ({ ...cell })),
@@ -1084,6 +1205,8 @@ export function OneOffGrid({
   const lastOpeningHasData = rows.some(
     (row) => (row.openings[openingCount - 1]?.invert ?? "").trim() !== "",
   );
+  /** A structure's Pipes count takes in the last opening, so it has to stay. */
+  const lastOpeningCounted = largestPipeCount(rows) >= openingCount;
 
   const tableWidth = `calc(${LABEL_COLUMN_WIDTH} + ${STRUCTURE_COLUMN_PX * (rows.length + (allOpen ? 1 : 0))}px)`;
   /** Rows that run the whole width: the label, the All column, the structures. */
@@ -1239,13 +1362,17 @@ export function OneOffGrid({
     const statusText = isDuplicate
       ? "Structure # is used twice or already on the job"
       : (result?.status ?? "");
-    const tone: "ok" | "warn" | "error" | "idle" = isDuplicate
+    const tone: "ok" | "warn" | "error" | "idle" | "estimate" = isDuplicate
       ? "error"
       : result?.ready
         ? statusText === "Ready"
           ? "ok"
           : "warn"
-        : "idle";
+        : result?.estimate
+          ? statusText === DEPTH_QUOTE_STATUS
+            ? "estimate"
+            : "warn"
+          : "idle";
     return {
       result,
       isDuplicate,
@@ -1255,6 +1382,10 @@ export function OneOffGrid({
     };
   });
   const priceTotals = prices ? oneOffPriceTotals(rows, results, prices) : null;
+  /** The won quote's price for this structure, when it waits for its sheet. */
+  const quotedFor = (row: OneOffRow): QuotedPrice | null =>
+    (prices && quotedPrices?.[awaitingNumberKey(row.structureNumber)]) || null;
+  const showQuotedRow = !editMode && rows.some((row) => quotedFor(row) != null);
 
   function structureCellClass(rowIndex: number, extra = ""): string {
     const row = rows[rowIndex];
@@ -1274,11 +1405,15 @@ export function OneOffGrid({
           <button
             type="button"
             onClick={() => changeOpeningCount(openingCount - 1)}
-            disabled={openingCount <= 1 || lastOpeningHasData}
+            disabled={
+              openingCount <= 1 || lastOpeningHasData || lastOpeningCounted
+            }
             title={
               lastOpeningHasData
                 ? `Clear the Inv ${openingLetter(openingCount - 1)} row first`
-                : "Remove the last opening"
+                : lastOpeningCounted
+                  ? `A structure's Pipes count takes in Inlet ${openingLetter(openingCount - 1)}. Lower that count first.`
+                  : "Remove the last opening"
             }
             className="rounded btn-plain px-2 py-0.5 text-2xs font-semibold disabled:opacity-40"
           >
@@ -1308,11 +1443,44 @@ export function OneOffGrid({
           >
             {allOpen ? "Hide All Column" : "Change All…"}
           </button>
+          {editMode ? null : (
+            <button
+              type="button"
+              data-quick-build-quote-by-depth
+              aria-pressed={showDepthRows}
+              onClick={() => setDepthOpen(!showDepthRows)}
+              disabled={depthInUse}
+              title={
+                depthInUse
+                  ? "A structure has a depth or pipe count typed. Clear those cells to put the rows away."
+                  : showDepthRows
+                    ? "Put the Depth and Pipes rows away"
+                    : "Bring out Depth and Pipes rows, to price a structure before its rim and inverts are known"
+              }
+              className={`rounded px-2 py-0.5 text-2xs font-semibold disabled:cursor-not-allowed ${
+                showDepthRows ? selectedWithBorderClassName : "btn-plain"
+              }`}
+            >
+              {depthInUse
+                ? "Depth Rows In Use"
+                : showDepthRows
+                  ? "Hide Depth Rows"
+                  : "Quote by Depth…"}
+            </button>
+          )}
         </div>
         {allOpen ? (
           <span className="text-2xs text-slate-600">
             Pick or type a value in the <span className="font-semibold">All</span>{" "}
             column and it goes into every structure on that row.
+          </span>
+        ) : null}
+        {showDepthRows ? (
+          <span data-quick-build-depth-hint className="text-2xs text-slate-600">
+            No rim and inverts yet? Type a{" "}
+            <span className="font-semibold">Depth</span> and how many{" "}
+            <span className="font-semibold">Pipes</span>. The pipes are the
+            ones on Inlet A, then B, then C, each at its own type and size.
           </span>
         ) : null}
       </div>
@@ -1759,6 +1927,62 @@ export function OneOffGrid({
                     );
                   })}
                 </tr>
+                {showQuotedRow ? (
+                  <tr data-quick-build-price-row="quoted">
+                    <th
+                      scope="row"
+                      className={`${labelCellClassName} h-8`}
+                      title="The list price each structure had on the quote that was won. The won quote keeps its price; this row shows when the rim and inverts typed since come out different."
+                    >
+                      Quoted $
+                    </th>
+                    {allCell(null, null, "grey")}
+                    {rows.map((row, rowIndex) => {
+                      const quoted = quotedFor(row);
+                      const today = summaries[rowIndex].prices?.structure ?? null;
+                      const difference = quoted
+                        ? quotedPriceDifference(quoted.amount, today)
+                        : null;
+                      return (
+                        <td
+                          key={row.id}
+                          onClick={() => onActiveRowChange?.(row.id)}
+                          data-quick-build-quoted={
+                            quoted ? quoted.amount.toFixed(2) : undefined
+                          }
+                          title={
+                            quoted
+                              ? `${formatOneOffPrice(quoted.amount)} list price on won quote ${quoted.quoteNumber}.${
+                                  difference
+                                    ? ` Today's price is ${formatOneOffPrice(difference.amount)} ${difference.direction}.`
+                                    : today != null
+                                      ? " Today's price is the same."
+                                      : ""
+                                }`
+                              : "Not on a won quote"
+                          }
+                          className={`${structureCellClass(rowIndex)} h-8 overflow-hidden whitespace-nowrap px-1 py-0.5 text-2xs font-semibold tabular-nums text-slate-900`}
+                        >
+                          {quoted ? (
+                            <>
+                              {formatOneOffPrice(quoted.amount).slice(1)}
+                              {difference ? (
+                                <span
+                                  data-quick-build-quoted-difference
+                                  className="block text-3xs font-semibold text-amber-700"
+                                >
+                                  {quotedDifferenceText(difference)}
+                                </span>
+                              ) : null}
+                            </>
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          )}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ) : null}
                 <tr data-quick-build-price-row="casting">
                   <th scope="row" className={`${labelCellClassName} h-8`}>
                     Casting $
@@ -1815,7 +2039,9 @@ export function OneOffGrid({
                       ? "bg-amber-500"
                       : tone === "error"
                         ? "bg-red-500"
-                        : "bg-slate-300";
+                        : tone === "estimate"
+                          ? "bg-sky-500"
+                          : "bg-slate-300";
                 const text =
                   tone === "ok"
                     ? "text-emerald-700"
@@ -1823,17 +2049,33 @@ export function OneOffGrid({
                       ? "text-amber-700"
                       : tone === "error"
                         ? "text-red-600"
-                        : "text-slate-500";
+                        : tone === "estimate"
+                          ? "text-sky-700"
+                          : "text-slate-500";
                 return (
                   <td
                     key={row.id}
                     onClick={() => onActiveRowChange?.(row.id)}
-                    title={statusText}
+                    title={
+                      tone === "estimate"
+                        ? "Priced from the depth and pipe count. Type the rim and inverts to make its drill sheet."
+                        : statusText
+                    }
                     className={`${structureCellClass(rowIndex)} h-8 px-1 ${text}`}
                   >
-                    <span className="flex items-center gap-1 overflow-hidden">
+                    <span
+                      className={`flex items-center overflow-hidden ${
+                        tone === "estimate" ? "gap-0.5" : "gap-1"
+                      }`}
+                    >
                       <span className={`h-2 w-2 shrink-0 rounded-full ${dot}`} />
-                      <span className="truncate text-2xs font-semibold">
+                      <span
+                        className={`truncate text-2xs font-semibold ${
+                          // "Estimate" is one letter too long for the 64px
+                          // column at the normal spacing.
+                          tone === "estimate" ? "tracking-tighter" : ""
+                        }`}
+                      >
                         {statusText || "—"}
                       </span>
                     </span>
@@ -1841,6 +2083,57 @@ export function OneOffGrid({
                 );
               })}
             </tr>
+            {quoteMarks && !editMode ? (
+              <tr data-quick-build-for-quote-row>
+                <th
+                  scope="row"
+                  className={`${labelCellClassName} h-8`}
+                  title="Structures marked here have enough typed to go on a quote. Ready for Quote under the grid marks every one that prices."
+                >
+                  For Quote
+                </th>
+                {allCell(null, null, "grey")}
+                {rows.map((row, rowIndex) => {
+                  const { result, isDuplicate } = summaries[rowIndex];
+                  const quotable = !isDuplicate && rowIsQuotable(row, result);
+                  const marked = quotable && row.quoteReady === true;
+                  return (
+                    <td
+                      key={row.id}
+                      className={`${structureCellClass(rowIndex)} h-8 px-1`}
+                    >
+                      {quotable ? (
+                        <button
+                          type="button"
+                          onClick={() => toggleQuoteMark(rowIndex)}
+                          data-quick-build-for-quote={marked ? "yes" : "no"}
+                          aria-pressed={marked}
+                          title={
+                            marked
+                              ? "Marked for a quote. Click to take the mark off."
+                              : "Not marked for a quote yet. Click to mark it."
+                          }
+                          className={`w-full text-left text-2xs font-semibold ${
+                            marked
+                              ? "text-emerald-700"
+                              : "text-slate-500 hover:text-slate-900"
+                          }`}
+                        >
+                          {marked ? "✓ Yes" : "○ No"}
+                        </button>
+                      ) : (
+                        <span
+                          className="text-2xs text-slate-400"
+                          title="Not enough typed to price this structure yet."
+                        >
+                          —
+                        </span>
+                      )}
+                    </td>
+                  );
+                })}
+              </tr>
+            ) : null}
             {editMode ? null : (
               <tr>
                 <th scope="row" className={`${labelCellClassName} h-8`} />

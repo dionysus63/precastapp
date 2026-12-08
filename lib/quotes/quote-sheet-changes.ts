@@ -1,14 +1,16 @@
 // A quote keeps a copy of each Quick Build structure it lists. When the
-// drill sheet is changed later (a rim, an invert, the casting), the copy on
-// the quote is out of date. This works out what is different and what the
-// quote's lines become when the changes are taken.
+// structure is changed later (a rim, an invert, the casting; in the Quick
+// Build grid or on its saved drill sheet), or its drill sheet is made, the
+// copy on the quote is out of date. This works out what is different and
+// what the quote's lines become when the changes are taken.
 //
 // Nothing here changes a quote by itself: the quote form shows the list and
 // its Update Quote button applies it. A price, description or casting count
 // typed by hand on the quote is kept.
 //
 // Pure, so the rules are unit-testable. The fresh lines come from
-// quote-from-sheets.ts through loadQuoteLinesForSheets.
+// quote-from-sheets.ts and quote-from-quick-build.ts through
+// loadQuoteLinesForSheets.
 
 import { joinNames } from "@/lib/quotes/quote-from-sheets";
 import {
@@ -20,9 +22,12 @@ import {
   type QuoteStructureConfig,
 } from "@/lib/quotes/structure-workbook";
 import {
+  isQuickBuildGridLine,
+  isQuickBuildLine,
   isSavedSheetLine,
   savedSheetLineNumbers,
 } from "@/lib/quotes/saved-sheet-line";
+import { depthText } from "@/lib/quotes/structure-description";
 import {
   placeBootsLike,
   structureBootsSignature,
@@ -116,10 +121,22 @@ function feet(value: number | null | undefined): string {
 
 function pipeCount(config: AnyConfig): number {
   if (isRectConfig(config)) {
-    return config.openings.filter((opening) => opening.pipeSizeInches != null)
-      .length;
+    const drawn = config.openings.filter(
+      (opening) => opening.pipeSizeInches != null,
+    ).length;
+    // A structure priced without its openings keeps its pipes as a list.
+    return drawn > 0
+      ? drawn
+      : (config.penetrations ?? []).reduce((sum, pipe) => sum + pipe.qty, 0);
   }
-  return config.openings?.length ?? config.bootCount ?? 0;
+  if (config.openings?.length) {
+    return config.openings.length;
+  }
+  const listed = (config.penetrations ?? []).reduce(
+    (sum, pipe) => sum + pipe.qty,
+    0,
+  );
+  return listed > 0 ? listed : (config.bootCount ?? 0);
 }
 
 /** The differences worth naming, in the order the office reads a sheet. */
@@ -142,13 +159,34 @@ function describeDifferences(
       what.push("Inside size");
     }
   }
-  if (feet(before.rimElevation) !== feet(after.rimElevation)) {
-    what.push(`Rim ${feet(before.rimElevation)} to ${feet(after.rimElevation)}`);
-  }
-  if (feet(before.lowInvertElevation) !== feet(after.lowInvertElevation)) {
-    what.push(
-      `Low invert ${feet(before.lowInvertElevation)} to ${feet(after.lowInvertElevation)}`,
-    );
+  if (before.depthFeet != null || after.depthFeet != null) {
+    // Priced from a depth on one side or both: the rim and low invert kept
+    // with such a structure only stand in for its depth.
+    if (before.depthFeet != null && after.depthFeet != null) {
+      if (feet(before.depthFeet) !== feet(after.depthFeet)) {
+        what.push(`Depth ${feet(before.depthFeet)} to ${feet(after.depthFeet)}`);
+      }
+    } else if (before.depthFeet != null) {
+      what.push(
+        `Rim ${after.rimElevation.toFixed(2)} and low invert ${after.lowInvertElevation.toFixed(2)} in place of ${depthText(before.depthFeet).toLowerCase()}`,
+      );
+    } else if (after.depthFeet != null) {
+      what.push(
+        `${depthText(after.depthFeet)} in place of rim and inverts`.replace(
+          " Deep ",
+          " deep ",
+        ),
+      );
+    }
+  } else {
+    if (feet(before.rimElevation) !== feet(after.rimElevation)) {
+      what.push(`Rim ${feet(before.rimElevation)} to ${feet(after.rimElevation)}`);
+    }
+    if (feet(before.lowInvertElevation) !== feet(after.lowInvertElevation)) {
+      what.push(
+        `Low invert ${feet(before.lowInvertElevation)} to ${feet(after.lowInvertElevation)}`,
+      );
+    }
   }
   if (feet(before.wallHeightFeet) !== feet(after.wallHeightFeet)) {
     what.push(`Wall ${feet(before.wallHeightFeet)} to ${feet(after.wallHeightFeet)}`);
@@ -224,7 +262,7 @@ function planSheetChanges(
   };
 
   let lineItems = current.map((line) => {
-    const freshLine = isSavedSheetLine(line)
+    const freshLine = isQuickBuildLine(line)
       ? freshByNumber.get(numberKey(line.item))
       : undefined;
     if (!freshLine) {
@@ -258,7 +296,18 @@ function planSheetChanges(
       line.structureConfig?.bootsOnOwnLines === true &&
       structureBootsSignature(line.structureConfig) !==
         structureBootsSignature(sheetLine.structureConfig);
-    if (!priceChanged && !descriptionChanged && !castingChanged && !bootsChanged) {
+    // The structure's drill sheet was made (or is gone again) since the
+    // line was taken: the line follows the sheet from here on.
+    const sourceChanged =
+      isSavedSheetLine(line) !== isSavedSheetLine(sheetLine) &&
+      isQuickBuildLine(sheetLine);
+    if (
+      !priceChanged &&
+      !descriptionChanged &&
+      !castingChanged &&
+      !bootsChanged &&
+      !sourceChanged
+    ) {
       return line;
     }
 
@@ -277,6 +326,13 @@ function planSheetChanges(
     const priceKept = priceChanged && priceTyped;
     const descriptionKept = descriptionChanged && descriptionTyped;
     const what = describeDifferences(lineConfig(line), lineConfig(sheetLine));
+    if (sourceChanged) {
+      what.unshift(
+        isSavedSheetLine(sheetLine)
+          ? "Drill sheet made"
+          : "Drill sheet no longer saved",
+      );
+    }
     if (castingChanged) {
       const castingsBefore = configCastings(lineConfig(line));
       const castingsAfter = configCastings(lineConfig(sheetLine));
@@ -319,6 +375,7 @@ function planSheetChanges(
       description: descriptionTyped ? line.description : sheetLine.description,
       unitPrice: priceTyped ? line.unitPrice : sheetLine.unitPrice,
       weight: sheetLine.weight,
+      ...(sourceChanged ? { statusNote: sheetLine.statusNote } : {}),
     };
     // The stored calculation always follows the sheet, also under a typed
     // price, so the next comparison starts from here.
@@ -437,13 +494,13 @@ export function sheetChangesNotes(
         : "the casting counts"
       : "";
   const info = hasSheetChanges(changes)
-    ? `Updated ${numbers.length > 0 ? joinNames(numbers) : ""}${castings} from the drill sheets${job}. Nothing is saved on this quote until you save it.`
-    : "Nothing to update: the quote's lines already match the drill sheets.";
+    ? `Updated ${numbers.length > 0 ? joinNames(numbers) : ""}${castings} from Quick Build${job}. Nothing is saved on this quote until you save it.`
+    : "Nothing to update: the quote's lines already match Quick Build.";
   const warnings: string[] = [];
   for (const change of changes.structures) {
     if (change.priceKept) {
       warnings.push(
-        `${change.structureNumber} keeps the price typed on this quote, ${money.format(change.oldPrice)}. Its drill sheet now gives ${money.format(change.sheetPrice)}.`,
+        `${change.structureNumber} keeps the price typed on this quote, ${money.format(change.oldPrice)}. Quick Build now gives ${money.format(change.sheetPrice)}.`,
       );
     }
     if (change.descriptionKept) {
@@ -483,7 +540,7 @@ export function renameSavedSheetLines(
     return lineItems;
   }
   return lineItems.map((line) => {
-    const to = isSavedSheetLine(line) ? next.get(numberKey(line.item)) : undefined;
+    const to = isQuickBuildLine(line) ? next.get(numberKey(line.item)) : undefined;
     return to ? { ...line, item: to } : line;
   });
 }
@@ -501,16 +558,18 @@ export function removeLineWithCasting(
   lineItems: EditableQuoteLineItem[];
   /** The structure taken off, when it was a Quick Build structure. */
   structureNumber: string | null;
+  /** It is still in the Quick Build grid: it has no drill sheet. */
+  inGrid: boolean;
   /** The casting lines that moved, one entry per casting product. */
   castings: SheetCastingChange[];
 } {
   const removed = lineItems.find((line) => line.id === lineId);
   if (!removed) {
-    return { lineItems, structureNumber: null, castings: [] };
+    return { lineItems, structureNumber: null, inGrid: false, castings: [] };
   }
   let next = lineItems.filter((line) => line.id !== lineId);
   const castings: SheetCastingChange[] = [];
-  const fromSheet = isSavedSheetLine(removed);
+  const fromSheet = isQuickBuildLine(removed);
   const quantity = Math.max(1, Math.round(toNumber(removed.qty)) || 1);
   // How many of each casting the structure carried (two of the same count
   // twice).
@@ -546,6 +605,7 @@ export function removeLineWithCasting(
       line.lineNumber === index + 1 ? line : { ...line, lineNumber: index + 1 },
     ),
     structureNumber: fromSheet ? removed.item.trim() : null,
+    inGrid: isQuickBuildGridLine(removed),
     castings,
   };
 }
@@ -554,6 +614,7 @@ export function removeLineWithCasting(
 export function removedStructureNote(
   structureNumber: string,
   castings: SheetCastingChange[],
+  inGrid = false,
 ): { info: string; warnings: string[] } {
   const what = castings.map((casting) =>
     casting.newQty === 0
@@ -561,7 +622,7 @@ export function removedStructureNote(
       : `${casting.name} went from ${casting.oldQty} to ${casting.newQty}`,
   );
   return {
-    info: `Removed ${structureNumber || "the structure"} from this quote. ${what.join(". ")}. Its drill sheet stays on the job.`,
+    info: `Removed ${structureNumber || "the structure"} from this quote. ${what.join(". ")}. ${inGrid ? "It stays in the job's Quick Build" : "Its drill sheet stays on the job"}.`,
     warnings: [],
   };
 }

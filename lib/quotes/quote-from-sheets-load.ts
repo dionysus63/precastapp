@@ -158,6 +158,48 @@ export async function loadSheetsForQuote(
   );
 }
 
+/**
+ * The structure numbers (lower-cased) that the job's other live quotes
+ * already carry on a structure line with no drill sheet behind it yet, each
+ * with the newest such quote. `excludeQuoteId` is the quote being edited.
+ */
+export async function loadQuotedStructureNumbers(
+  jobId: string,
+  excludeQuoteId: string | null = null,
+): Promise<Map<string, SheetQuoteRef>> {
+  const lines = await withDatabaseRetry((client) =>
+    client.quoteLineItem.findMany({
+      where: {
+        lineType: { in: STRUCTURE_LINE_TYPES },
+        // Also a won quote's line whose structure has no drill sheet yet:
+        // the structure is still in the job's Quick Build grid.
+        OR: [
+          { jobStructureId: null },
+          { jobStructure: { structureTemplateId: null } },
+        ],
+        quote: {
+          jobId,
+          status: { notIn: DEAD_QUOTE_STATUSES },
+          ...(excludeQuoteId ? { id: { not: excludeQuoteId } } : {}),
+        },
+      },
+      orderBy: { quote: { createdAt: "asc" } },
+      select: {
+        itemCode: true,
+        quote: { select: { id: true, quoteNumber: true } },
+      },
+    }),
+  );
+  const byNumber = new Map<string, SheetQuoteRef>();
+  for (const line of lines) {
+    const code = line.itemCode.trim().toLowerCase();
+    if (code) {
+      byNumber.set(code, line.quote);
+    }
+  }
+  return byNumber;
+}
+
 export type SheetsForQuoteSummary = {
   /** Saved sheets no quote has yet. */
   quotableCount: number;
@@ -176,7 +218,7 @@ export async function summarizeSheetsForQuote(
 }
 
 /** The casting products as the quote form's product picker would add them. */
-async function loadCastingProductOptions(
+export async function loadCastingProductOptions(
   productIds: string[],
   priceListId: string | null,
 ): Promise<{

@@ -20,7 +20,11 @@ import {
   isCategoryLineItem,
 } from "@/components/quotes/quote-utils";
 import { hasCostBreakdown } from "@/lib/quotes/custom-structure";
-import { isSavedSheetLine } from "@/lib/quotes/saved-sheet-line";
+import {
+  isDepthEstimateLine,
+  isQuickBuildGridLine,
+  isSavedSheetLine,
+} from "@/lib/quotes/saved-sheet-line";
 import { isWorkbookStructureLine } from "@/lib/quotes/workbook-line-quick-build";
 import { RichTextContent } from "@/components/ui/rich-text-content";
 import {
@@ -197,7 +201,8 @@ export type QuoteLineItemsTableProps = {
   onMoveLineTo: (id: string, targetIndex: number) => void;
   /**
    * The row's edit button: a custom structure opens its popup, a structure
-   * from a saved Quick Build sheet opens in Quick Build.
+   * from a saved Quick Build sheet opens in Quick Build, and one still in the
+   * Quick Build grid opens the job's Quick Build.
    */
   onEditStructureLine: (line: EditableQuoteLineItem) => void;
 };
@@ -389,6 +394,17 @@ function MoveRemoveButtons({
         >
           ✎
         </button>
+      ) : isQuickBuildGridLine(line) ? (
+        <button
+          type="button"
+          onClick={() => onEditStructureLine(line)}
+          className={iconButtonClassName}
+          data-open-quick-build-line={line.item}
+          title="Open the job's Quick Build, where this structure is changed. It opens in a new window, so this quote stays open."
+          aria-label={`Open ${line.item || `line ${line.lineNumber}`} in the job's Quick Build`}
+        >
+          ✎
+        </button>
       ) : isWorkbookStructureLine(line) ? (
         <button
           type="button"
@@ -534,6 +550,17 @@ const QuoteLineItemRow = memo(function QuoteLineItemRow({
         className={`${tableCellClassName} whitespace-nowrap font-medium text-slate-900`}
       >
         {line.item}
+        {isDepthEstimateLine(line) ? (
+          // On this screen only: the customer's PDF reads like any other
+          // structure line.
+          <span
+            data-estimate-line={line.item}
+            title="Priced from a depth and a pipe count in Quick Build. The rim and inverts are typed there after the job is won. This tag is not on the customer's PDF."
+            className="mt-0.5 block w-fit rounded border border-sky-300 bg-sky-50 px-1 text-3xs font-semibold uppercase tracking-wide text-sky-800"
+          >
+            Estimate
+          </span>
+        ) : null}
       </td>
       <td className={`${tableGridCellClassName} min-w-[15rem]`}>
         {line.type === "CUSTOM_STRUCTURE" ? (

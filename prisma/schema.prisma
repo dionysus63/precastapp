@@ -466,6 +466,7 @@ model Job {
   favorites       JobFavorite[]
   planSheets      PlanSheet[]
   oneOffDrafts    OneOffDraft[]
+  quickBuild      JobQuickBuild?
   purchaseOrders  PurchaseOrderJob[]
 
   @@unique([year, sequenceNumber])
@@ -1915,6 +1916,21 @@ model OneOffDraft {
 
   @@index([jobId])
   @@index([updatedAt])
+}
+
+/// The job's one Quick Build: the grid of structures still being worked on
+/// (not drill sheets yet), kept on the job so it is there whenever the job's
+/// Quick Build tab opens. A structure leaves it when its drill sheet is made.
+model JobQuickBuild {
+  id        String   @id @default(cuid())
+  jobId     String   @unique
+  /// JSON: OneOffDraftState (lib/quotes/one-off-draft.ts), job always this one.
+  stateJson String
+  savedBy   String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  job Job @relation(fields: [jobId], references: [id], onDelete: Cascade)
 }
 
 /// Batch entry for purchased casting inventory received from a supplier.

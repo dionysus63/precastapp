@@ -1,12 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
   addedSheetsNotes,
+  defaultPickedChoiceKeys,
   defaultPickedSheetIds,
   mergeSheetLinesIntoQuote,
+  quickBuildChoiceBasis,
+  quickBuildChoicesNotOnQuote,
   quoteStructureNumbers,
   sheetsNotOnQuote,
+  splitPickedChoices,
   type SavedSheetChoice,
 } from "@/lib/quotes/quote-add-sheets";
+import type { GridStructureChoice } from "@/lib/quotes/quote-from-quick-build";
 import type { EditableQuoteLineItem } from "@/lib/quotes/types";
 
 function line(
@@ -196,3 +201,86 @@ describe("the note above the quote form after adding sheets", () => {
     expect(notes.warnings).toEqual([]);
   });
 });
+
+describe("the Add from Quick Build list", () => {
+  const sheets = [choice("MH-1"), choice("MH-10"), choice("MH-3", { id: "q9", quoteNumber: "Q-9" })];
+  const grid: GridStructureChoice[] = [
+    gridChoice("MH-2"),
+    gridChoice("MH-4", { depthFeet: 6.5, pipeCount: 2 }),
+    // MH-10 has a saved sheet already: the sheet is the one listed.
+    gridChoice("mh-10"),
+    gridChoice("MH-5", { onQuote: { id: "q9", quoteNumber: "Q-9" } }),
+  ];
+
+  it("lists saved sheets and grid structures not on the quote, in number order", () => {
+    const choices = quickBuildChoicesNotOnQuote(sheets, grid, [
+      structure("mh-1"),
+      structure("MH-4"),
+    ]);
+    expect(choices.map((entry) => [entry.structureNumber, entry.kind])).toEqual([
+      ["MH-2", "grid"],
+      ["MH-3", "sheet"],
+      ["MH-5", "grid"],
+      ["MH-10", "sheet"],
+    ]);
+    expect(choices[0]).toMatchObject({
+      key: "grid:mh-2",
+      sheetId: null,
+      unitPrice: 1636,
+    });
+    expect(choices[3]).toMatchObject({
+      key: "sheet:sheet-MH-10",
+      sheetId: "sheet-MH-10",
+      unitPrice: null,
+    });
+  });
+
+  it("ticks what no other quote has and splits the ticks for the server", () => {
+    const choices = quickBuildChoicesNotOnQuote(sheets, grid, []);
+    const picked = defaultPickedChoiceKeys(choices);
+    expect(picked).toEqual([
+      "sheet:sheet-MH-1",
+      "grid:mh-2",
+      "grid:mh-4",
+      "sheet:sheet-MH-10",
+    ]);
+    expect(splitPickedChoices(choices, picked)).toEqual({
+      sheetIds: ["sheet-MH-1", "sheet-MH-10"],
+      gridNumbers: ["MH-2", "MH-4"],
+    });
+    expect(splitPickedChoices(choices, [])).toEqual({
+      sheetIds: [],
+      gridNumbers: [],
+    });
+  });
+
+  it("says how much of each structure is known", () => {
+    const choices = quickBuildChoicesNotOnQuote(sheets, grid, []);
+    const basis = Object.fromEntries(
+      choices.map((entry) => [entry.structureNumber, quickBuildChoiceBasis(entry)]),
+    );
+    expect(basis["MH-1"]).toBe("Drill sheet saved");
+    expect(basis["MH-2"]).toBe("Rim and inverts");
+    expect(basis["MH-4"]).toBe("6.50' deep, 2 pipes");
+    expect(
+      quickBuildChoiceBasis({ ...choices[1], depthFeet: 8, pipeCount: 1 }),
+    ).toBe("8.00' deep, 1 pipe");
+  });
+});
+
+function gridChoice(
+  structureNumber: string,
+  patch: Partial<GridStructureChoice> = {},
+): GridStructureChoice {
+  return {
+    structureNumber,
+    shape: "CIRCULAR",
+    templateName: "SCDPW 4' MH",
+    wallHeightFeet: 4,
+    depthFeet: null,
+    pipeCount: null,
+    unitPrice: 1636,
+    onQuote: null,
+    ...patch,
+  };
+}

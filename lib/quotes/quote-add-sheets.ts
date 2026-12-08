@@ -1,10 +1,12 @@
-// Adding a job's saved Quick Build sheets to a quote that is open on the
-// quote form: which sheets can still be added, and how their lines (one per
-// structure, then the castings) join the lines the quote already has.
+// Adding structures from a job's Quick Build to a quote that is open on the
+// quote form: which saved sheets and marked grid structures can still be
+// added, and how their lines (one per structure, then the castings) join the
+// lines the quote already has.
 //
 // Pure, so the rules are unit-testable. The lines themselves are built by
 // quote-from-sheets.ts; the database side is in quote-from-sheets-load.ts.
 
+import type { GridStructureChoice } from "@/lib/quotes/quote-from-quick-build";
 import { joinNames, type SheetQuoteRef } from "@/lib/quotes/quote-from-sheets";
 import type { EditableQuoteLineItem } from "@/lib/quotes/types";
 
@@ -65,6 +67,134 @@ export function sheetsNotOnQuote(
  */
 export function defaultPickedSheetIds(choices: SavedSheetChoice[]): string[] {
   return choices.filter((choice) => !choice.onQuote).map((choice) => choice.id);
+}
+
+/**
+ * One row of the quote form's Add from Quick Build list: a saved drill
+ * sheet, or a structure still in the Quick Build grid marked For Quote.
+ */
+export type QuickBuildChoice = {
+  /** Unique in the list: "sheet:" and the sheet's id, or "grid:" and the number. */
+  key: string;
+  kind: "sheet" | "grid";
+  /** The saved sheet's id; null for a grid structure. */
+  sheetId: string | null;
+  structureNumber: string;
+  shape: "CIRCULAR" | "RECTANGULAR";
+  templateName: string;
+  wallHeightFeet: number | null;
+  /** A grid structure priced from a depth and a pipe count; null otherwise. */
+  depthFeet: number | null;
+  pipeCount: number | null;
+  /** A grid structure's price from the quote's price list; null for a sheet. */
+  unitPrice: number | null;
+  /** Another quote of the job that already has this structure. */
+  onQuote: SheetQuoteRef | null;
+};
+
+/**
+ * What the job's Quick Build still offers this quote, in structure number
+ * order (MH-2 before MH-10): the saved sheets and the marked grid structures
+ * whose number is not on the quote's lines. A number a saved sheet has is
+ * that sheet's, so a grid structure with the same number is not listed.
+ */
+export function quickBuildChoicesNotOnQuote(
+  sheets: SavedSheetChoice[],
+  grid: GridStructureChoice[],
+  lineItems: EditableQuoteLineItem[],
+): QuickBuildChoice[] {
+  const onQuote = quoteStructureNumbers(lineItems);
+  const sheetNumbers = new Set(
+    sheets.map((sheet) => numberKey(sheet.structureNumber)).filter(Boolean),
+  );
+  const choices: QuickBuildChoice[] = [
+    ...sheetsNotOnQuote(sheets, lineItems).map((sheet) => ({
+      key: `sheet:${sheet.id}`,
+      kind: "sheet" as const,
+      sheetId: sheet.id,
+      structureNumber: sheet.structureNumber,
+      shape: sheet.shape,
+      templateName: sheet.templateName,
+      wallHeightFeet: sheet.wallHeightFeet,
+      depthFeet: null,
+      pipeCount: null,
+      unitPrice: null,
+      onQuote: sheet.onQuote,
+    })),
+    ...grid
+      .filter((structure) => {
+        const key = numberKey(structure.structureNumber);
+        return key !== "" && !onQuote.has(key) && !sheetNumbers.has(key);
+      })
+      .map((structure) => ({
+        key: `grid:${numberKey(structure.structureNumber)}`,
+        kind: "grid" as const,
+        sheetId: null,
+        structureNumber: structure.structureNumber,
+        shape: structure.shape,
+        templateName: structure.templateName,
+        wallHeightFeet: structure.wallHeightFeet,
+        depthFeet: structure.depthFeet,
+        pipeCount: structure.pipeCount,
+        unitPrice: structure.unitPrice,
+        onQuote: structure.onQuote,
+      })),
+  ];
+  const collator = new Intl.Collator("en", {
+    numeric: true,
+    sensitivity: "base",
+  });
+  return choices.sort((a, b) =>
+    collator.compare(a.structureNumber, b.structureNumber),
+  );
+}
+
+/**
+ * The rows ticked when the list opens: everything no other quote has. One
+ * that another quote already carries is listed too, but left for the user
+ * to tick.
+ */
+export function defaultPickedChoiceKeys(choices: QuickBuildChoice[]): string[] {
+  return choices.filter((choice) => !choice.onQuote).map((choice) => choice.key);
+}
+
+/** The ticked rows as the server is asked for them. */
+export function splitPickedChoices(
+  choices: QuickBuildChoice[],
+  pickedKeys: Iterable<string>,
+): { sheetIds: string[]; gridNumbers: string[] } {
+  const picked = new Set(pickedKeys);
+  const sheetIds: string[] = [];
+  const gridNumbers: string[] = [];
+  for (const choice of choices) {
+    if (!picked.has(choice.key)) {
+      continue;
+    }
+    if (choice.sheetId) {
+      sheetIds.push(choice.sheetId);
+    } else {
+      gridNumbers.push(choice.structureNumber);
+    }
+  }
+  return { sheetIds, gridNumbers };
+}
+
+/**
+ * How much of a structure is known, as the list says it: a saved drill
+ * sheet, rim and inverts typed in the grid, or only a depth and pipe count.
+ */
+export function quickBuildChoiceBasis(choice: QuickBuildChoice): string {
+  if (choice.kind === "sheet") {
+    return "Drill sheet saved";
+  }
+  if (choice.depthFeet == null) {
+    return "Rim and inverts";
+  }
+  const pipes =
+    choice.pipeCount != null
+      ? `, ${choice.pipeCount} pipe${choice.pipeCount === 1 ? "" : "s"}`
+      : "";
+  return `${choice.depthFeet.toFixed(2)}' deep${pipes}`;
 }
 
 function isStructureLine(line: EditableQuoteLineItem): boolean {

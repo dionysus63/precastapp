@@ -10,6 +10,12 @@ type CreateDrillSheetsButtonProps = {
   readyCount: number;
   createdCount: number;
   canEdit: boolean;
+  /**
+   * Structures of the quote still in the job's Quick Build grid without a
+   * drill sheet, and the link to that grid. Their sheets are made there.
+   */
+  inQuickBuildCount?: number;
+  quickBuildHref?: string | null;
 };
 
 export function CreateDrillSheetsButton({
@@ -17,12 +23,15 @@ export function CreateDrillSheetsButton({
   readyCount,
   createdCount,
   canEdit,
+  inQuickBuildCount = 0,
+  quickBuildHref = null,
 }: CreateDrillSheetsButtonProps) {
   const [pending, startTransition] = useTransition();
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  if (readyCount === 0 && createdCount === 0) {
+  const waitingInQuickBuild = quickBuildHref ? inQuickBuildCount : 0;
+  if (readyCount === 0 && createdCount === 0 && waitingInQuickBuild === 0) {
     return null;
   }
 
@@ -75,6 +84,20 @@ export function CreateDrillSheetsButton({
           View Drill Sheets ({createdCount})
         </a>
       ) : null}
+      {waitingInQuickBuild > 0 && quickBuildHref ? (
+        <span data-quote-in-quick-build className="text-2xs text-slate-500">
+          {waitingInQuickBuild === 1
+            ? "1 structure is in the job's Quick Build without a drill sheet yet."
+            : `${waitingInQuickBuild} structures are in the job's Quick Build without drill sheets yet.`}{" "}
+          <a
+            href={quickBuildHref}
+            className="font-semibold text-sky-800 underline"
+          >
+            Open Quick Build
+          </a>{" "}
+          to make {waitingInQuickBuild === 1 ? "it" : "them"}.
+        </span>
+      ) : null}
       {message ? (
         <span className="text-2xs text-emerald-700">{message}</span>
       ) : null}
@@ -99,12 +122,27 @@ export function CreateDrillSheetsButton({
 function StructureDrillSheetBadge({
   status,
   jobStructureId,
+  quickBuildHref = null,
 }: {
   status: "created" | "ready" | "quote_only" | null | undefined;
   jobStructureId?: string | null;
+  /** Set for a structure still in the job's Quick Build grid. */
+  quickBuildHref?: string | null;
 }) {
   if (!status) {
     return null;
+  }
+
+  if (quickBuildHref && status !== "created") {
+    return (
+      <a
+        href={quickBuildHref}
+        title="Still in the job's Quick Build. Its drill sheet is made there."
+        className="mt-1 inline-flex rounded-full bg-sky-100 px-2 py-0.5 text-3xs font-semibold text-sky-800 hover:bg-sky-200"
+      >
+        In Quick Build
+      </a>
+    );
   }
 
   if (status === "created" && jobStructureId) {

@@ -17,8 +17,9 @@ const JOB_LABEL_SELECT = {
 } as const;
 
 /**
- * Saved drafts, newest save first, for the Quick Build page's list. A job's
- * Quick Build tab passes its id to list only the drafts saved for that job.
+ * Drafts saved for later before each job kept its own Quick Build, newest
+ * save first. A job's Quick Build tab passes its id to list only the drafts
+ * saved for that job.
  */
 export async function loadOneOffDraftSummaries(
   filter: { jobId?: string } = {},
@@ -51,6 +52,7 @@ export async function loadOneOffDraftSummaries(
         name: draft.name,
         jobLabel: describeDraftJob(state.job, draft.job),
         jobMissing: wantsJob && draft.job == null,
+        jobId: wantsJob && draft.job != null ? draft.jobId : null,
         shapeChoice: state.shapeChoice,
         rowCount: countDraftRows(state),
         savedBy: draft.savedBy,

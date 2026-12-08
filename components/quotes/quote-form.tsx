@@ -55,11 +55,12 @@ import { BackButton } from "@/components/dashboard/back-button";
 import { describeActionFailure, isActionError } from "@/lib/action-result";
 import type { OneOffCreatedSheet } from "@/app/quotes/one-off-actions";
 import {
+  loadQuickBuildChoices,
   loadQuoteLinesForSheets,
-  loadSavedSheetChoices,
+  type QuickBuildChoices,
 } from "@/app/quotes/quote-sheets-actions";
 import { SheetChangesNotice } from "@/components/quotes/quote-form/sheet-changes-notice";
-import { AddSavedSheetsDialog } from "@/components/quotes/quote-form/add-saved-sheets-dialog";
+import { AddFromQuickBuildDialog } from "@/components/quotes/quote-form/add-from-quick-build-dialog";
 import { QuoteQuickBuild } from "@/components/quotes/quote-form/quote-quick-build";
 import { QuoteQuickBuildEdit } from "@/components/quotes/quote-form/quote-quick-build-edit";
 import type { OneOffEditSavedSheet } from "@/components/quotes/one-off/one-off-edit-sheets";
@@ -73,16 +74,19 @@ import {
   sheetChangesNotes,
 } from "@/lib/quotes/quote-sheet-changes";
 import {
+  isQuickBuildGridLine,
   isSavedSheetLine,
-  savedSheetLineNumbers,
+  quickBuildLineNumbers,
 } from "@/lib/quotes/saved-sheet-line";
+import type { GridStructureChoice } from "@/lib/quotes/quote-from-quick-build";
+import { jobQuickBuildLinks } from "@/lib/quotes/quick-build-links";
 import {
   addedSheetsNotes,
   mergeSheetLinesIntoQuote,
   replaceWorkbookLineWithSheets,
   replacedWorkbookLineNotes,
+  quickBuildChoicesNotOnQuote,
   quoteStructureNumbers,
-  sheetsNotOnQuote,
   type SavedSheetChoice,
 } from "@/lib/quotes/quote-add-sheets";
 import { isWorkbookStructureLine } from "@/lib/quotes/workbook-line-quick-build";
@@ -703,12 +707,15 @@ export function QuoteForm({
     setProjectAddress,
   });
 
-  // Structures from the job's Quick Build: built from here (the Quick Build
-  // button) or picked from the sheets the job already has saved.
+  // Structures come from the job's one Quick Build, on the job's own tab:
+  // its saved drill sheets, and the structures still in its grid that were
+  // marked For Quote there. The quote picks from them.
   const [linesNote, setLinesNote] = useState(initialLinesNote);
   const [savedSheets, setSavedSheets] = useState<SavedSheetChoice[]>([]);
+  const [gridStructures, setGridStructures] = useState<GridStructureChoice[]>(
+    [],
+  );
   const [savedSheetsVersion, setSavedSheetsVersion] = useState(0);
-  const [quickBuildOpen, setQuickBuildOpen] = useState(false);
   // An old workbook structure line being redone in Quick Build.
   const [workbookLineEdit, setWorkbookLineEdit] =
     useState<EditableQuoteLineItem | null>(null);
@@ -722,43 +729,76 @@ export function QuoteForm({
 
   useEffect(() => {
     let cancelled = false;
-    const load: Promise<SavedSheetChoice[] | { error: string }> = jobId
-      ? loadSavedSheetChoices(jobId, quoteId ?? null)
-      : Promise.resolve([]);
+    const load: Promise<QuickBuildChoices | { error: string }> = jobId
+      ? loadQuickBuildChoices(jobId, quoteId ?? null, priceListId || null)
+      : Promise.resolve({ sheets: [], grid: [] });
     load
       .then((result) => {
-        if (!cancelled) {
-          setSavedSheets(Array.isArray(result) ? result : []);
+        if (cancelled) {
+          return;
         }
+        const choices = isActionError(result) ? null : result;
+        setSavedSheets(choices?.sheets ?? []);
+        setGridStructures(choices?.grid ?? []);
       })
       .catch(() => {
-        // Without the list the Add Saved Sheets button stays away.
+        // Without the list Add from Quick Build shows nothing to add.
       });
     return () => {
       cancelled = true;
     };
-  }, [jobId, quoteId, savedSheetsVersion]);
+  }, [jobId, quoteId, priceListId, savedSheetsVersion]);
 
-  /** Saved sheets of the job whose structure is not on this quote yet. */
-  const addableSheets = useMemo(
-    () => sheetsNotOnQuote(savedSheets, lineItems),
-    [savedSheets, lineItems],
+  // The job's Quick Build is worked on in its own window. Coming back to
+  // this one reads it again, so what was marked or changed there shows here
+  // (the count on the button, and the Update Quote notice).
+  useEffect(() => {
+    if (!jobId) {
+      return;
+    }
+    let last = Date.now();
+    const onFocus = () => {
+      if (Date.now() - last < 5000) {
+        return;
+      }
+      last = Date.now();
+      setSavedSheetsVersion((version) => version + 1);
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [jobId]);
+
+  /**
+   * What the job's Quick Build offers that is not on this quote yet: saved
+   * sheets and marked grid structures.
+   */
+  const addableChoices = useMemo(
+    () => quickBuildChoicesNotOnQuote(savedSheets, gridStructures, lineItems),
+    [savedSheets, gridStructures, lineItems],
   );
 
   /**
-   * Puts those saved sheets on the quote: their structure lines, then their
-   * castings. Returns what went wrong, or null.
+   * Puts those Quick Build structures on the quote (saved sheets by id,
+   * structures still in the grid by number): their structure lines, then
+   * their castings. Returns what went wrong, or null.
    */
-  async function addSheetsToQuote(sheetIds: string[]): Promise<string | null> {
+  async function addSheetsToQuote(
+    sheetIds: string[],
+    gridNumbers: string[] = [],
+  ): Promise<string | null> {
     let result: Awaited<ReturnType<typeof loadQuoteLinesForSheets>>;
     try {
       result = await loadQuoteLinesForSheets({
         jobId,
         sheetIds,
+        gridNumbers,
         priceListId: priceListId || null,
       });
     } catch (error) {
-      return describeActionFailure(error, "Could not load the saved sheets.");
+      return describeActionFailure(
+        error,
+        "Could not load the structures from Quick Build.",
+      );
     }
     if (isActionError(result)) {
       return result.error;
@@ -772,18 +812,24 @@ export function QuoteForm({
     return null;
   }
 
-  function openQuickBuild() {
+  function openQuickBuildPicker() {
     if (!jobId) {
       showFlash("error", QUOTE_NEEDS_JOB_MESSAGE);
       return;
     }
-    setQuickBuildOpen(true);
+    setAddSheetsError(null);
+    // Read the job's Quick Build again: it may have been worked on since.
+    setSavedSheetsVersion((version) => version + 1);
+    setSheetPickerOpen(true);
   }
 
-  async function handlePickedSheets(sheetIds: string[]) {
+  async function handlePickedSheets(picked: {
+    sheetIds: string[];
+    gridNumbers: string[];
+  }) {
     setAddingSheets(true);
     setAddSheetsError(null);
-    const error = await addSheetsToQuote(sheetIds);
+    const error = await addSheetsToQuote(picked.sheetIds, picked.gridNumbers);
     setAddingSheets(false);
     if (error) {
       setAddSheetsError(error);
@@ -830,7 +876,6 @@ export function QuoteForm({
   }
 
   function closeQuickBuild() {
-    setQuickBuildOpen(false);
     setWorkbookLineEdit(null);
   }
 
@@ -848,7 +893,7 @@ export function QuoteForm({
       closeQuickBuild();
       showFlash(
         "error",
-        `${sheets.length === 1 ? "The drill sheet was" : `The ${sheets.length} drill sheets were`} saved on the job, but could not be put on this quote: ${error} Use Add Saved Sheets to add ${sheets.length === 1 ? "it" : "them"}.`,
+        `${sheets.length === 1 ? "The drill sheet was" : `The ${sheets.length} drill sheets were`} saved on the job, but could not be put on this quote: ${error} Use Add from Quick Build to add ${sheets.length === 1 ? "it" : "them"}.`,
       );
       return;
     }
@@ -859,26 +904,43 @@ export function QuoteForm({
 
   // The quote keeps a copy of each Quick Build structure. These are the
   // saved sheets behind those lines, and the lines the sheets give now, so
-  // a sheet changed after the quote was made can be pointed out.
+  // a sheet changed after the quote was made can be pointed out. A line
+  // whose structure has no saved sheet yet follows the structure in the
+  // Quick Build grid the same way, by its number.
   const quoteSheetKey = useMemo(() => {
-    const numbers = new Set(savedSheetLineNumbers(storedLineItems));
+    const numbers = new Set(quickBuildLineNumbers(storedLineItems));
     return savedSheets
       .filter((sheet) => numbers.has(sheet.structureNumber.trim().toLowerCase()))
       .map((sheet) => sheet.id)
       .sort()
       .join(",");
   }, [savedSheets, storedLineItems]);
+  const quoteGridKey = useMemo(() => {
+    const withSheet = new Set(
+      savedSheets.map((sheet) => sheet.structureNumber.trim().toLowerCase()),
+    );
+    const inGrid = new Set(
+      gridStructures.map((structure) =>
+        structure.structureNumber.trim().toLowerCase(),
+      ),
+    );
+    return quickBuildLineNumbers(storedLineItems)
+      .filter((number) => inGrid.has(number) && !withSheet.has(number))
+      .sort()
+      .join("\n");
+  }, [gridStructures, savedSheets, storedLineItems]);
   const [freshSheetLines, setFreshSheetLines] = useState<
     EditableQuoteLineItem[]
   >([]);
   useEffect(() => {
-    if (!jobId || !quoteSheetKey) {
+    if (!jobId || (!quoteSheetKey && !quoteGridKey)) {
       return;
     }
     let cancelled = false;
     loadQuoteLinesForSheets({
       jobId,
-      sheetIds: quoteSheetKey.split(","),
+      sheetIds: quoteSheetKey ? quoteSheetKey.split(",") : [],
+      gridNumbers: quoteGridKey ? quoteGridKey.split("\n") : [],
       priceListId: priceListId || null,
     })
       .then((result) => {
@@ -892,7 +954,7 @@ export function QuoteForm({
     return () => {
       cancelled = true;
     };
-  }, [jobId, priceListId, quoteSheetKey, savedSheetsVersion]);
+  }, [jobId, priceListId, quoteSheetKey, quoteGridKey, savedSheetsVersion]);
 
   const sheetChanges = useMemo(
     () => findSheetChanges(storedLineItems, freshSheetLines),
@@ -937,6 +999,17 @@ export function QuoteForm({
           return;
         }
         setWorkbookLineEdit(line);
+        return;
+      }
+      if (isQuickBuildGridLine(line)) {
+        // Still in the job's Quick Build grid: that is where it is changed.
+        // A window of its own, so nothing typed on this quote is lost;
+        // coming back here shows what changed as an update to take.
+        if (!jobId) {
+          setFlashMessage({ type: "error", text: QUOTE_NEEDS_JOB_MESSAGE });
+          return;
+        }
+        window.open(jobQuickBuildLinks(jobId).start, "_blank");
         return;
       }
       if (!isSavedSheetLine(line)) {
@@ -1438,7 +1511,11 @@ export function QuoteForm({
     setLineItems((current) => removeLineWithCasting(current, id).lineItems);
     if (removed.castings.length > 0) {
       setLinesNote(
-        removedStructureNote(removed.structureNumber ?? "", removed.castings),
+        removedStructureNote(
+          removed.structureNumber ?? "",
+          removed.castings,
+          removed.inGrid,
+        ),
       );
     }
   }, [setLineItems, setLinesNote]);
@@ -1512,7 +1589,7 @@ export function QuoteForm({
         ) : null}
     </div>
 
-    {(quickBuildOpen || workbookLineEdit) && jobId ? (
+    {workbookLineEdit && jobId ? (
       <QuoteQuickBuild
         jobId={jobId}
         priceListId={priceListId || null}
@@ -1537,12 +1614,15 @@ export function QuoteForm({
     ) : null}
 
     {sheetPickerOpen ? (
-      <AddSavedSheetsDialog
-        choices={addableSheets}
+      <AddFromQuickBuildDialog
+        // The list may arrive after the dialog opens: start over with it.
+        key={addableChoices.map((choice) => choice.key).join("|")}
+        choices={addableChoices}
         jobLabel={jobNumber}
+        quickBuildHref={jobId ? jobQuickBuildLinks(jobId).start : null}
         adding={addingSheets}
         error={addSheetsError}
-        onAdd={(sheetIds) => void handlePickedSheets(sheetIds)}
+        onAdd={(picked) => void handlePickedSheets(picked)}
         onClose={() => setSheetPickerOpen(false)}
       />
     ) : null}
@@ -1645,12 +1725,8 @@ export function QuoteForm({
             onOpenAddModal={openAddModal}
             onOpenRingBuilder={() => setRingBuilderModalOpen(true)}
             onOpenPipeModal={setPipeModalType}
-            onOpenQuickBuild={openQuickBuild}
-            savedSheetCount={addableSheets.length}
-            onOpenSavedSheets={() => {
-              setAddSheetsError(null);
-              setSheetPickerOpen(true);
-            }}
+            quickBuildCount={addableChoices.length}
+            onOpenQuickBuildPicker={openQuickBuildPicker}
             onAddCategoryLine={addCategoryLine}
             onAddNoteLine={addNoteLine}
             onAddPageBreakLine={addPageBreakLine}

@@ -420,10 +420,10 @@ describe("sheetChangesNotes", () => {
     const fresh = [sheetLine("MH-1", after), sheetLine("MH-2", after)];
     const notes = sheetChangesNotes(findSheetChanges(current, fresh), "26-118");
     expect(notes.info).toBe(
-      "Updated MH-1 and MH-2 from the drill sheets on 26-118. Nothing is saved on this quote until you save it.",
+      "Updated MH-1 and MH-2 from Quick Build on 26-118. Nothing is saved on this quote until you save it.",
     );
     expect(notes.warnings).toEqual([
-      "MH-2 keeps the price typed on this quote, $1,500.00. Its drill sheet now gives $1,328.00.",
+      "MH-2 keeps the price typed on this quote, $1,500.00. Quick Build now gives $1,328.00.",
     ]);
   });
 
@@ -437,7 +437,7 @@ describe("sheetChangesNotes", () => {
       castingLine("grate", 1),
     ];
     expect(sheetChangesNotes(findSheetChanges(current, fresh), "")).toEqual({
-      info: "Updated MH-1, with the casting counts, from the drill sheets. Nothing is saved on this quote until you save it.",
+      info: "Updated MH-1, with the casting counts, from Quick Build. Nothing is saved on this quote until you save it.",
       warnings: [],
     });
   });

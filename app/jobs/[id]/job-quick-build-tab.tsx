@@ -5,10 +5,10 @@ import { OneOffDrillSheets } from "@/components/quotes/one-off/one-off-drill-she
 import { OneOffEditSheets } from "@/components/quotes/one-off/one-off-edit-sheets";
 import { TabBar, TabLink } from "@/components/ui/tabs";
 import { hasPermission, type AuthUser } from "@/lib/auth/permissions";
-import {
-  loadOneOffDraftForResume,
-  loadOneOffDraftSummaries,
-} from "@/lib/quotes/one-off-draft-load";
+import { OneOffDraftsCard } from "@/components/quotes/one-off/one-off-drafts-card";
+import { loadJobQuickBuild } from "@/lib/quotes/job-quick-build-load";
+import { countDraftRows } from "@/lib/quotes/one-off-draft";
+import { loadOneOffDraftSummaries } from "@/lib/quotes/one-off-draft-load";
 import { loadOneOffEditData } from "@/lib/quotes/one-off-edit";
 import { loadOneOffJobDetails } from "@/lib/quotes/one-off-job";
 import {
@@ -16,7 +16,10 @@ import {
   jobTemplateIds,
   loadOneOffOptions,
 } from "@/lib/quotes/one-off-page-data";
-import { loadOneOffPrices } from "@/lib/quotes/one-off-prices-load";
+import {
+  canSeeQuotePrices,
+  loadOneOffPrices,
+} from "@/lib/quotes/one-off-prices-load";
 import { joinNames } from "@/lib/quotes/quote-from-sheets";
 import {
   summarizeSheetsForQuote,
@@ -32,16 +35,16 @@ import {
 /** The Quick Build tab's own query string, as the job page received it. */
 export type JobQuickBuildParams = {
   view?: string;
-  draft?: string;
   sheets?: string;
 };
 
 /**
- * Job page → Quick Build: the same build screen as Quotes → Quick Build
- * (setup strip, sideways grid and live PDF) with the job already picked, so
- * new sheets land on this job. "Saved Sheets" flips to the edit grids for
- * the drill sheets the job already has, and is where the tab opens once the
- * job has any. From there "Create Quote" starts a quote from those sheets.
+ * Job page → Quick Build: the job's one Quick Build (setup strip, sideways
+ * grid and live PDF). Its structures are kept on the job until their drill
+ * sheets are made. "Saved Sheets" flips to the edit grids for the drill
+ * sheets the job already has, and is where the tab opens when the grid is
+ * empty and the job has some. From there "Create Quote" starts a quote from
+ * those sheets.
  */
 export async function JobQuickBuildTab({
   jobId,
@@ -64,7 +67,9 @@ export async function JobQuickBuildTab({
     );
   }
 
-  const job = await loadOneOffJobDetails(jobId);
+  const job = await loadOneOffJobDetails(jobId, {
+    quotedPrices: await canSeeQuotePrices(user),
+  });
   if (!job) {
     return (
       <p className="text-sm text-slate-600">
@@ -74,32 +79,34 @@ export async function JobQuickBuildTab({
   }
 
   const links = jobQuickBuildLinks(jobId);
+  const saved = await loadJobQuickBuild(jobId);
+  /** Structures in the job's grid that are not drill sheets yet. */
+  const gridCount = saved ? countDraftRows(saved.state) : 0;
   const editing =
     jobQuickBuildView({
       view: params.view,
-      draft: params.draft,
+      gridCount,
       sheetCount: job.sheetCount,
     }) === "edit";
-  const draftId = editing ? "" : (params.draft?.trim() ?? "");
   const sheetIds = editing
     ? (params.sheets ?? "")
         .split(",")
         .map((id) => id.trim())
         .filter(Boolean)
     : [];
-  const resume = draftId ? await loadOneOffDraftForResume(draftId) : null;
 
-  // Sheets being edited, or a draft's rows, on a since-retired template keep
-  // it available in the pickers.
+  // Sheets being edited, or the grid's rows, on a since-retired template
+  // keep it available in the pickers.
   const usedTemplateIds = editing
     ? await jobTemplateIds(jobId)
-    : resume
-      ? draftTemplateIds(resume.state)
+    : saved
+      ? draftTemplateIds(saved.state)
       : [];
   const [{ circularOptions, rectOptions }, prices, drafts, quoteSummary] =
     await Promise.all([
       loadOneOffOptions(usedTemplateIds),
       loadOneOffPrices(user),
+      // Saved "for later" before each job kept its own Quick Build.
       loadOneOffDraftSummaries({ jobId }),
       editing && user && (await hasPermission(user, AppPermission.QUOTES_MANAGE))
         ? summarizeSheetsForQuote(jobId, sheetIds.length > 0 ? sheetIds : null)
@@ -114,14 +121,14 @@ export async function JobQuickBuildTab({
           <span className="text-xs text-slate-500">
             {editing
               ? "Change cells on the saved drill sheets; only changed rows are saved."
-              : `New drill sheets are created on ${job.jobNumber} without picking the job.`}
-            {editing && drafts.length > 0 ? (
+              : `Structures stay in this grid, saved on ${job.jobNumber}, until their drill sheets are made.`}
+            {editing && gridCount === 0 && drafts.length > 0 ? (
               <>
                 {" "}
                 <Link href={links.start} className="font-medium text-sky-600 hover:underline">
                   {drafts.length === 1
-                    ? "1 draft saved for later"
-                    : `${drafts.length} drafts saved for later`}
+                    ? "1 draft saved for later before"
+                    : `${drafts.length} drafts saved for later before`}
                 </Link>
               </>
             ) : null}
@@ -143,18 +150,24 @@ export async function JobQuickBuildTab({
                 summary={quoteSummary}
               />
             ) : null}
-            <Link
-              href={editing ? quickBuildPageLinks.edit(jobId) : quickBuildPageLinks.start}
-              className="text-xs font-medium text-sky-600 hover:underline"
-            >
-              Open full Quick Build page →
-            </Link>
+            {editing ? (
+              <Link
+                href={quickBuildPageLinks.edit(jobId)}
+                className="text-xs font-medium text-sky-600 hover:underline"
+              >
+                Open full Quick Build page →
+              </Link>
+            ) : null}
           </div>
         </>
       }
     >
-      <TabLink href={links.start} active={!editing}>
-        New Sheets
+      <TabLink
+        href={links.start}
+        active={!editing}
+        count={gridCount > 0 ? gridCount : undefined}
+      >
+        Quick Build
       </TabLink>
       {job.sheetCount > 0 ? (
         <TabLink href={links.edit(jobId)} active={editing} count={job.sheetCount}>
@@ -204,30 +217,15 @@ export async function JobQuickBuildTab({
   return (
     <div className="space-y-4">
       {header}
-      {draftId && !resume ? (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
-          That saved draft was not found. It may have been deleted, or its
-          sheets were already created.{" "}
-          <Link href={links.start} className="font-semibold underline">
-            Start new sheets
-          </Link>
-        </div>
-      ) : null}
-      {resume ? (
-        <p className="text-xs text-slate-500">
-          Picking up the saved draft &ldquo;{resume.name}&rdquo;. Save again
-          any time, or create the sheets when every row is ready.
-        </p>
-      ) : null}
+      <OneOffDraftsCard drafts={drafts} />
       <OneOffDrillSheets
-        // Remount when switching between drafts so the grids reload.
-        key={resume?.id ?? "new"}
+        // One grid per job. Not keyed on the save time: a save refreshes this
+        // tab's data, and a remount would throw away Undo and the notes.
+        key={jobId}
         circularOptions={circularOptions}
         rectOptions={rectOptions}
-        drafts={drafts}
-        resume={resume}
-        mount={{ kind: "job", jobId }}
-        fixedJob={job}
+        job={job}
+        saved={saved}
         prices={prices}
       />
     </div>

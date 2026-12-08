@@ -13,9 +13,10 @@ const cellClassName =
   "border-b border-r border-amber-200 px-2 py-1 text-left align-top text-xs text-slate-900 last:border-r-0";
 
 /**
- * The drill sheets of this quote's Quick Build structures were changed after
- * the quote's lines were made from them. Lists what is different and offers
- * to take it; the quote's lines change only on Update Quote.
+ * This quote's Quick Build structures were changed in the job's Quick Build
+ * (in its grid or on a saved drill sheet) after the quote's lines were made
+ * from them. Lists what is different and offers to take it; the quote's
+ * lines change only on Update Quote.
  */
 export function SheetChangesNotice({
   changes,
@@ -39,8 +40,8 @@ export function SheetChangesNotice({
         <div className="min-w-0 flex-1">
           <p className="text-sm font-semibold text-amber-950">
             {count > 0
-              ? `${count} structure${count === 1 ? "" : "s"} on this quote ${count === 1 ? "is" : "are"} different from the drill sheet${count === 1 ? "" : "s"} on ${jobNumber || "the job"}`
-              : `The castings on this quote are different from the drill sheets on ${jobNumber || "the job"}`}
+              ? `${count} structure${count === 1 ? "" : "s"} on this quote ${count === 1 ? "is" : "are"} different from Quick Build on ${jobNumber || "the job"}`
+              : `The castings on this quote are different from Quick Build on ${jobNumber || "the job"}`}
           </p>
           <p className="mt-0.5 text-xs text-amber-900">
             The quote still shows these lines as they were made. Update Quote
@@ -83,7 +84,7 @@ export function SheetChangesNotice({
               {structures.map((change) => {
                 const kept = [
                   change.priceKept
-                    ? `Price typed by hand. The sheet now gives ${money.format(change.sheetPrice)}.`
+                    ? `Price typed by hand. Quick Build now gives ${money.format(change.sheetPrice)}.`
                     : "",
                   change.descriptionKept ? "Description typed by hand." : "",
                 ].filter(Boolean);

@@ -160,7 +160,6 @@ export function QuoteQuickBuild({
     () => ({ actionsSlot, onSheetsSaved, onUnsavedChange: setUnsaved }),
     [actionsSlot, onSheetsSaved],
   );
-  const mount = useMemo(() => ({ kind: "job" as const, jobId }), [jobId]);
 
   async function goBack() {
     if (
@@ -259,10 +258,7 @@ export function QuoteQuickBuild({
             <OneOffDrillSheets
               circularOptions={data.circularOptions}
               rectOptions={data.rectOptions}
-              drafts={[]}
-              resume={null}
-              mount={mount}
-              fixedJob={seedJob}
+              job={seedJob}
               forQuote={forQuote}
               prices={data.prices}
               initial={initial}

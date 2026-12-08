@@ -67,6 +67,33 @@ describe("one-off draft state", () => {
     );
   });
 
+  it("keeps a structure's depth and pipe count, and only when typed", () => {
+    const state = sampleState();
+    state.circular.rows![0].depthFeet = "6.50";
+    state.circular.rows![0].pipeCount = "2";
+    const parsed = parseOneOffDraftState(serializeOneOffDraftState(state));
+    expect(parsed).toEqual(state);
+    expect(parsed!.circular.rows![0]).toMatchObject({
+      depthFeet: "6.50",
+      pipeCount: "2",
+    });
+    expect("depthFeet" in parsed!.circular.rows![1]).toBe(false);
+    expect("pipeCount" in parsed!.circular.rows![1]).toBe(false);
+  });
+
+  it("keeps the For Quote mark, and only a real one", () => {
+    const state = sampleState();
+    state.circular.rows![0].quoteReady = true;
+    const parsed = parseOneOffDraftState(serializeOneOffDraftState(state));
+    expect(parsed).toEqual(state);
+    expect(parsed!.circular.rows![0].quoteReady).toBe(true);
+    expect("quoteReady" in parsed!.circular.rows![1]).toBe(false);
+
+    const raw = JSON.parse(serializeOneOffDraftState(state));
+    raw.circular.rows[1].quoteReady = "yes";
+    expect("quoteReady" in parseOneOffDraftState(raw)!.circular.rows![1]).toBe(false);
+  });
+
   it("rejects things that aren't a draft", () => {
     expect(parseOneOffDraftState("not json")).toBeNull();
     expect(parseOneOffDraftState(null)).toBeNull();

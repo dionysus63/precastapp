@@ -21,7 +21,7 @@ import { resolveCreateDrillSheetHref } from "@/lib/needs-drill-sheet";
 
 /** Optional quote-line slice used to derive the create-drill-sheet link. */
 type WithQuoteLineConfig = {
-  quoteLineItems?: { structureConfigJson: unknown }[];
+  quoteLineItems?: { structureConfigJson: unknown; statusNote?: string | null }[];
 };
 
 function deriveNeedsDrillSheet(
@@ -35,6 +35,10 @@ function deriveNeedsDrillSheet(
           structure.id,
           structure.quoteId,
           structure.quoteLineItems?.[0]?.structureConfigJson ?? null,
+          {
+            jobId: structure.jobId,
+            statusNote: structure.quoteLineItems?.[0]?.statusNote,
+          },
         )
       : null,
   };

@@ -17,11 +17,13 @@ import {
 import type { OneOffPrices } from "@/lib/quotes/one-off-prices";
 import { loadOneOffPrices } from "@/lib/quotes/one-off-prices-load";
 import type { SavedSheetChoice } from "@/lib/quotes/quote-add-sheets";
-import type { QuoteFromSheetsResult } from "@/lib/quotes/quote-from-sheets";
+import type { GridStructureChoice } from "@/lib/quotes/quote-from-quick-build";
 import {
-  loadQuoteLinesFromJobSheets,
-  loadSheetsForQuote,
-} from "@/lib/quotes/quote-from-sheets-load";
+  loadGridStructureChoices,
+  loadQuoteLinesForQuickBuild,
+} from "@/lib/quotes/quote-from-quick-build-load";
+import type { QuoteFromSheetsResult } from "@/lib/quotes/quote-from-sheets";
+import { loadSheetsForQuote } from "@/lib/quotes/quote-from-sheets-load";
 import { returnActionError } from "@/lib/server/action-errors";
 
 function cleanId(value: unknown): string {
@@ -34,51 +36,74 @@ function cleanIds(value: unknown): string[] {
     : [];
 }
 
+export type QuickBuildChoices = {
+  /** The job's saved drill sheets. */
+  sheets: SavedSheetChoice[];
+  /** Structures still in the Quick Build grid, marked For Quote there. */
+  grid: GridStructureChoice[];
+};
+
 /**
- * The job's saved Quick Build sheets, for the quote form's Add Saved Sheets
- * list. `quoteId` is the quote being edited, whose own lines do not count as
- * "on another quote".
+ * What the job's Quick Build offers a quote, for the quote form's Add from
+ * Quick Build list: the saved drill sheets, and the structures still in the
+ * grid that were marked For Quote (priced from the quote's price list).
+ * `quoteId` is the quote being edited, whose own lines do not count as "on
+ * another quote".
  */
-export async function loadSavedSheetChoices(jobId: unknown, quoteId?: unknown) {
-  return returnActionError(async (): Promise<SavedSheetChoice[]> => {
+export async function loadQuickBuildChoices(
+  jobId: unknown,
+  quoteId?: unknown,
+  priceListId?: unknown,
+) {
+  return returnActionError(async (): Promise<QuickBuildChoices> => {
     await requirePermission(AppPermission.QUOTES_MANAGE);
     const id = cleanId(jobId);
     if (!id) {
-      return [];
+      return { sheets: [], grid: [] };
     }
-    const sheets = await loadSheetsForQuote(id, null, cleanId(quoteId) || null);
-    return sheets.map((sheet) => ({
-      id: sheet.id,
-      structureNumber: sheet.structureNumber?.trim() ?? "",
-      shape: sheet.shape,
-      templateName: sheet.templateName,
-      wallHeightFeet: sheet.wallHeightFeet ?? null,
-      onQuote: sheet.onQuote,
-    }));
+    const thisQuote = cleanId(quoteId) || null;
+    const [sheets, grid] = await Promise.all([
+      loadSheetsForQuote(id, null, thisQuote),
+      loadGridStructureChoices(id, thisQuote, cleanId(priceListId) || null),
+    ]);
+    return {
+      sheets: sheets.map((sheet) => ({
+        id: sheet.id,
+        structureNumber: sheet.structureNumber?.trim() ?? "",
+        shape: sheet.shape,
+        templateName: sheet.templateName,
+        wallHeightFeet: sheet.wallHeightFeet ?? null,
+        onQuote: sheet.onQuote,
+      })),
+      grid,
+    };
   });
 }
 
 /**
- * The quote lines for the saved sheets picked on the quote form: one line
- * per structure, then their castings, priced from the quote's price list.
- * Reads only. Every sheet asked for comes back, also one that another quote
- * of the job already has.
+ * The quote lines for what was picked from the job's Quick Build on the
+ * quote form: one line per structure (saved sheets by id, structures still
+ * in the grid by number), then their castings, priced from the quote's
+ * price list. Reads only. Everything asked for comes back, also a structure
+ * that another quote of the job already has.
  */
 export async function loadQuoteLinesForSheets(input: {
   jobId: unknown;
-  sheetIds: unknown;
+  sheetIds?: unknown;
+  gridNumbers?: unknown;
   priceListId?: unknown;
 }) {
   return returnActionError(async (): Promise<QuoteFromSheetsResult> => {
     await requirePermission(AppPermission.QUOTES_MANAGE);
     const jobId = cleanId(input.jobId);
     const sheetIds = cleanIds(input.sheetIds);
-    if (!jobId || sheetIds.length === 0) {
-      throw new Error("Pick at least one saved sheet to add.");
+    const gridNumbers = cleanIds(input.gridNumbers);
+    if (!jobId || (sheetIds.length === 0 && gridNumbers.length === 0)) {
+      throw new Error("Pick at least one structure to add.");
     }
-    return loadQuoteLinesFromJobSheets(
+    return loadQuoteLinesForQuickBuild(
       jobId,
-      sheetIds,
+      { sheetIds, gridNumbers },
       cleanId(input.priceListId) || null,
       { includeOnQuote: true },
     );

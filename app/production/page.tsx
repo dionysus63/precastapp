@@ -10,6 +10,7 @@ import {
 } from "@/lib/approve-drawing/current";
 import { formatDateShort } from "@/lib/format";
 import { resolveCreateDrillSheetHref } from "@/lib/needs-drill-sheet";
+import { IN_QUICK_BUILD_NOTE } from "@/lib/quotes/saved-sheet-line";
 import Link from "next/link";
 import {
   hiddenOnQuotingJobsWhere,
@@ -178,7 +179,7 @@ export default async function ProductionPage({
         include: {
           ...structureInclude,
           quoteLineItems: {
-            select: { structureConfigJson: true },
+            select: { structureConfigJson: true, statusNote: true },
             take: 1,
           },
         },
@@ -221,13 +222,18 @@ export default async function ProductionPage({
   const needsDrillSheetItems: ProductionQueueItem[] = needsDrillSheet.map(
     (row) => {
       const configJson = row.quoteLineItems[0]?.structureConfigJson ?? null;
-      const isRect = parseRectStructureConfigJson(configJson) != null;
+      const statusNote = row.quoteLineItems[0]?.statusNote ?? null;
+      // A structure still in the job's Quick Build grid is finished there.
+      const isRect =
+        statusNote !== IN_QUICK_BUILD_NOTE &&
+        parseRectStructureConfigJson(configJson) != null;
       return {
         ...mapStructure(row),
         createDrillSheetHref: resolveCreateDrillSheetHref(
           row.id,
           row.quote?.id ?? null,
           configJson,
+          { jobId: row.jobId, statusNote },
         ),
         // Rect placeholders can also be completed in bulk per quote.
         completeWorkbookHref:

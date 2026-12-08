@@ -19,6 +19,7 @@ import {
   type ApprovedDrawingSource,
 } from "@/lib/approve-drawing/current";
 import { parseRectStructureConfigJson } from "@/lib/quotes/rect-structure-workbook";
+import { IN_QUICK_BUILD_NOTE } from "@/lib/quotes/saved-sheet-line";
 import { parseCustomStructureConfigJson } from "@/lib/quotes/custom-structure";
 import { bootKeyFromConfigJson } from "@/lib/quotes/structure-boots";
 import { resolveStructureDescriptionParts } from "@/lib/quotes/structure-description";
@@ -570,6 +571,10 @@ export function mapQuoteToDetailView(
             ) ?? rectStructureStatus(line, drillSheetIdFor(line) != null))
           : null,
       jobStructureId: line.jobStructureId ?? drillSheetIdFor(line),
+      inQuickBuild:
+        line.lineType === "CONFIGURABLE_STRUCTURE" &&
+        line.statusNote === IN_QUICK_BUILD_NOTE &&
+        !drillSheetIdFor(line),
       costBreakdown:
         line.lineType === "CUSTOM_STRUCTURE"
           ? parseCustomStructureConfigJson(line.structureConfigJson)
@@ -584,6 +589,10 @@ export function mapQuoteToDetailView(
       if (drillSheetIdFor(line)) {
         return false;
       }
+      // Still in the job's Quick Build grid: its sheet is made there.
+      if (line.statusNote === IN_QUICK_BUILD_NOTE) {
+        return false;
+      }
       const config = parseStructureConfigJson(line.structureConfigJson);
       if (config?.detailLevel === "DRILL_SHEET") {
         return true;
@@ -591,6 +600,12 @@ export function mapQuoteToDetailView(
       const rectConfig = parseRectStructureConfigJson(line.structureConfigJson);
       return rectConfig?.detailLevel === "FULL";
     }).length,
+    inQuickBuildCount: quote.lineItems.filter(
+      (line) =>
+        line.lineType === "CONFIGURABLE_STRUCTURE" &&
+        line.statusNote === IN_QUICK_BUILD_NOTE &&
+        !drillSheetIdFor(line),
+    ).length,
     summary: {
       subtotal: formatUsd(quote.subtotal),
       discount: formatUsd(quote.discountAmount),

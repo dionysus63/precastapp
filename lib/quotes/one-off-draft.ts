@@ -1,12 +1,15 @@
-// Quick Build drill sheets saved to finish later (Quotes → Quick Build).
+// The Quick Build grids as they are stored: job, shape choice and both grids,
+// serialized as JSON.
 //
-// A draft is the page's working state — job pick, shape choice and both
-// grids — serialized as JSON into `OneOffDraft.draftJson`, modelled on the
-// parked load plans (SavedLoadPlan). Nothing in a draft is a real structure;
-// creating the sheets from it removes the draft.
+// Today that is the job's one Quick Build (`JobQuickBuild.stateJson`, see
+// lib/quotes/job-quick-build.ts). Before each job kept its own, the same
+// state was saved as a named draft "for later" (`OneOffDraft.draftJson`);
+// those drafts can still be listed, deleted, and moved into a job's Quick
+// Build, but no new ones are made.
 //
 // Safe to import from both server and client modules.
 
+import type { AwaitingSheet } from "@/lib/quotes/awaiting-sheets";
 import { parseExtraCastings } from "@/lib/structure-castings";
 import {
   ONE_OFF_MAX_OPENINGS,
@@ -42,6 +45,13 @@ export type OneOffJobDetails = {
   structureNumbers: string[];
   /** Saved drill sheets on the job, which Quick Build can edit. */
   sheetCount: number;
+  /**
+   * Structures a won quote put on the job that have no drill sheet yet
+   * (lib/quotes/awaiting-sheets.ts). Their numbers are in `structureNumbers`
+   * too, but a grid structure with one of them is that same structure, not
+   * a clash.
+   */
+  awaitingSheets?: AwaitingSheet[];
 };
 
 export type OneOffNewJobInput = {
@@ -85,6 +95,8 @@ export type OneOffDraftSummary = {
   jobLabel: string;
   /** Null when the draft's existing job has since been deleted. */
   jobMissing: boolean;
+  /** The existing job the draft was saved for, when it is still there. */
+  jobId: string | null;
   shapeChoice: OneOffShapeChoice | null;
   rowCount: number;
   savedBy: string | null;
@@ -223,6 +235,16 @@ export function parseOneOffRow(
   const stepsPosition = normalizeRectStepsPosition(value.stepsPosition);
   if (stepsPosition) {
     row.stepsPosition = stepsPosition;
+  }
+  // Quote by Depth: only kept when something was typed there.
+  if (str(value.depthFeet).trim() !== "") {
+    row.depthFeet = str(value.depthFeet);
+  }
+  if (str(value.pipeCount).trim() !== "") {
+    row.pipeCount = str(value.pipeCount);
+  }
+  if (value.quoteReady === true) {
+    row.quoteReady = true;
   }
   if (typeof value.insideLengthFeet === "string") {
     row.insideLengthFeet = value.insideLengthFeet;

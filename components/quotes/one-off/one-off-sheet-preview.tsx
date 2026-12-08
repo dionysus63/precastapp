@@ -345,9 +345,11 @@ export function OneOffSheetPreview({
         ? "Build the rows to see the sheet here."
         : "Click a row in the grid to preview its sheet.";
   } else if (!sheetComputed) {
-    note = result?.status
-      ? `${result.status}.`
-      : "Enter the rim and inverts to see the sheet.";
+    note = result?.estimate
+      ? "Priced from the depth and pipe count. The drill sheet shows here once the rim and inverts are typed."
+      : result?.status
+        ? `${result.status}.`
+        : "Enter the rim and inverts to see the sheet.";
   } else if (error) {
     note = error;
   } else if (renderError && showPdf) {

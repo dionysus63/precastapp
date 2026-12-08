@@ -29,7 +29,7 @@ export default async function JobStructureDetailPage({
         documents: { orderBy: { uploadedAt: "desc" } },
         // Quote config drives the "Create drill sheet" link for placeholders.
         quoteLineItems: {
-          select: { structureConfigJson: true },
+          select: { structureConfigJson: true, statusNote: true },
           take: 1,
         },
         ...APPROVED_DRAWING_INCLUDE,

@@ -7,6 +7,7 @@ import { createJobStructureFromQuoteConfig } from "@/lib/drill-sheet-persistence
 import { createRectJobStructureFromQuoteConfig } from "@/lib/rect-sheet-persistence";
 import { prisma } from "@/lib/prisma";
 import { returnActionError } from "@/lib/server/action-errors";
+import { IN_QUICK_BUILD_NOTE } from "@/lib/quotes/saved-sheet-line";
 import { parseStructureConfigJson } from "@/lib/quotes/structure-workbook";
 import { parseRectStructureConfigJson } from "@/lib/quotes/rect-structure-workbook";
 
@@ -75,6 +76,12 @@ async function createDrillSheetsFromQuoteOrThrow(quoteId: string) {
         linked += 1;
         continue;
       }
+    }
+
+    // Still in the job's Quick Build grid: its drill sheet is made there,
+    // from the grid's own numbers, and handed to this line's structure.
+    if (line.statusNote === IN_QUICK_BUILD_NOTE) {
+      continue;
     }
 
     const config = parseStructureConfigJson(line.structureConfigJson);

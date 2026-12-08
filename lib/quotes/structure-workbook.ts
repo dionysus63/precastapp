@@ -15,13 +15,13 @@ import {
 import {
   ALL_STRUCTURE_DESCRIPTION_PARTS,
   countedPipesText,
+  rimInvertOrDepthText,
   joinStructureDescription,
-  rimInvertText,
   wallHeightText,
   type StructureDescriptionParts,
 } from "@/lib/quotes/structure-description";
 import {
-  isSavedSheetLine,
+  isQuickBuildLine,
   withoutSavedSheetLines,
 } from "@/lib/quotes/saved-sheet-line";
 import {
@@ -92,6 +92,13 @@ export type QuoteStructureConfig = {
   extraCastings?: ExtraCasting[];
   rimElevation: number;
   lowInvertElevation: number;
+  /**
+   * Quote by Depth: the structure was priced from this depth (rim down to
+   * the lowest invert) because its rim and inverts were not known. The rim
+   * above then holds the depth and the low invert 0, which is how the price
+   * was worked out; the description says the depth. Only Quick Build sets it.
+   */
+  depthFeet?: number;
   pipeMaterial?: string;
   pipeSizeInches?: number;
   pipeType?: string;
@@ -1154,8 +1161,7 @@ export function formatStructureDescription(
   // diameter prefix.
   return joinStructureDescription([
     config.templateName ?? "Structure",
-    parts.rimInvert &&
-      rimInvertText(config.rimElevation, config.lowInvertElevation),
+    parts.rimInvert && rimInvertOrDepthText(config),
     parts.wallHeight && wallHeightText(config.wallHeightFeet),
     parts.pipes && formatPenetrationsSummary(config.penetrations),
     castingsByOthersNote(
@@ -1289,13 +1295,13 @@ export function mergeWorkbookLineItems(
   // Both workbooks (circular and rectangular) return the FULL set of
   // workbook-managed structure lines — each passes the other shape's lines
   // through untouched — so every configured structure line here is replaced
-  // by the incoming batch. A structure from a saved Quick Build sheet is
-  // never the workbooks' to manage: it stays as it is on the quote.
+  // by the incoming batch. A structure from the job's Quick Build is never
+  // the workbooks' to manage: it stays as it is on the quote.
   const nonWorkbookStructures = existingLineItems.filter(
     (line) =>
       line.type !== "CONFIGURABLE_STRUCTURE" ||
       (!line.structureConfig && !line.rectStructureConfig) ||
-      isSavedSheetLine(line),
+      isQuickBuildLine(line),
   );
   const merged = [
     ...nonWorkbookStructures,
@@ -1477,6 +1483,9 @@ export function parseStructureConfigJson(
       : {}),
     rimElevation: data.rimElevation,
     lowInvertElevation: data.lowInvertElevation,
+    ...(typeof data.depthFeet === "number" && data.depthFeet > 0
+      ? { depthFeet: data.depthFeet }
+      : {}),
     pipeMaterial:
       typeof data.pipeMaterial === "string" ? data.pipeMaterial : undefined,
     pipeSizeInches:
