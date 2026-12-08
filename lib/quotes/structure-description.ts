@@ -6,6 +6,7 @@
 //
 //   5'Ø Storm MH, Rim 33.15, Inv 28.75, 2.5' Wall, 12" HDPE
 //   4'x2'-6" w/ Footing - 2' Sump (No Top Slab), Rim 33.10, Inv 29.55, 4.5' Wall, (2) 12" HDPE
+//   5'Ø Storm MH, 6.50' Deep, 2.5' Wall, 12" HDPE   (priced from a depth)
 //
 // Each quote says which of the parts its structure lines show (the check
 // boxes above the quote's lines). What the price covers always prints: the
@@ -85,6 +86,28 @@ export function joinStructureDescription(
 /** "Rim 33.15, Inv 28.75": elevations carry no foot mark. */
 export function rimInvertText(rim: number, lowInvert: number): string {
   return `Rim ${rim.toFixed(2)}, Inv ${lowInvert.toFixed(2)}`;
+}
+
+/**
+ * "6.50' Deep": a structure priced from its depth (Quote by Depth) has no
+ * rim or invert to print yet, so the depth stands where they would.
+ */
+export function depthText(depthFeet: number): string {
+  return `${depthFeet.toFixed(2)}' Deep`;
+}
+
+/**
+ * The rim and invert part of a description: the depth for a structure priced
+ * from one, the rim and low invert otherwise.
+ */
+export function rimInvertOrDepthText(config: {
+  rimElevation: number;
+  lowInvertElevation: number;
+  depthFeet?: number | null;
+}): string {
+  return config.depthFeet != null
+    ? depthText(config.depthFeet)
+    : rimInvertText(config.rimElevation, config.lowInvertElevation);
 }
 
 /** "4.5' Wall", or nothing when the wall was never worked out. */

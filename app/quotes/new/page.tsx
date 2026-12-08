@@ -19,6 +19,7 @@ import { requireAuth } from "@/lib/auth/session";
 import { withDatabaseRetry } from "@/lib/prisma";
 import { jobQuickBuildLinks } from "@/lib/quotes/quick-build-links";
 import { quoteFromSheetsNotes } from "@/lib/quotes/quote-from-sheets";
+import { loadQuoteLinesForQuickBuild } from "@/lib/quotes/quote-from-quick-build-load";
 import { loadQuoteLinesFromJobSheets } from "@/lib/quotes/quote-from-sheets-load";
 
 type NewQuotePageProps = {
@@ -31,13 +32,20 @@ type NewQuotePageProps = {
      * the sheets to take, comma-separated (see quoteFromSheetsHref).
      */
     fromSheets?: string;
+    /**
+     * Start from everything the job's Quick Build has for a quote: its saved
+     * sheets and the structures marked For Quote in its grid (see
+     * quoteFromQuickBuildHref).
+     */
+    fromQuickBuild?: string;
   }>;
 };
 
 export default async function NewQuotePage({
   searchParams,
 }: NewQuotePageProps) {
-  const { jobId, customerId, bidderId, fromSheets } = await searchParams;
+  const { jobId, customerId, bidderId, fromSheets, fromQuickBuild } =
+    await searchParams;
   const user = await requireAuth();
   const appSettings = await getAppSettings();
   const defaultExpiration = defaultQuoteExpirationDate(
@@ -86,17 +94,26 @@ export default async function NewQuotePage({
           .map((id) => id.trim())
           .filter(Boolean)
       : [];
+  const startPriceListId =
+    priceLists.find((list) => list.isDefault)?.id ?? priceLists[0]?.id ?? null;
+  const fillFromQuickBuild = Boolean(fromQuickBuild) && !fromSheets;
   const sheetLines =
-    fromSheets &&
+    (fromSheets || fillFromQuickBuild) &&
     initialJob &&
     (await hasPermission(user, AppPermission.QUOTES_MANAGE))
-      ? await loadQuoteLinesFromJobSheets(
-          initialJob.id,
-          sheetIds.length > 0 ? sheetIds : null,
-          priceLists.find((list) => list.isDefault)?.id ??
-            priceLists[0]?.id ??
-            null,
-        )
+      ? fillFromQuickBuild
+        ? // Quick Build → Ready for Quote → Start Quote: the saved sheets
+          // and the structures marked For Quote in the grid.
+          await loadQuoteLinesForQuickBuild(
+            initialJob.id,
+            { sheetIds: null, gridNumbers: "all" },
+            startPriceListId,
+          )
+        : await loadQuoteLinesFromJobSheets(
+            initialJob.id,
+            sheetIds.length > 0 ? sheetIds : null,
+            startPriceListId,
+          )
       : null;
 
   // Arriving from a job's Quick Build, Quotes or Bidding tab, the back button
@@ -104,7 +121,9 @@ export default async function NewQuotePage({
   const backTarget = initialJob
     ? sheetLines
       ? {
-          href: jobQuickBuildLinks(initialJob.id).edit(initialJob.id, sheetIds),
+          href: fillFromQuickBuild
+            ? jobQuickBuildLinks(initialJob.id).start
+            : jobQuickBuildLinks(initialJob.id).edit(initialJob.id, sheetIds),
           label: `Back to Job ${initialJob.jobNumber}`,
         }
       : {

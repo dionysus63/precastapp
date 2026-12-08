@@ -22,9 +22,9 @@ import { quoteLineItemTypeLabels } from "@/lib/quotes/constants";
 import {
   ALL_STRUCTURE_DESCRIPTION_PARTS,
   countedPipesText,
+  rimInvertOrDepthText,
   joinStructureDescription,
   nameCarriesRectSize,
-  rimInvertText,
   shortRectSize,
   wallHeightText,
   type StructureDescriptionParts,
@@ -92,6 +92,8 @@ export type RectQuoteStructureConfig = {
   extraCastings?: ExtraCasting[];
   rimElevation: number;
   lowInvertElevation: number;
+  /** See QuoteStructureConfig.depthFeet. */
+  depthFeet?: number;
   hasTopSlab: boolean;
   hasBaseSlab: boolean;
   baseAttached: boolean;
@@ -815,8 +817,7 @@ export function formatRectStructureDescription(
           : "Open Top + Bottom";
   return joinStructureDescription([
     `${size}${templateName} (${slabs})`,
-    parts.rimInvert &&
-      rimInvertText(config.rimElevation, config.lowInvertElevation),
+    parts.rimInvert && rimInvertOrDepthText(config),
     parts.wallHeight && wallHeightText(config.wallHeightFeet),
     parts.pipes &&
       countedPipesText(
@@ -1140,6 +1141,9 @@ export function parseRectStructureConfigJson(
       typeof data.lowInvertElevation === "number"
         ? data.lowInvertElevation
         : data.rimElevation,
+    ...(typeof data.depthFeet === "number" && data.depthFeet > 0
+      ? { depthFeet: data.depthFeet }
+      : {}),
     hasTopSlab: data.hasTopSlab !== false,
     hasBaseSlab: data.hasBaseSlab !== false,
     baseAttached: data.baseAttached !== false,

@@ -961,7 +961,11 @@ export function computeCircularOneOffRow(
         options,
         "QUOTE",
       );
-      const quotedConfig = quoted.structureConfig;
+      // The depth rides on the calculation, so a quote line made from it
+      // says "6.50' Deep" where a rim and an invert would stand.
+      const quotedConfig = quoted.structureConfig
+        ? { ...quoted.structureConfig, depthFeet: input.depth }
+        : null;
       const priced =
         quotedConfig != null &&
         !quotedConfig.errorMessage &&
@@ -1106,7 +1110,9 @@ export function computeRectOneOffRow(
       options,
       "QUOTE",
     );
-    const quotedConfig = quoted.config;
+    const quotedConfig = quoted.config
+      ? { ...quoted.config, depthFeet: depthInput.depth }
+      : null;
     const priced =
       quotedConfig != null &&
       !quotedConfig.errorMessage &&

@@ -208,7 +208,7 @@ describe("sheets already on a quote", () => {
       "26-0042",
     );
     expect(notes.info).toBe(
-      "Filled from 1 structure saved in Quick Build on 26-0042, with its casting below. Nothing is saved until you save this quote.",
+      "Filled from 1 structure in Quick Build on 26-0042, with its casting below. Nothing is saved until you save this quote.",
     );
     expect(notes.warnings).toEqual([
       "No price was found for MH-1. That line is at $0.00: type the price in.",

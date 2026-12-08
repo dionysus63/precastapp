@@ -23,7 +23,7 @@ import {
 } from "@/lib/quotes/one-off-drill-sheets";
 import { joinNames } from "@/lib/quotes/quote-from-sheets";
 import type { RectQuoteStructureConfig } from "@/lib/quotes/rect-structure-workbook";
-import { isSavedSheetLine } from "@/lib/quotes/saved-sheet-line";
+import { isQuickBuildLine } from "@/lib/quotes/saved-sheet-line";
 import {
   createRowId,
   type QuoteStructureConfig,
@@ -37,7 +37,7 @@ import type { EditableQuoteLineItem } from "@/lib/quotes/types";
 export function isWorkbookStructureLine(line: EditableQuoteLineItem): boolean {
   return (
     line.type === "CONFIGURABLE_STRUCTURE" &&
-    !isSavedSheetLine(line) &&
+    !isQuickBuildLine(line) &&
     (line.structureConfig != null || line.rectStructureConfig != null)
   );
 }

@@ -96,3 +96,13 @@ export function quoteFromSheetsHref(jobId: string, sheetIds?: string[]): string 
     fromSheets: sheetIds?.length ? sheetIds.join(",") : "all",
   });
 }
+
+/**
+ * The New Quote page, filled from everything the job's Quick Build has for
+ * a quote: its saved drill sheets and the structures marked For Quote in its
+ * grid (the structures, then their castings). The Start Quote link beside
+ * Ready for Quote.
+ */
+export function quoteFromQuickBuildHref(jobId: string): string {
+  return withQuery("/quotes/new", { jobId, fromQuickBuild: "all" });
+}

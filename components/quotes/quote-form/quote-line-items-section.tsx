@@ -8,6 +8,7 @@ import {
 } from "@/components/quotes/quote-line-items-table";
 import type { PipeQuoteProductType } from "@/lib/pipe-quote-utils";
 import type { AddLineModalType } from "@/components/quotes/quote-form/quote-form-utils";
+import { isDepthEstimateLine } from "@/lib/quotes/saved-sheet-line";
 
 type AddButton = {
   label: string;
@@ -39,7 +40,7 @@ function AddButtonRow({
       >
         {buttons.map((button) => (
           <button
-            key={button.label}
+            key={button.label.replace(/ \(\d+\)$/, "")}
             type="button"
             onClick={button.onClick}
             title={button.hint}
@@ -62,9 +63,8 @@ export function QuoteLineItemsSection({
   onOpenAddModal,
   onOpenRingBuilder,
   onOpenPipeModal,
-  onOpenQuickBuild,
-  savedSheetCount,
-  onOpenSavedSheets,
+  quickBuildCount,
+  onOpenQuickBuildPicker,
   onAddCategoryLine,
   onAddNoteLine,
   onAddPageBreakLine,
@@ -80,11 +80,12 @@ export function QuoteLineItemsSection({
   onOpenAddModal: (type: AddLineModalType) => void;
   onOpenRingBuilder: () => void;
   onOpenPipeModal: (type: PipeQuoteProductType) => void;
-  /** Opens the job's Quick Build on top of the form. */
-  onOpenQuickBuild: () => void;
-  /** Saved Quick Build sheets of the job that are not on this quote yet. */
-  savedSheetCount: number;
-  onOpenSavedSheets: () => void;
+  /**
+   * What the job's Quick Build offers that is not on this quote yet: its
+   * saved drill sheets and the structures marked For Quote in its grid.
+   */
+  quickBuildCount: number;
+  onOpenQuickBuildPicker: () => void;
   onAddCategoryLine: () => void;
   onAddNoteLine: () => void;
   onAddPageBreakLine: () => void;
@@ -122,20 +123,11 @@ export function QuoteLineItemsSection({
   ];
   const structures: AddButton[] = [
     {
-      label: "Quick Build",
-      hint: "Build structures in the job's Quick Build grid beside the live drill sheet. Their drill sheets are saved on the job and they come back here as lines, with their castings.",
-      onClick: onOpenQuickBuild,
+      // Always there, also at (0): it says where structures come from.
+      label: `Add from Quick Build (${quickBuildCount})`,
+      hint: "Pick from this job's Quick Build: the structures marked For Quote there, and its saved drill sheets. The ones you tick come in as structure lines, with their castings. Structures are built on the job's Quick Build tab.",
+      onClick: onOpenQuickBuildPicker,
     },
-    // Only when the job has saved sheets this quote does not carry yet.
-    ...(savedSheetCount > 0
-      ? [
-          {
-            label: `Add Saved Sheets (${savedSheetCount})`,
-            hint: "Pick from the Quick Build sheets already saved on this job. The ones you tick come in as structure lines, with their castings.",
-            onClick: onOpenSavedSheets,
-          },
-        ]
-      : []),
     {
       label: "Custom Structure",
       hint: "A one-off structure with its own details, cut sheets and submittals.",
@@ -159,6 +151,12 @@ export function QuoteLineItemsSection({
       onClick: onAddPageBreakLine,
     },
   ];
+
+  const structureCount = lineItems.filter(
+    (line) =>
+      line.type === "CONFIGURABLE_STRUCTURE" || line.type === "CUSTOM_STRUCTURE",
+  ).length;
+  const estimateCount = lineItems.filter(isDepthEstimateLine).length;
 
   return (
     <SectionCard
@@ -186,6 +184,15 @@ export function QuoteLineItemsSection({
           onMoveLineTo={onMoveLineTo}
           onEditStructureLine={onEditStructureLine}
         />
+
+        {estimateCount > 0 ? (
+          <p data-estimate-count className="text-2xs text-sky-900">
+            {estimateCount} of {structureCount} structure
+            {structureCount === 1 ? " is an estimate" : "s are estimates"},
+            priced from a depth and a pipe count. The Estimate tag shows only
+            on this screen, not on the customer&apos;s PDF.
+          </p>
+        ) : null}
       </div>
     </SectionCard>
   );

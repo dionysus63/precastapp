@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { saveJobQuickBuild } from "@/app/quotes/job-quick-build-actions";
@@ -28,7 +29,10 @@ import {
   withoutCreatedStructures,
   type JobQuickBuildSaved,
 } from "@/lib/quotes/job-quick-build";
-import { jobQuickBuildLinks } from "@/lib/quotes/quick-build-links";
+import {
+  jobQuickBuildLinks,
+  quoteFromQuickBuildHref,
+} from "@/lib/quotes/quick-build-links";
 import {
   serializeOneOffDraftState,
   type OneOffDraftState,
@@ -984,12 +988,22 @@ export function OneOffDrillSheets({
       ) : null}
 
       {keepsOnJob && readyNote && !isDirty ? (
-        <p
+        <div
           data-quick-build-ready-note
-          className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-900"
+          className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-900"
         >
-          {readyNote}
-        </p>
+          <p className="min-w-0 flex-1">
+            {readyNote} To put them on a quote, start one here, or open a
+            quote of this job and use Add from Quick Build.
+          </p>
+          <Link
+            href={quoteFromQuickBuildHref(job.id)}
+            data-quick-build-start-quote
+            className="shrink-0 rounded-lg btn-main px-3 py-1.5 text-xs font-semibold"
+          >
+            Start Quote
+          </Link>
+        </div>
       ) : null}
     </div>
   );

@@ -204,7 +204,7 @@ export function sheetToQuoteLine(
  * across every sheet, in the order the castings first appear.
  */
 export function castingLinesForSheets(
-  sheets: SheetForQuote[],
+  sheets: Pick<SheetForQuote, "castings" | "quantity">[],
   castingProducts: QuoteFromSheetsOptions["castingProducts"],
 ): EditableQuoteLineItem[] {
   const groups = new Map<
@@ -339,8 +339,8 @@ export function quoteFromSheetsNotes(
   const structures = `${result.structureCount} structure${result.structureCount === 1 ? "" : "s"}`;
   const info =
     result.structureCount > 0
-      ? `Filled from ${structures} saved in Quick Build on ${jobNumber}, with ${result.structureCount === 1 ? "its casting" : "their castings"} below. Nothing is saved until you save this quote.`
-      : `No saved Quick Build sheets on ${jobNumber} were left to quote.`;
+      ? `Filled from ${structures} in Quick Build on ${jobNumber}, with ${result.structureCount === 1 ? "its casting" : "their castings"} below. Nothing is saved until you save this quote.`
+      : `Nothing in Quick Build on ${jobNumber} was left to quote.`;
   const warnings: string[] = [];
   if (result.unpriced.length > 0) {
     warnings.push(
