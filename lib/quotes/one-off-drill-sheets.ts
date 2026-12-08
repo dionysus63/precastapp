@@ -155,6 +155,17 @@ export type OneOffRow = {
   /** Default pipe size, likewise. */
   pipeSize: string;
   rimElevation: string;
+  /**
+   * Quote by Depth: how deep the structure is, rim down to the lowest
+   * invert, for a structure whose rim and inverts are not known yet. It
+   * only counts while no invert is typed. Unset or blank = not used.
+   */
+  depthFeet?: string;
+  /**
+   * Quote by Depth: how many pipes the structure takes. They are the pipes
+   * on the first inlets (A, B, C…), each at its own type and size.
+   */
+  pipeCount?: string;
   /** Always `openingCount` long so every row lines up with the grid columns. */
   openings: OneOffOpeningCell[];
   /**
@@ -199,6 +210,12 @@ export type OneOffRowResult = {
   brickFeet?: number | null;
   status: string;
   ready: boolean;
+  /**
+   * Priced from a depth and a pipe count (Quote by Depth): there is a price
+   * for a quote, but no drill sheet until the rim and inverts are typed.
+   * Never set together with `ready`.
+   */
+  estimate?: boolean;
   config: QuoteStructureConfig | RectQuoteStructureConfig | null;
   /**
    * The structure's price from the price list, the same number a quote line
@@ -696,6 +713,7 @@ export function buildRowsFromSetup(
 function rowHasTypedValues(row: OneOffRow): boolean {
   return (
     row.rimElevation.trim() !== "" ||
+    rowHasDepthEntry(row) ||
     row.openings.some((cell) => cell.invert.trim() !== "")
   );
 }
@@ -719,7 +737,7 @@ export function removeStructureQuestion(
   return {
     title: `Remove ${name}?`,
     message: rowHasTypedValues(row)
-      ? `The rim and inverts typed for ${name} go with it. Undo under the grid brings it back.`
+      ? `The numbers typed for ${name} go with it. Undo under the grid brings it back.`
       : `Nothing is typed for ${name} yet. Its column is taken out of the grid.`,
     confirmLabel: `Remove ${name}`,
     cancelLabel: "Keep It",
@@ -746,6 +764,111 @@ export function resizeRowOpenings(
 // ---------------------------------------------------------------------------
 // Row → calculated drill sheet
 // ---------------------------------------------------------------------------
+
+/** Something is typed in the structure's Depth or Pipes cell. */
+export function rowHasDepthEntry(row: OneOffRow): boolean {
+  return (
+    (row.depthFeet ?? "").trim() !== "" || (row.pipeCount ?? "").trim() !== ""
+  );
+}
+
+/**
+ * The structure is priced from its depth and pipe count: something is typed
+ * there and no invert is. Once an invert is typed the rim and inverts take
+ * over and the depth is left alone.
+ */
+export function rowQuotesByDepth(row: OneOffRow): boolean {
+  return (
+    rowHasDepthEntry(row) &&
+    row.openings.every((cell) => cell.invert.trim() === "")
+  );
+}
+
+/** The most pipes any structure asks for in its Pipes cell (0 when none). */
+export function largestPipeCount(rows: OneOffRow[]): number {
+  let largest = 0;
+  for (const row of rows) {
+    const count = Number((row.pipeCount ?? "").trim());
+    if (Number.isInteger(count) && count > largest) {
+      largest = count;
+    }
+  }
+  return largest;
+}
+
+type DepthQuoteInput =
+  | { error: string }
+  | {
+      depth: number;
+      /** The counted pipes, grouped by kind for the price. */
+      pipes: { id: string; pipeMaterial: string; pipeSizeInches: string; qty: string }[];
+    };
+
+/**
+ * Reads a structure's Depth and Pipes cells. The pipes are the ones on its
+ * first inlets, each at the type and size its own row shows.
+ */
+function depthQuoteInput(row: OneOffRow): DepthQuoteInput {
+  const depthText = (row.depthFeet ?? "").trim();
+  if (depthText === "") {
+    return { error: "Enter a depth" };
+  }
+  const depth = Number(depthText);
+  if (!Number.isFinite(depth) || depth <= 0) {
+    return { error: "Depth must be a number above 0" };
+  }
+  const countText = (row.pipeCount ?? "").trim();
+  if (countText === "") {
+    return { error: "Enter how many pipes" };
+  }
+  const count = Number(countText);
+  if (!Number.isInteger(count) || count < 1) {
+    return { error: "Pipes must be a whole number, 1 or more" };
+  }
+  if (count > row.openings.length) {
+    return {
+      error:
+        row.openings.length >= ONE_OFF_MAX_OPENINGS
+          ? `A structure takes ${ONE_OFF_MAX_OPENINGS} pipes at most`
+          : `Add openings: Pipes is ${count} and there are ${row.openings.length}`,
+    };
+  }
+  const counted = row.openings
+    .slice(0, count)
+    .map((cell, index) => ({ index, pipe: openingPipe(row, cell) }));
+  const missingPipe = missingPipeStatus(counted);
+  if (missingPipe) {
+    return { error: missingPipe };
+  }
+  const groups = new Map<
+    string,
+    { id: string; pipeMaterial: string; pipeSizeInches: string; qty: number }
+  >();
+  for (const { index, pipe } of counted) {
+    const key = `${pipe.pipeType}|${pipe.pipeSize}`;
+    const group = groups.get(key);
+    if (group) {
+      group.qty += 1;
+    } else {
+      groups.set(key, {
+        id: `${row.id}-pipe-${index}`,
+        pipeMaterial: pipe.pipeType,
+        pipeSizeInches: pipe.pipeSize,
+        qty: 1,
+      });
+    }
+  }
+  return {
+    depth,
+    pipes: [...groups.values()].map((group) => ({
+      ...group,
+      qty: String(group.qty),
+    })),
+  };
+}
+
+/** What Status says for a structure priced from a depth and a pipe count. */
+export const DEPTH_QUOTE_STATUS = "Estimate";
 
 /** Inlets with an invert typed in, each with the pipe it will use. */
 function filledOpenings(row: OneOffRow) {
@@ -811,6 +934,44 @@ export function computeCircularOneOffRow(
     return notReady("Select a casting");
   }
   if (openings.length === 0) {
+    if (rowHasDepthEntry(row)) {
+      // Quote by Depth: no rim or inverts yet, so the wall comes from the
+      // depth (as a rim that far above an invert of 0) and each counted
+      // pipe is priced with the boot for its own size.
+      const input = depthQuoteInput(row);
+      if ("error" in input) {
+        return notReady(input.error);
+      }
+      const quoted = computeWorkbookRowPrice(
+        {
+          ...workbookRow,
+          rimElevation: String(input.depth),
+          lowInvertElevation: "0",
+          pipeMaterial: input.pipes[0].pipeMaterial,
+          pipeSizeInches: input.pipes[0].pipeSizeInches,
+          penetrations: input.pipes,
+          openings: [],
+        },
+        options,
+        "QUOTE",
+      );
+      const quotedConfig = quoted.structureConfig;
+      const priced =
+        quotedConfig != null &&
+        !quotedConfig.errorMessage &&
+        quoted.unitPrice != null;
+      return {
+        wallHeightFeet: quoted.wallHeightFeet,
+        brickFeet: quoted.drillSheetResult?.brickFeet ?? null,
+        status: priced
+          ? firstWarningOr(quotedConfig, DEPTH_QUOTE_STATUS)
+          : quoted.status,
+        ready: false,
+        estimate: priced,
+        config: quotedConfig,
+        unitPrice: priced ? quoted.unitPrice : null,
+      };
+    }
     return notReady(
       row.rimElevation.trim() ? "Enter at least one invert" : "Enter rim and inverts",
     );
@@ -852,7 +1013,12 @@ export function computeRectOneOffRow(
   }
 
   const filled = filledOpenings(row);
-  if (filled.length === 0) {
+  const depthInput =
+    filled.length === 0 && rowHasDepthEntry(row) ? depthQuoteInput(row) : null;
+  if (depthInput && "error" in depthInput) {
+    return notReady(depthInput.error);
+  }
+  if (filled.length === 0 && !depthInput) {
     return notReady(
       row.rimElevation.trim() ? "Enter at least one invert" : "Enter rim and inverts",
     );
@@ -919,6 +1085,37 @@ export function computeRectOneOffRow(
     status: "",
     config: null,
   };
+
+  if (depthInput) {
+    // Quote by Depth: walls and slabs from the depth (as a rim that far
+    // above an invert of 0); the counted pipes ride along as the pipe list.
+    const { row: quoted } = computeRectWorkbookRowDetail(
+      {
+        ...workbookRow,
+        rimElevation: String(depthInput.depth),
+        lowInvertElevation: "0",
+        penetrations: depthInput.pipes,
+        openings: [],
+      },
+      options,
+      "QUOTE",
+    );
+    const quotedConfig = quoted.config;
+    const priced =
+      quotedConfig != null &&
+      !quotedConfig.errorMessage &&
+      quoted.unitPrice != null;
+    return {
+      wallHeightFeet: quoted.wallHeightFeet,
+      status: priced
+        ? firstWarningOr(quotedConfig, DEPTH_QUOTE_STATUS)
+        : quoted.status,
+      ready: false,
+      estimate: priced,
+      config: quotedConfig,
+      unitPrice: priced ? quoted.unitPrice : null,
+    };
+  }
 
   const { row: computed, result: rectSheet } = computeRectWorkbookRowDetail(
     workbookRow,

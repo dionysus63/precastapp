@@ -224,6 +224,13 @@ export function parseOneOffRow(
   if (stepsPosition) {
     row.stepsPosition = stepsPosition;
   }
+  // Quote by Depth: only kept when something was typed there.
+  if (str(value.depthFeet).trim() !== "") {
+    row.depthFeet = str(value.depthFeet);
+  }
+  if (str(value.pipeCount).trim() !== "") {
+    row.pipeCount = str(value.pipeCount);
+  }
   if (typeof value.insideLengthFeet === "string") {
     row.insideLengthFeet = value.insideLengthFeet;
   }

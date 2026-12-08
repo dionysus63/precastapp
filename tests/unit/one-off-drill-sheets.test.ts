@@ -19,16 +19,22 @@ import {
   setOpeningSpecial,
   setOpeningWall,
   type OneOffCircularOptions,
+  type OneOffRow,
   type OneOffRectOptions,
   type OneOffSetup,
   createRowFromSetup,
   removeStructureQuestion,
+  DEPTH_QUOTE_STATUS,
+  largestPipeCount,
+  rowHasDepthEntry,
+  rowQuotesByDepth,
 } from "@/lib/quotes/one-off-drill-sheets";
 import type { RectSheetFormValues } from "@/components/drill-sheets/rect-sheet-form";
 import type { DrillSheetFormValues } from "@/lib/drill-sheet-detail";
 import {
   parseStructureConfigJson,
   templateDiameterFeet,
+  type QuoteStructureConfig,
 } from "@/lib/quotes/structure-workbook";
 import { parseRectStructureConfigJson } from "@/lib/quotes/rect-structure-workbook";
 
@@ -1218,7 +1224,7 @@ describe("the question before a structure is removed", () => {
     const typed = { ...blank, rimElevation: "100.00" };
     expect(removeStructureQuestion(typed, 2)).toEqual({
       title: "Remove MH-3?",
-      message: "The rim and inverts typed for MH-3 go with it. Undo under the grid brings it back.",
+      message: "The numbers typed for MH-3 go with it. Undo under the grid brings it back.",
       confirmLabel: "Remove MH-3",
       cancelLabel: "Keep It",
       variant: "danger",
@@ -1236,6 +1242,158 @@ describe("the question before a structure is removed", () => {
     );
     expect(removeStructureQuestion({ ...blank, structureNumber: " " }, 4).title).toBe(
       "Remove structure 5?",
+    );
+  });
+});
+
+describe("Quote by Depth", () => {
+  function circularRow(patch: Partial<OneOffRow> = {}): OneOffRow {
+    const [row] = buildRowsFromSetup(filledSetup({ quantity: "1" }), 2);
+    return { ...row, ...patch };
+  }
+
+  it("prices a circular structure from a depth and a pipe count", () => {
+    const row = circularRow({ depthFeet: "8", pipeCount: "2" });
+    expect(rowQuotesByDepth(row)).toBe(true);
+    const result = computeCircularOneOffRow(row, circularOptions);
+    expect(result.ready).toBe(false);
+    expect(result.estimate).toBe(true);
+    expect(result.status).toBe(DEPTH_QUOTE_STATUS);
+    expect(result.wallHeightFeet).toBeGreaterThan(0);
+    const config = result.config as QuoteStructureConfig;
+    expect(config.detailLevel).toBe("QUOTE");
+    // Two 8" PVC pipes, a $50 boot each.
+    expect(config.bootsPrice).toBe(100);
+    expect(config.penetrations).toEqual([
+      { pipeMaterial: "PVC SDR35", pipeSizeInches: 8, qty: 2 },
+    ]);
+    expect(result.unitPrice).toBe(config.totalPrice);
+    // No drill sheet to preview until the rim and inverts are typed.
+    expect(result.circularSheet ?? null).toBeNull();
+
+    // The same wall as a rim that far above its lowest invert.
+    const full = circularRow({ rimElevation: "8" });
+    full.openings[0].invert = "0";
+    full.openings[1] = { ...full.openings[1], invert: "0", angle: "180" };
+    const fullResult = computeCircularOneOffRow(full, circularOptions);
+    expect(fullResult.ready).toBe(true);
+    expect(result.wallHeightFeet).toBe(fullResult.wallHeightFeet);
+    expect(result.unitPrice).toBe(fullResult.unitPrice);
+  });
+
+  it("gives each counted pipe the boot for its own size", () => {
+    const row = circularRow({ depthFeet: "8", pipeCount: "2" });
+    row.openings[0] = { ...row.openings[0], pipeSize: "12" };
+    const config = computeCircularOneOffRow(row, circularOptions)
+      .config as QuoteStructureConfig;
+    // One 12" at $70 and one 8" at $50.
+    expect(config.bootsPrice).toBe(120);
+    expect(config.penetrations).toEqual([
+      { pipeMaterial: "PVC SDR35", pipeSizeInches: 12, qty: 1 },
+      { pipeMaterial: "PVC SDR35", pipeSizeInches: 8, qty: 1 },
+    ]);
+
+    // Only the first pipe counts when Pipes is 1.
+    const one = computeCircularOneOffRow(
+      { ...row, pipeCount: "1" },
+      circularOptions,
+    ).config as QuoteStructureConfig;
+    expect(one.bootsPrice).toBe(70);
+  });
+
+  it("says what is missing instead of pricing", () => {
+    const status = (patch: Partial<OneOffRow>) =>
+      computeCircularOneOffRow(circularRow(patch), circularOptions);
+    expect(status({ pipeCount: "2" }).status).toBe("Enter a depth");
+    expect(status({ depthFeet: "8" }).status).toBe("Enter how many pipes");
+    expect(status({ depthFeet: "-2", pipeCount: "1" }).status).toBe(
+      "Depth must be a number above 0",
+    );
+    expect(status({ depthFeet: "8", pipeCount: "1.5" }).status).toBe(
+      "Pipes must be a whole number, 1 or more",
+    );
+    const tooMany = status({ depthFeet: "8", pipeCount: "3" });
+    expect(tooMany.status).toBe("Add openings: Pipes is 3 and there are 2");
+    expect(tooMany.estimate ?? false).toBe(false);
+    expect(tooMany.unitPrice ?? null).toBeNull();
+    // With nothing in Depth or Pipes the row reads as before.
+    expect(status({}).status).toBe("Enter rim and inverts");
+  });
+
+  it("lets the rim and inverts take over once an invert is typed", () => {
+    const row = circularRow({
+      depthFeet: "8",
+      pipeCount: "2",
+      rimElevation: "100",
+    });
+    row.openings[0].invert = "92";
+    expect(rowHasDepthEntry(row)).toBe(true);
+    expect(rowQuotesByDepth(row)).toBe(false);
+    const result = computeCircularOneOffRow(row, circularOptions);
+    expect(result.ready).toBe(true);
+    expect(result.estimate ?? false).toBe(false);
+    expect((result.config as QuoteStructureConfig).detailLevel).toBe(
+      "DRILL_SHEET",
+    );
+  });
+
+  it("prices a rectangular structure from its depth", () => {
+    const [row] = buildRowsFromSetup(
+      {
+        ...createEmptySetup("RECTANGULAR"),
+        templateId: "tpl-cb",
+        castingProductId: "cast-grate",
+        pipeType: "RCP",
+        pipeSize: "15",
+        quantity: "1",
+      },
+      2,
+    );
+    const result = computeRectOneOffRow(
+      { ...row, depthFeet: "6", pipeCount: "2" },
+      rectOptions,
+    );
+    expect(result.ready).toBe(false);
+    expect(result.estimate).toBe(true);
+    expect(result.status).toBe(DEPTH_QUOTE_STATUS);
+    expect(result.unitPrice).toBeGreaterThan(400);
+    expect(result.rectSheet ?? null).toBeNull();
+    const config = result.config as { detailLevel: string; penetrations?: unknown };
+    expect(config.detailLevel).toBe("QUOTE");
+    expect(config.penetrations).toEqual([
+      { pipeMaterial: "RCP", pipeSizeInches: 15, qty: 2 },
+    ]);
+
+    // The same price as a rim that far above one invert.
+    const full = { ...row, rimElevation: "6" };
+    full.openings = full.openings.map((cell, index) =>
+      index === 0 ? { ...cell, invert: "0" } : cell,
+    );
+    expect(result.unitPrice).toBe(
+      computeRectOneOffRow(full, rectOptions).unitPrice,
+    );
+
+    expect(
+      computeRectOneOffRow({ ...row, depthFeet: "6" }, rectOptions).status,
+    ).toBe("Enter how many pipes");
+  });
+
+  it("finds the largest pipe count, for bringing openings out", () => {
+    expect(largestPipeCount([circularRow(), circularRow()])).toBe(0);
+    expect(
+      largestPipeCount([
+        circularRow({ pipeCount: "2" }),
+        circularRow({ pipeCount: "4" }),
+        circularRow({ pipeCount: "x" }),
+        circularRow({ pipeCount: "2.5" }),
+      ]),
+    ).toBe(4);
+  });
+
+  it("counts a typed depth as typed numbers when a structure is removed", () => {
+    const row = circularRow({ depthFeet: "8", structureNumber: "MH-9" });
+    expect(removeStructureQuestion(row, 0).message).toBe(
+      "The numbers typed for MH-9 go with it. Undo under the grid brings it back.",
     );
   });
 });

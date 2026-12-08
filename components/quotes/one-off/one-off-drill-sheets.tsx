@@ -462,6 +462,10 @@ export function OneOffDrillSheets({
   const readyCount =
     circularResults.filter((entry) => entry.ready).length +
     rectResults.filter((entry) => entry.ready).length;
+  /** Priced from a depth and a pipe count: no drill sheet to make yet. */
+  const estimateCount =
+    circularResults.filter((entry) => entry.estimate).length +
+    rectResults.filter((entry) => entry.estimate).length;
   const circularBuilt = !usesCircular || circular.rows != null;
   const rectBuilt = !usesRect || rect.rows != null;
   const allBuilt = circularBuilt && rectBuilt;
@@ -857,7 +861,9 @@ export function OneOffDrillSheets({
         : duplicateNumbers.size > 0
           ? "Fix the structure numbers marked in red."
           : readyCount < totalRows
-            ? `${totalRows - readyCount} row${totalRows - readyCount === 1 ? " is" : "s are"} not ready yet (see Status).`
+            ? estimateCount === totalRows - readyCount
+              ? `${estimateCount} ${estimateCount === 1 ? "structure is" : "structures are"} priced from a depth. Type ${estimateCount === 1 ? "its" : "their"} rim and inverts to make ${estimateCount === 1 ? "its drill sheet" : "the drill sheets"}.`
+              : `${totalRows - readyCount} row${totalRows - readyCount === 1 ? " is" : "s are"} not ready yet (see Status).`
             : jobChoice?.mode === "new"
               ? "A new job is created along with the sheets."
               : "Every row is ready.";

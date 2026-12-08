@@ -32,14 +32,17 @@ import {
 import {
   ONE_OFF_MAX_OPENINGS,
   ONE_OFF_MAX_ROWS,
+  DEPTH_QUOTE_STATUS,
   ONE_OFF_OPENING_SPECIALS,
   createRowFromSetup,
   isOpeningSpecial,
+  largestPipeCount,
   nextFreeStructureNumber,
   openingLetter,
   openingPipe,
   removeStructureQuestion,
   resizeRowOpenings,
+  rowHasDepthEntry,
   setOpeningPipeType,
   setOpeningSpecial,
   setOpeningWall,
@@ -135,6 +138,11 @@ type GridColumn = {
   groupLabel?: string;
   /** Long names (template, casting) wrap to two lines in the narrow cell. */
   wrap?: boolean;
+  /**
+   * A Quote by Depth row (Depth, Pipes). A block pasted from Excel passes
+   * over these unless the paste starts in one of them.
+   */
+  depthEntry?: boolean;
 };
 
 type OneOffGridProps = {
@@ -249,6 +257,13 @@ export function OneOffGrid({
   // The All column: put away until "Change All…" brings it out.
   const [allOpen, setAllOpen] = useState(false);
 
+  // Quote by Depth: the Depth and Pipes rows, put away until their button
+  // brings them out. They show by themselves while a structure uses them, so
+  // a typed depth is never hidden.
+  const [depthOpen, setDepthOpen] = useState(false);
+  const depthInUse = rows.some(rowHasDepthEntry);
+  const showDepthRows = !editMode && (depthOpen || depthInUse);
+
   // Every change made in the grid, so Undo can step back through them one at
   // a time. The list only holds while the grid shows what its last step left.
   const [undoSteps, setUndoSteps] = useState<GridUndoStep[]>([]);
@@ -266,6 +281,13 @@ export function OneOffGrid({
     const mergeKey = options?.mergeKey;
     const merge = mergeKey != null && typingKey.current === mergeKey;
     typingKey.current = mergeKey ?? null;
+    // A Pipes count past the openings showing brings the openings out.
+    let nextCount = options?.openingCount ?? openingCount;
+    const wanted = Math.min(ONE_OFF_MAX_OPENINGS, largestPipeCount(nextRows));
+    if (wanted > nextCount) {
+      nextCount = wanted;
+      nextRows = resizeRowOpenings(nextRows, wanted);
+    }
     setUndoSteps(
       addUndoStep(
         steps,
@@ -273,8 +295,8 @@ export function OneOffGrid({
         merge,
       ),
     );
-    if (options?.openingCount != null) {
-      onOpeningCountChange(options.openingCount);
+    if (nextCount !== openingCount) {
+      onOpeningCountChange(nextCount);
     }
     onRowsChange(nextRows);
   }
@@ -416,6 +438,49 @@ export function OneOffGrid({
         set: (row, value) => ({ ...row, rimElevation: value }),
       },
     );
+
+    // Quote by Depth: for a structure whose rim and inverts are not known
+    // yet. The pipes counted are the ones on its first inlets.
+    if (showDepthRows) {
+      const depthTitle = (row: OneOffRow, text: string) =>
+        row.openings.some((cell) => cell.invert.trim() !== "")
+          ? "Not used: this structure has inverts typed, so its rim and inverts set the price."
+          : text;
+      result.push(
+        {
+          key: "depth",
+          header: "Depth",
+          kind: "text",
+          numeric: true,
+          decimals: 2,
+          placeholder: "ft",
+          depthEntry: true,
+          get: (row) => row.depthFeet ?? "",
+          set: (row, value) => ({ ...row, depthFeet: value }),
+          titleFor: (row) =>
+            depthTitle(
+              row,
+              "How deep the structure is, rim down to the lowest invert, in feet. For a quote before the rim and inverts are known.",
+            ),
+        },
+        {
+          key: "pipes",
+          header: "Pipes",
+          kind: "text",
+          numeric: true,
+          decimals: 0,
+          placeholder: "#",
+          depthEntry: true,
+          get: (row) => row.pipeCount ?? "",
+          set: (row, value) => ({ ...row, pipeCount: value }),
+          titleFor: (row) =>
+            depthTitle(
+              row,
+              "How many pipes. They are the pipes on Inlet A, then B, then C, each at its own type and size.",
+            ),
+        },
+      );
+    }
 
     // Each inlet: invert, its own pipe (type and size), then angle (circular)
     // or wall (rect). Structures often take more than one kind of pipe.
@@ -678,6 +743,7 @@ export function OneOffGrid({
     movedInlets,
     widenMoveInlets,
     extraCastingSlots,
+    showDepthRows,
   ]);
 
   // Picking a special drops the cursor into its first cell (Widen's width,
@@ -975,8 +1041,13 @@ export function OneOffGrid({
       next.push(added);
     }
 
+    // A block laid out the usual way (casting, rim, inverts) passes over
+    // the Depth and Pipes rows, unless it is pasted into one of them.
+    const pasteColumns = columns[colIndex]?.depthEntry
+      ? columns.slice(colIndex)
+      : columns.slice(colIndex).filter((entry) => !entry.depthEntry);
     block.forEach((cells, fieldOffset) => {
-      const column = columns[colIndex + fieldOffset];
+      const column = pasteColumns[fieldOffset];
       if (!column) {
         return;
       }
@@ -1084,6 +1155,8 @@ export function OneOffGrid({
   const lastOpeningHasData = rows.some(
     (row) => (row.openings[openingCount - 1]?.invert ?? "").trim() !== "",
   );
+  /** A structure's Pipes count takes in the last opening, so it has to stay. */
+  const lastOpeningCounted = largestPipeCount(rows) >= openingCount;
 
   const tableWidth = `calc(${LABEL_COLUMN_WIDTH} + ${STRUCTURE_COLUMN_PX * (rows.length + (allOpen ? 1 : 0))}px)`;
   /** Rows that run the whole width: the label, the All column, the structures. */
@@ -1239,13 +1312,17 @@ export function OneOffGrid({
     const statusText = isDuplicate
       ? "Structure # is used twice or already on the job"
       : (result?.status ?? "");
-    const tone: "ok" | "warn" | "error" | "idle" = isDuplicate
+    const tone: "ok" | "warn" | "error" | "idle" | "estimate" = isDuplicate
       ? "error"
       : result?.ready
         ? statusText === "Ready"
           ? "ok"
           : "warn"
-        : "idle";
+        : result?.estimate
+          ? statusText === DEPTH_QUOTE_STATUS
+            ? "estimate"
+            : "warn"
+          : "idle";
     return {
       result,
       isDuplicate,
@@ -1274,11 +1351,15 @@ export function OneOffGrid({
           <button
             type="button"
             onClick={() => changeOpeningCount(openingCount - 1)}
-            disabled={openingCount <= 1 || lastOpeningHasData}
+            disabled={
+              openingCount <= 1 || lastOpeningHasData || lastOpeningCounted
+            }
             title={
               lastOpeningHasData
                 ? `Clear the Inv ${openingLetter(openingCount - 1)} row first`
-                : "Remove the last opening"
+                : lastOpeningCounted
+                  ? `A structure's Pipes count takes in Inlet ${openingLetter(openingCount - 1)}. Lower that count first.`
+                  : "Remove the last opening"
             }
             className="rounded btn-plain px-2 py-0.5 text-2xs font-semibold disabled:opacity-40"
           >
@@ -1308,11 +1389,44 @@ export function OneOffGrid({
           >
             {allOpen ? "Hide All Column" : "Change All…"}
           </button>
+          {editMode ? null : (
+            <button
+              type="button"
+              data-quick-build-quote-by-depth
+              aria-pressed={showDepthRows}
+              onClick={() => setDepthOpen(!showDepthRows)}
+              disabled={depthInUse}
+              title={
+                depthInUse
+                  ? "A structure has a depth or pipe count typed. Clear those cells to put the rows away."
+                  : showDepthRows
+                    ? "Put the Depth and Pipes rows away"
+                    : "Bring out Depth and Pipes rows, to price a structure before its rim and inverts are known"
+              }
+              className={`rounded px-2 py-0.5 text-2xs font-semibold disabled:cursor-not-allowed ${
+                showDepthRows ? selectedWithBorderClassName : "btn-plain"
+              }`}
+            >
+              {depthInUse
+                ? "Depth Rows In Use"
+                : showDepthRows
+                  ? "Hide Depth Rows"
+                  : "Quote by Depth…"}
+            </button>
+          )}
         </div>
         {allOpen ? (
           <span className="text-2xs text-slate-600">
             Pick or type a value in the <span className="font-semibold">All</span>{" "}
             column and it goes into every structure on that row.
+          </span>
+        ) : null}
+        {showDepthRows ? (
+          <span data-quick-build-depth-hint className="text-2xs text-slate-600">
+            No rim and inverts yet? Type a{" "}
+            <span className="font-semibold">Depth</span> and how many{" "}
+            <span className="font-semibold">Pipes</span>. The pipes are the
+            ones on Inlet A, then B, then C, each at its own type and size.
           </span>
         ) : null}
       </div>
@@ -1815,7 +1929,9 @@ export function OneOffGrid({
                       ? "bg-amber-500"
                       : tone === "error"
                         ? "bg-red-500"
-                        : "bg-slate-300";
+                        : tone === "estimate"
+                          ? "bg-sky-500"
+                          : "bg-slate-300";
                 const text =
                   tone === "ok"
                     ? "text-emerald-700"
@@ -1823,17 +1939,33 @@ export function OneOffGrid({
                       ? "text-amber-700"
                       : tone === "error"
                         ? "text-red-600"
-                        : "text-slate-500";
+                        : tone === "estimate"
+                          ? "text-sky-700"
+                          : "text-slate-500";
                 return (
                   <td
                     key={row.id}
                     onClick={() => onActiveRowChange?.(row.id)}
-                    title={statusText}
+                    title={
+                      tone === "estimate"
+                        ? "Priced from the depth and pipe count. Type the rim and inverts to make its drill sheet."
+                        : statusText
+                    }
                     className={`${structureCellClass(rowIndex)} h-8 px-1 ${text}`}
                   >
-                    <span className="flex items-center gap-1 overflow-hidden">
+                    <span
+                      className={`flex items-center overflow-hidden ${
+                        tone === "estimate" ? "gap-0.5" : "gap-1"
+                      }`}
+                    >
                       <span className={`h-2 w-2 shrink-0 rounded-full ${dot}`} />
-                      <span className="truncate text-2xs font-semibold">
+                      <span
+                        className={`truncate text-2xs font-semibold ${
+                          // "Estimate" is one letter too long for the 64px
+                          // column at the normal spacing.
+                          tone === "estimate" ? "tracking-tighter" : ""
+                        }`}
+                      >
                         {statusText || "—"}
                       </span>
                     </span>
