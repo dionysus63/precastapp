@@ -1,7 +1,12 @@
 import "server-only";
 
 import { withDatabaseRetry } from "@/lib/prisma";
+import { awaitingSheet } from "@/lib/quotes/awaiting-sheets";
 import { loadJobQuickBuild } from "@/lib/quotes/job-quick-build-load";
+import {
+  awaitingSheetSelect,
+  awaitingSheetSource,
+} from "@/lib/quotes/one-off-job";
 import {
   draftTemplateIds,
   loadOneOffOptions,
@@ -51,14 +56,18 @@ export async function loadGridStructuresForQuote(
     withDatabaseRetry((client) =>
       client.jobStructure.findMany({
         where: { jobId },
-        select: { structureNumber: true },
+        select: awaitingSheetSelect,
       }),
     ),
   ]);
   return gridStructuresForQuote(
     saved.state,
     { circular: options.circularOptions, rect: options.rectOptions },
-    jobStructures.map((structure) => structure.structureNumber ?? ""),
+    // A structure a won quote put on the job without its drill sheet is
+    // still the grid's own structure, so other quotes keep seeing it.
+    jobStructures
+      .filter((structure) => !awaitingSheet(awaitingSheetSource(structure)))
+      .map((structure) => structure.structureNumber ?? ""),
   );
 }
 

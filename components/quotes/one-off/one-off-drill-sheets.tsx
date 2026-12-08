@@ -23,6 +23,11 @@ import { useLeaveGuard } from "@/lib/hooks/use-leave-guard";
 import { useUnsavedChangesWarning } from "@/lib/hooks/use-unsaved-changes-warning";
 import { navigateAfterAction } from "@/lib/reload-after-action";
 import {
+  awaitingNumberKey,
+  awaitingSheetsSentences,
+  awaitingSheetsStatus,
+} from "@/lib/quotes/awaiting-sheets";
+import {
   isQuickBuildStarted,
   jobQuickBuildState,
   rowIsQuotable,
@@ -62,6 +67,7 @@ import {
   formatOneOffPrice,
   oneOffPriceTotals,
   type OneOffPrices,
+  type QuotedPrice,
 } from "@/lib/quotes/one-off-prices";
 import { selectedClassName, selectedMutedTextClassName } from "@/lib/selected-styles";
 
@@ -281,6 +287,8 @@ export function OneOffDrillSheets({
   const usesRect = shapeChoice === "RECTANGULAR" || shapeChoice === "BOTH";
 
   const jobNumbers = job.structureNumbers;
+  /** Structures of a won quote on the job without their drill sheets yet. */
+  const awaiting = useMemo(() => job.awaitingSheets ?? [], [job.awaitingSheets]);
   /** Contractor and project as the sheet header will print them. */
   const sheetHeader = {
     contractor: job.customerName,
@@ -305,7 +313,11 @@ export function OneOffDrillSheets({
     [rectOptions, rectRows],
   );
 
-  /** Numbers used twice in the grids, or already on the existing job. */
+  /**
+   * Numbers used twice in the grids, or already on the existing job. A
+   * structure a won quote put on the job without its drill sheet is not a
+   * clash: the grid's structure with that number is the one it waits for.
+   */
   const duplicateNumbers = useMemo(() => {
     const gridNumbers = [...circularRows, ...rectRows].map(
       (row) => row.structureNumber,
@@ -316,6 +328,9 @@ export function OneOffDrillSheets({
       ),
     );
     const onJob = new Set(jobNumbers.map((number) => number.trim().toLowerCase()));
+    for (const entry of awaiting) {
+      onJob.delete(awaitingNumberKey(entry.structureNumber));
+    }
     for (const number of gridNumbers) {
       const key = number.trim().toLowerCase();
       if (key && onJob.has(key)) {
@@ -323,7 +338,39 @@ export function OneOffDrillSheets({
       }
     }
     return keys;
-  }, [circularRows, jobNumbers, rectRows]);
+  }, [awaiting, circularRows, jobNumbers, rectRows]);
+
+  /** Where the won quote's waiting structures stand in the grids. */
+  const awaitingStatus = useMemo(
+    () =>
+      keepsOnJob
+        ? awaitingSheetsStatus(awaiting, [
+            ...circularRows.map((row, index) => ({
+              structureNumber: row.structureNumber,
+              ready: circularResults[index]?.ready === true,
+            })),
+            ...rectRows.map((row, index) => ({
+              structureNumber: row.structureNumber,
+              ready: rectResults[index]?.ready === true,
+            })),
+          ])
+        : null,
+    [awaiting, circularResults, circularRows, keepsOnJob, rectResults, rectRows],
+  );
+  /** The won quote's list price by structure number, for the Quoted $ row. */
+  const quotedPrices = useMemo(() => {
+    const byNumber: Record<string, QuotedPrice> = {};
+    for (const entry of awaiting) {
+      const key = awaitingNumberKey(entry.structureNumber);
+      if (entry.quotedPrice != null && !(key in byNumber)) {
+        byNumber[key] = {
+          amount: entry.quotedPrice,
+          quoteNumber: entry.quoteNumber,
+        };
+      }
+    }
+    return byNumber;
+  }, [awaiting]);
 
   const started = isQuickBuildStarted({ shapeChoice, circular, rect });
   const isDirty =
@@ -590,10 +637,20 @@ export function OneOffDrillSheets({
         if (count > 0) {
           setCircular(nextCircular);
           setRect(nextRect);
+          const createdKeys = new Set(createdNumbers.map(awaitingNumberKey));
           setJob((current) => ({
             ...current,
-            structureNumbers: [...current.structureNumbers, ...createdNumbers],
+            // A sheet handed to a won quote's structure keeps that number.
+            structureNumbers: [
+              ...current.structureNumbers.filter(
+                (number) => !createdKeys.has(awaitingNumberKey(number)),
+              ),
+              ...createdNumbers,
+            ],
             sheetCount: current.sheetCount + count,
+            awaitingSheets: (current.awaitingSheets ?? []).filter(
+              (entry) => !createdKeys.has(awaitingNumberKey(entry.structureNumber)),
+            ),
           }));
         }
 
@@ -627,7 +684,17 @@ export function OneOffDrillSheets({
             ),
           );
         }
-        const created = `Created ${count} drill sheet${count === 1 ? "" : "s"} on job ${response.jobNumber} — ${response.projectName}.`;
+        const forWonQuote = response.sheets.filter(
+          (sheet) => sheet.wonQuoteNumber,
+        );
+        const wonQuoteNumbers = [
+          ...new Set(forWonQuote.map((sheet) => sheet.wonQuoteNumber ?? "")),
+        ];
+        const created = `Created ${count} drill sheet${count === 1 ? "" : "s"} on job ${response.jobNumber} — ${response.projectName}.${
+          forWonQuote.length > 0
+            ? ` ${forWonQuote.length === count ? (count === 1 ? "It went" : "They went") : `${forWonQuote.length} went`} to the structures of won quote${wonQuoteNumbers.length === 1 ? "" : "s"} ${wonQuoteNumbers.join(", ")}.`
+            : ""
+        }`;
         if (count > 0 && complete && kept) {
           // Go straight to the Saved Sheets view, where the PDFs can be
           // dragged out (all in one file, or one sheet at a time) and the
@@ -767,6 +834,7 @@ export function OneOffDrillSheets({
                     pipeChoices={pipeChoices}
                     takenNumbers={takenFor(shape)}
                     duplicateNumbers={duplicateNumbers}
+                    quotedPrices={quotedPrices}
                     circularOptions={circularOptions}
                     rectOptions={rectOptions}
                     prices={prices}
@@ -937,6 +1005,22 @@ export function OneOffDrillSheets({
           onDiscard={() => navigateAfterAction(leaveHref)}
           onStay={() => setLeaveHref(null)}
         />
+      ) : null}
+
+      {awaitingStatus ? (
+        <div
+          data-quick-build-won-note
+          className="rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-xs text-sky-900"
+        >
+          {awaitingSheetsSentences(awaitingStatus).map((sentence, index) => (
+            <p
+              key={sentence}
+              className={index === 0 ? "font-semibold" : "mt-1"}
+            >
+              {sentence}
+            </p>
+          ))}
+        </div>
       ) : null}
 
       <StepCard number={shapeStepNumber} title="Structure Type" open>

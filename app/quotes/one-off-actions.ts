@@ -6,6 +6,11 @@ import { requirePermission } from "@/lib/auth/session";
 import { createJobStructureFromQuoteConfig } from "@/lib/drill-sheet-persistence";
 import { createJobFolders, createJobRecord } from "@/lib/job-create";
 import { prisma, withDatabaseRetry } from "@/lib/prisma";
+import {
+  awaitingNumberKey,
+  awaitingSheet,
+  type AwaitingSheet,
+} from "@/lib/quotes/awaiting-sheets";
 import { parseRectStructureConfigJson } from "@/lib/quotes/rect-structure-workbook";
 import { parseStructureConfigJson } from "@/lib/quotes/structure-workbook";
 import type {
@@ -13,8 +18,16 @@ import type {
   OneOffNewJobInput as OneOffNewJobInputBase,
 } from "@/lib/quotes/one-off-draft";
 import { findDuplicateStructureNumbers } from "@/lib/quotes/one-off-drill-sheets";
-import { loadOneOffJobDetails } from "@/lib/quotes/one-off-job";
+import {
+  awaitingSheetSelect,
+  awaitingSheetSource,
+  loadOneOffJobDetails,
+} from "@/lib/quotes/one-off-job";
 import { QUICK_BUILD_PATH } from "@/lib/quotes/quick-build-links";
+import {
+  IN_QUICK_BUILD_NOTE,
+  SHEET_ON_JOB_NOTE,
+} from "@/lib/quotes/saved-sheet-line";
 import { createRectJobStructureFromQuoteConfig } from "@/lib/rect-sheet-persistence";
 import { returnActionError } from "@/lib/server/action-errors";
 
@@ -43,6 +56,11 @@ export type OneOffCreatedSheet = {
   structureNumber: string;
   templateName: string;
   wallHeightFeet: number | null;
+  /**
+   * The won quote whose structure took this sheet (it was on the job
+   * waiting for it). Null for a sheet that made a new structure.
+   */
+  wonQuoteNumber?: string | null;
 };
 
 export type OneOffCreateResult = {
@@ -179,6 +197,9 @@ async function createOneOffDrillSheetsOrThrow(
     projectName: string;
     customerName: string;
   } | null = null;
+  // Structures a won quote put on the job without their drill sheets, by
+  // number: the sheet made here goes on that structure instead of a new one.
+  const waiting = new Map<string, AwaitingSheet>();
   if (input.job.mode === "existing") {
     existingJob = await prisma.job.findUnique({
       where: { id: input.job.jobId },
@@ -189,16 +210,28 @@ async function createOneOffDrillSheetsOrThrow(
         customerName: true,
         jobStructures: {
           where: { structureNumber: { not: null } },
-          select: { structureNumber: true },
+          orderBy: { createdAt: "asc" },
+          select: awaitingSheetSelect,
         },
       },
     }).then((job) => {
       if (!job) {
         return null;
       }
-      const taken = new Set(
-        job.jobStructures.map((s) => (s.structureNumber ?? "").trim().toLowerCase()),
-      );
+      const taken = new Set<string>();
+      for (const structure of job.jobStructures) {
+        const key = awaitingNumberKey(structure.structureNumber);
+        const entry = awaitingSheet(awaitingSheetSource(structure));
+        if (entry && !waiting.has(key)) {
+          waiting.set(key, entry);
+        } else {
+          taken.add(key);
+        }
+      }
+      for (const key of taken) {
+        // A real structure with the number wins over one that waits.
+        waiting.delete(key);
+      }
       const clashes = prepared
         .map((sheet) => sheet.structureNumber)
         .filter((number) => number && taken.has(number.toLowerCase()));
@@ -254,12 +287,15 @@ async function createOneOffDrillSheetsOrThrow(
   const sheets: OneOffCreatedSheet[] = [];
   const errors: string[] = [];
   for (const sheet of prepared) {
+    const held = waiting.get(awaitingNumberKey(sheet.structureNumber)) ?? null;
     const options = {
       jobId: job.id,
       structureNumber: sheet.structureNumber,
       quantity: 1,
       contractorName: job.customerName,
       projectName: job.projectName,
+      // The won quote's structure keeps its quantity, status and links.
+      upgradeJobStructureId: held?.jobStructureId ?? null,
     };
     try {
       if (sheet.rect) {
@@ -270,6 +306,7 @@ async function createOneOffDrillSheetsOrThrow(
           structureNumber: sheet.structureNumber,
           templateName: sheet.rect.templateName ?? "Rectangular",
           wallHeightFeet: sheet.rect.wallHeightFeet ?? null,
+          wonQuoteNumber: held?.quoteNumber ?? null,
         });
       } else if (sheet.circular) {
         const id = await createJobStructureFromQuoteConfig(sheet.circular, options);
@@ -279,7 +316,19 @@ async function createOneOffDrillSheetsOrThrow(
           structureNumber: sheet.structureNumber,
           templateName: sheet.circular.templateName ?? "Circular",
           wallHeightFeet: sheet.circular.wallHeightFeet ?? null,
+          wonQuoteNumber: held?.quoteNumber ?? null,
         });
+      }
+      if (held) {
+        // The quote line said its drill sheet was not made yet; now it is.
+        await prisma.quoteLineItem.updateMany({
+          where: {
+            jobStructureId: held.jobStructureId,
+            statusNote: IN_QUICK_BUILD_NOTE,
+          },
+          data: { statusNote: SHEET_ON_JOB_NOTE },
+        });
+        revalidatePath(`/quotes/${held.quoteId}`);
       }
     } catch (error) {
       errors.push(

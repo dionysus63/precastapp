@@ -33,6 +33,7 @@ import { getJobProgress } from "@/lib/job-progress";
 import { formatQuantity } from "@/lib/format";
 import { structureNeedsDrillSheet } from "@/components/structures/structure-utils";
 import { parseRectStructureConfigJson } from "@/lib/quotes/rect-structure-workbook";
+import { IN_QUICK_BUILD_NOTE } from "@/lib/quotes/saved-sheet-line";
 import { hasPermission, type AuthUser } from "@/lib/auth/permissions";
 import { AppPermission, type Prisma } from "@/app/generated/prisma/client";
 import { isDeliveryServiceLine } from "@/lib/quotes/money-rules";
@@ -223,7 +224,7 @@ export async function JobTabContent({
           _count: { select: { documents: true } },
           // Quote config drives the "Create drill sheet" link for placeholders.
           quoteLineItems: {
-            select: { structureConfigJson: true },
+            select: { structureConfigJson: true, statusNote: true },
             take: 1,
           },
           ...APPROVED_DRAWING_INCLUDE,
@@ -236,6 +237,8 @@ export async function JobTabContent({
       (structure) =>
         structureNeedsDrillSheet(structure) &&
         structure.quoteId &&
+        // One still in the job's Quick Build grid is finished there.
+        structure.quoteLineItems[0]?.statusNote !== IN_QUICK_BUILD_NOTE &&
         parseRectStructureConfigJson(
           structure.quoteLineItems[0]?.structureConfigJson ?? null,
         ) != null,

@@ -6,6 +6,18 @@ import { getDefaultPriceList } from "@/lib/price-list-service";
 import { withDatabaseRetry } from "@/lib/prisma";
 import type { OneOffPrices } from "@/lib/quotes/one-off-prices";
 
+/** Whether the account may see quote prices in the Quick Build grids. */
+export async function canSeeQuotePrices(user: AuthUser | null): Promise<boolean> {
+  if (!user) {
+    return false;
+  }
+  const [canView, canManage] = await Promise.all([
+    hasPermission(user, AppPermission.QUOTES_VIEW),
+    hasPermission(user, AppPermission.QUOTES_MANAGE),
+  ]);
+  return canView || canManage;
+}
+
 /**
  * The prices the Quick Build grids show, read from `priceListId` (the
  * default list when null). Null for an account that may not see quotes, so
@@ -15,14 +27,7 @@ export async function loadOneOffPrices(
   user: AuthUser | null,
   priceListId: string | null = null,
 ): Promise<OneOffPrices | null> {
-  if (!user) {
-    return null;
-  }
-  const [canView, canManage] = await Promise.all([
-    hasPermission(user, AppPermission.QUOTES_VIEW),
-    hasPermission(user, AppPermission.QUOTES_MANAGE),
-  ]);
-  if (!canView && !canManage) {
+  if (!(await canSeeQuotePrices(user))) {
     return null;
   }
 

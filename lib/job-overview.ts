@@ -416,7 +416,7 @@ export async function loadJobOverview(
           _count: { select: { documents: true } },
           // Quote config drives the "Create Drill Sheet" link for placeholders.
           quoteLineItems: {
-            select: { structureConfigJson: true },
+            select: { structureConfigJson: true, statusNote: true },
             take: 1,
           },
           ...APPROVED_DRAWING_INCLUDE,

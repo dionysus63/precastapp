@@ -310,6 +310,11 @@ export type QuoteDetailLineItem = {
   total: string;
   statusNotes: string;
   structureDrillSheetStatus?: StructureDrillSheetStatus | null;
+  /**
+   * The structure is still in the job's Quick Build grid and has no drill
+   * sheet yet: the sheet is made there, not from this line.
+   */
+  inQuickBuild?: boolean;
   jobStructureId?: string | null;
   costBreakdown?: CustomStructureCostItem[] | null;
 };
@@ -386,6 +391,11 @@ export type QuoteDetailView = {
   showDiscount: boolean;
   lineItems: QuoteDetailLineItem[];
   drillSheetReadyCount: number;
+  /**
+   * Structure lines whose structures are still in the job's Quick Build
+   * grid, with no drill sheet yet. Their sheets are made in that grid.
+   */
+  inQuickBuildCount: number;
   summary: {
     subtotal: string;
     discount: string;

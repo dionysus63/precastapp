@@ -160,7 +160,7 @@ export async function loadSheetsForQuote(
 
 /**
  * The structure numbers (lower-cased) that the job's other live quotes
- * already carry on a structure line with no structure behind it yet, each
+ * already carry on a structure line with no drill sheet behind it yet, each
  * with the newest such quote. `excludeQuoteId` is the quote being edited.
  */
 export async function loadQuotedStructureNumbers(
@@ -171,7 +171,12 @@ export async function loadQuotedStructureNumbers(
     client.quoteLineItem.findMany({
       where: {
         lineType: { in: STRUCTURE_LINE_TYPES },
-        jobStructureId: null,
+        // Also a won quote's line whose structure has no drill sheet yet:
+        // the structure is still in the job's Quick Build grid.
+        OR: [
+          { jobStructureId: null },
+          { jobStructure: { structureTemplateId: null } },
+        ],
         quote: {
           jobId,
           status: { notIn: DEAD_QUOTE_STATUSES },

@@ -9,6 +9,7 @@
 //
 // Safe to import from both server and client modules.
 
+import type { AwaitingSheet } from "@/lib/quotes/awaiting-sheets";
 import { parseExtraCastings } from "@/lib/structure-castings";
 import {
   ONE_OFF_MAX_OPENINGS,
@@ -44,6 +45,13 @@ export type OneOffJobDetails = {
   structureNumbers: string[];
   /** Saved drill sheets on the job, which Quick Build can edit. */
   sheetCount: number;
+  /**
+   * Structures a won quote put on the job that have no drill sheet yet
+   * (lib/quotes/awaiting-sheets.ts). Their numbers are in `structureNumbers`
+   * too, but a grid structure with one of them is that same structure, not
+   * a clash.
+   */
+  awaitingSheets?: AwaitingSheet[];
 };
 
 export type OneOffNewJobInput = {

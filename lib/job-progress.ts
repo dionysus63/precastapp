@@ -281,9 +281,10 @@ export async function getJobProgress(
             structureTemplateId: true,
             structureType: true,
             quoteId: true,
+            jobId: true,
             documents: { select: { documentType: true } },
             quoteLineItems: {
-              select: { structureConfigJson: true },
+              select: { structureConfigJson: true, statusNote: true },
               take: 1,
             },
           },
@@ -313,6 +314,10 @@ export async function getJobProgress(
             structure.id,
             structure.quoteId,
             structure.quoteLineItems[0]?.structureConfigJson ?? null,
+            {
+              jobId: structure.jobId,
+              statusNote: structure.quoteLineItems[0]?.statusNote,
+            },
           )
         : null;
 

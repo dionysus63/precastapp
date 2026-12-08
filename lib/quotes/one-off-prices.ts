@@ -26,6 +26,13 @@ export type OneOffPrices = {
   castingPrices: Record<string, number>;
 };
 
+/** What a structure was priced at on the quote that was won. */
+export type QuotedPrice = {
+  /** List price, boots in, before any discount. */
+  amount: number;
+  quoteNumber: string;
+};
+
 export type OneOffRowPrices = {
   /** Null until the row calculates. */
   structure: number | null;

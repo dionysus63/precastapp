@@ -16,7 +16,10 @@ import {
   jobTemplateIds,
   loadOneOffOptions,
 } from "@/lib/quotes/one-off-page-data";
-import { loadOneOffPrices } from "@/lib/quotes/one-off-prices-load";
+import {
+  canSeeQuotePrices,
+  loadOneOffPrices,
+} from "@/lib/quotes/one-off-prices-load";
 import { joinNames } from "@/lib/quotes/quote-from-sheets";
 import {
   summarizeSheetsForQuote,
@@ -64,7 +67,9 @@ export async function JobQuickBuildTab({
     );
   }
 
-  const job = await loadOneOffJobDetails(jobId);
+  const job = await loadOneOffJobDetails(jobId, {
+    quotedPrices: await canSeeQuotePrices(user),
+  });
   if (!job) {
     return (
       <p className="text-sm text-slate-600">

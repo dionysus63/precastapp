@@ -28,6 +28,7 @@ import { GalleyBreakdownBanner } from "@/components/quotes/galley-breakdown";
 import type { QuoteDetailView } from "@/components/quotes/quote-utils";
 import type { GalleyBreakdownView } from "@/lib/galley-utils";
 import { isCategoryLineItem } from "@/lib/quotes/constants";
+import { jobQuickBuildLinks } from "@/lib/quotes/quick-build-links";
 import {
   isNonZeroAmount,
   showsDeliveryAmount,
@@ -143,8 +144,14 @@ export function QuoteDetailContent({
   const drillSheetCreatedCount = quote.relatedStructures.filter(
     (structure) => structure.drillSheetId,
   ).length;
+  /** Where the structures still in the job's Quick Build grid are finished. */
+  const quickBuildHref = quote.jobId
+    ? jobQuickBuildLinks(quote.jobId).start
+    : null;
   const showDrillSheetBar =
-    quote.drillSheetReadyCount > 0 || drillSheetCreatedCount > 0;
+    quote.drillSheetReadyCount > 0 ||
+    drillSheetCreatedCount > 0 ||
+    (quickBuildHref != null && quote.inQuickBuildCount > 0);
   // List Price and Disc % appear only when some line carries a discount.
   const showDiscountColumns = quote.lineItems.some(
     (line) => line.discount != null,
@@ -492,6 +499,8 @@ export function QuoteDetailContent({
               readyCount={quote.drillSheetReadyCount}
               createdCount={drillSheetCreatedCount}
               canEdit={quote.canEdit}
+              inQuickBuildCount={quote.inQuickBuildCount}
+              quickBuildHref={quickBuildHref}
             />
           </div>
         ) : null}
@@ -608,6 +617,7 @@ export function QuoteDetailContent({
                         <StructureDrillSheetBadge
                           status={line.structureDrillSheetStatus}
                           jobStructureId={line.jobStructureId}
+                          quickBuildHref={line.inQuickBuild ? quickBuildHref : null}
                         />
                       </td>
                       <td className={`${tableCellClassName} text-slate-600`}>

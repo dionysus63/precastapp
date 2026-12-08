@@ -82,7 +82,13 @@ import {
   oneOffPriceTotals,
   oneOffRowPrices,
   type OneOffPrices,
+  type QuotedPrice,
 } from "@/lib/quotes/one-off-prices";
+import {
+  awaitingNumberKey,
+  quotedDifferenceText,
+  quotedPriceDifference,
+} from "@/lib/quotes/awaiting-sheets";
 
 /** Width of each structure column, fixed so the grid stays compact. */
 const STRUCTURE_COLUMN_PX = 64;
@@ -180,6 +186,13 @@ type OneOffGridProps = {
    * marked for a quote, and a click on it marks or unmarks one.
    */
   quoteMarks?: boolean;
+  /**
+   * What a won quote priced each structure at, by lower-cased structure
+   * number, for the structures still waiting for their drill sheets. The
+   * "Quoted $" row shows only when `prices` is set and a structure of this
+   * grid has one.
+   */
+  quotedPrices?: Record<string, QuotedPrice>;
 };
 
 function setOpening(
@@ -229,6 +242,7 @@ export function OneOffGrid({
   onActiveRowChange,
   prices = null,
   quoteMarks = false,
+  quotedPrices,
 }: OneOffGridProps) {
   const confirm = useConfirm();
   const tableRef = useRef<HTMLTableElement>(null);
@@ -1368,6 +1382,10 @@ export function OneOffGrid({
     };
   });
   const priceTotals = prices ? oneOffPriceTotals(rows, results, prices) : null;
+  /** The won quote's price for this structure, when it waits for its sheet. */
+  const quotedFor = (row: OneOffRow): QuotedPrice | null =>
+    (prices && quotedPrices?.[awaitingNumberKey(row.structureNumber)]) || null;
+  const showQuotedRow = !editMode && rows.some((row) => quotedFor(row) != null);
 
   function structureCellClass(rowIndex: number, extra = ""): string {
     const row = rows[rowIndex];
@@ -1909,6 +1927,62 @@ export function OneOffGrid({
                     );
                   })}
                 </tr>
+                {showQuotedRow ? (
+                  <tr data-quick-build-price-row="quoted">
+                    <th
+                      scope="row"
+                      className={`${labelCellClassName} h-8`}
+                      title="The list price each structure had on the quote that was won. The won quote keeps its price; this row shows when the rim and inverts typed since come out different."
+                    >
+                      Quoted $
+                    </th>
+                    {allCell(null, null, "grey")}
+                    {rows.map((row, rowIndex) => {
+                      const quoted = quotedFor(row);
+                      const today = summaries[rowIndex].prices?.structure ?? null;
+                      const difference = quoted
+                        ? quotedPriceDifference(quoted.amount, today)
+                        : null;
+                      return (
+                        <td
+                          key={row.id}
+                          onClick={() => onActiveRowChange?.(row.id)}
+                          data-quick-build-quoted={
+                            quoted ? quoted.amount.toFixed(2) : undefined
+                          }
+                          title={
+                            quoted
+                              ? `${formatOneOffPrice(quoted.amount)} list price on won quote ${quoted.quoteNumber}.${
+                                  difference
+                                    ? ` Today's price is ${formatOneOffPrice(difference.amount)} ${difference.direction}.`
+                                    : today != null
+                                      ? " Today's price is the same."
+                                      : ""
+                                }`
+                              : "Not on a won quote"
+                          }
+                          className={`${structureCellClass(rowIndex)} h-8 overflow-hidden whitespace-nowrap px-1 py-0.5 text-2xs font-semibold tabular-nums text-slate-900`}
+                        >
+                          {quoted ? (
+                            <>
+                              {formatOneOffPrice(quoted.amount).slice(1)}
+                              {difference ? (
+                                <span
+                                  data-quick-build-quoted-difference
+                                  className="block text-3xs font-semibold text-amber-700"
+                                >
+                                  {quotedDifferenceText(difference)}
+                                </span>
+                              ) : null}
+                            </>
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          )}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ) : null}
                 <tr data-quick-build-price-row="casting">
                   <th scope="row" className={`${labelCellClassName} h-8`}>
                     Casting $
