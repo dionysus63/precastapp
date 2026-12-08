@@ -1,9 +1,11 @@
-// Quick Build drill sheets saved to finish later (Quotes → Quick Build).
+// The Quick Build grids as they are stored: job, shape choice and both grids,
+// serialized as JSON.
 //
-// A draft is the page's working state — job pick, shape choice and both
-// grids — serialized as JSON into `OneOffDraft.draftJson`, modelled on the
-// parked load plans (SavedLoadPlan). Nothing in a draft is a real structure;
-// creating the sheets from it removes the draft.
+// Today that is the job's one Quick Build (`JobQuickBuild.stateJson`, see
+// lib/quotes/job-quick-build.ts). Before each job kept its own, the same
+// state was saved as a named draft "for later" (`OneOffDraft.draftJson`);
+// those drafts can still be listed, deleted, and moved into a job's Quick
+// Build, but no new ones are made.
 //
 // Safe to import from both server and client modules.
 
@@ -85,6 +87,8 @@ export type OneOffDraftSummary = {
   jobLabel: string;
   /** Null when the draft's existing job has since been deleted. */
   jobMissing: boolean;
+  /** The existing job the draft was saved for, when it is still there. */
+  jobId: string | null;
   shapeChoice: OneOffShapeChoice | null;
   rowCount: number;
   savedBy: string | null;
@@ -230,6 +234,9 @@ export function parseOneOffRow(
   }
   if (str(value.pipeCount).trim() !== "") {
     row.pipeCount = str(value.pipeCount);
+  }
+  if (value.quoteReady === true) {
+    row.quoteReady = true;
   }
   if (typeof value.insideLengthFeet === "string") {
     row.insideLengthFeet = value.insideLengthFeet;

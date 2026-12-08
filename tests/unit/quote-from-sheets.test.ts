@@ -18,23 +18,24 @@ import {
 import type { QuoteFormProductOption } from "@/lib/quotes/types";
 
 describe("jobQuickBuildView", () => {
-  it("opens a job that has saved sheets on them", () => {
+  it("opens a job that only has saved sheets on them", () => {
     expect(jobQuickBuildView({ sheetCount: 3 })).toBe("edit");
-    expect(jobQuickBuildView({ view: "", draft: " ", sheetCount: 1 })).toBe("edit");
+    expect(jobQuickBuildView({ view: "", gridCount: 0, sheetCount: 1 })).toBe("edit");
   });
 
-  it("opens a job with no sheets on new rows", () => {
+  it("opens a job with no sheets on the grid", () => {
     expect(jobQuickBuildView({ sheetCount: 0 })).toBe("new");
+  });
+
+  it("opens on the grid while structures are still in it", () => {
+    expect(jobQuickBuildView({ gridCount: 2, sheetCount: 3 })).toBe("new");
+    expect(jobQuickBuildView({ gridCount: 1, sheetCount: 0 })).toBe("new");
   });
 
   it("lets the link's own view win either way", () => {
     expect(jobQuickBuildView({ view: "new", sheetCount: 3 })).toBe("new");
     expect(jobQuickBuildView({ view: "edit", sheetCount: 0 })).toBe("edit");
-    expect(jobQuickBuildView({ view: "edit", draft: "d1", sheetCount: 3 })).toBe("edit");
-  });
-
-  it("reopens a saved draft in the grid for new rows", () => {
-    expect(jobQuickBuildView({ draft: "d1", sheetCount: 3 })).toBe("new");
+    expect(jobQuickBuildView({ view: "edit", gridCount: 4, sheetCount: 3 })).toBe("edit");
   });
 
   it("ignores a view it does not know", () => {
@@ -45,9 +46,8 @@ describe("jobQuickBuildView", () => {
 describe("Quick Build links on a job", () => {
   const links = jobQuickBuildLinks("job1");
 
-  it("asks for new rows outright, since the bare tab can open on saved sheets", () => {
+  it("asks for the grid outright, since the bare tab can open on saved sheets", () => {
     expect(links.start).toBe("/jobs/job1?tab=quick-build&view=new");
-    expect(links.draft("d1")).toBe("/jobs/job1?tab=quick-build&draft=d1");
     expect(links.edit("job1")).toBe("/jobs/job1?tab=quick-build&view=edit");
   });
 

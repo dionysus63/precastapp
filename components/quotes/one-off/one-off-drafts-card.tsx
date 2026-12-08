@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState, useTransition } from "react";
+import { openJobQuickBuild } from "@/app/quotes/job-quick-build-actions";
 import { deleteOneOffDraft } from "@/app/quotes/one-off-draft-actions";
 import { SectionCard } from "@/components/dashboard/section-card";
 import { describeActionFailure, isActionError } from "@/lib/action-result";
@@ -9,6 +10,11 @@ import {
   describeDraftShape,
   type OneOffDraftSummary,
 } from "@/lib/quotes/one-off-draft";
+import {
+  jobQuickBuildLinks,
+  quickBuildPageLinks,
+} from "@/lib/quotes/quick-build-links";
+import { navigateAfterAction } from "@/lib/reload-after-action";
 
 /** "Oct 31, 2:15 PM" in the viewer's locale. */
 export function formatDraftSavedAt(iso: string): string {
@@ -25,24 +31,26 @@ export function formatDraftSavedAt(iso: string): string {
 }
 
 /**
- * Quick Build grids saved to finish later. Resume reopens one in the wizard;
- * Delete throws it away (the sheets were never created, so nothing else
- * changes). The list is kept locally so a delete shows at once without a
- * router refresh, which is unreliable on the office LAN.
+ * Quick Build grids saved "for later" before each job kept its own Quick
+ * Build. Open moves a draft's structures into its job's Quick Build (after
+ * the ones already there) and removes the draft; a draft that was for a new
+ * job asks for the job first. Delete throws it away (the sheets were never
+ * created, so nothing else changes). The list is kept locally so a delete
+ * shows at once without a router refresh, which is unreliable on the office
+ * LAN.
  */
 export function OneOffDraftsCard({
   drafts: initialDrafts,
-  resumeHref,
 }: {
   drafts: OneOffDraftSummary[];
-  /** Where Resume reopens a draft (the Quick Build page or a job tab). */
-  resumeHref: (draftId: string) => string;
 }) {
   const [drafts, setDrafts] = useState(initialDrafts);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [, startDeleting] = useTransition();
+  const [openingId, setOpeningId] = useState<string | null>(null);
+  const [, startOpening] = useTransition();
 
   if (drafts.length === 0) {
     return null;
@@ -68,10 +76,37 @@ export function OneOffDraftsCard({
     });
   }
 
+  /** Moves a draft for an existing job into that job's Quick Build. */
+  function open(draft: OneOffDraftSummary, jobId: string) {
+    setError(null);
+    setOpeningId(draft.id);
+    startOpening(async () => {
+      try {
+        const response = await openJobQuickBuild({
+          job: { mode: "existing", jobId },
+          draftId: draft.id,
+        });
+        if (isActionError(response)) {
+          setError(response.error);
+          setOpeningId(null);
+          return;
+        }
+        const count = response.draftRows;
+        navigateAfterAction(jobQuickBuildLinks(response.jobId).start, {
+          type: "success",
+          text: `${count} structure${count === 1 ? "" : "s"} from "${draft.name}" ${count === 1 ? "is" : "are"} in ${response.jobNumber}'s Quick Build now.`,
+        });
+      } catch (caught) {
+        setError(describeActionFailure(caught, "Could not open the draft."));
+        setOpeningId(null);
+      }
+    });
+  }
+
   return (
     <SectionCard
-      title="Saved for Later"
-      description="Quick Builds you started and saved. Resume one to keep going, or start a new one below."
+      title="Saved for Later Before"
+      description="Each job keeps its own Quick Build now, so nothing new is saved here. Open one of these to move its structures into its job's Quick Build."
       noPadding
     >
       <ul className="divide-y divide-slate-100">
@@ -129,12 +164,27 @@ export function OneOffDraftsCard({
                   </>
                 ) : (
                   <>
-                    <Link
-                      href={resumeHref(draft.id)}
-                      className="inline-flex items-center justify-center rounded-lg btn-main px-3 py-1.5 text-xs font-semibold"
-                    >
-                      Resume
-                    </Link>
+                    {draft.jobId ? (
+                      <button
+                        type="button"
+                        disabled={openingId != null}
+                        onClick={() => open(draft, draft.jobId!)}
+                        data-quick-build-open-draft={draft.id}
+                        title="Moves these structures into the job's Quick Build, after the ones already there, and removes this draft."
+                        className="inline-flex items-center justify-center rounded-lg btn-main px-3 py-1.5 text-xs font-semibold disabled:opacity-50"
+                      >
+                        {openingId === draft.id ? "Opening…" : "Open"}
+                      </button>
+                    ) : (
+                      <Link
+                        href={quickBuildPageLinks.draft(draft.id)}
+                        data-quick-build-open-draft={draft.id}
+                        title="Pick or create the job these structures belong to."
+                        className="inline-flex items-center justify-center rounded-lg btn-main px-3 py-1.5 text-xs font-semibold"
+                      >
+                        Pick Job
+                      </Link>
+                    )}
                     <button
                       type="button"
                       onClick={() => {

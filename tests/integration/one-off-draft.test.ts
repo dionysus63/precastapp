@@ -17,15 +17,17 @@ vi.mock("@/lib/job-folders", () => ({
   createJobFoldersForJob: vi.fn().mockResolvedValue("C:\\test-job-folders\\job"),
 }));
 
-import { createOneOffDrillSheets } from "@/app/quotes/one-off-actions";
 import {
-  deleteOneOffDraft,
-  saveOneOffDraft,
-} from "@/app/quotes/one-off-draft-actions";
+  openJobQuickBuild,
+  saveJobQuickBuild,
+} from "@/app/quotes/job-quick-build-actions";
+import { createOneOffDrillSheets } from "@/app/quotes/one-off-actions";
+import { deleteOneOffDraft } from "@/app/quotes/one-off-draft-actions";
 import { createJobRecord } from "@/lib/job-create";
 import { prisma } from "@/lib/prisma";
+import { loadJobQuickBuild } from "@/lib/quotes/job-quick-build-load";
 import {
-  parseOneOffDraftState,
+  serializeOneOffDraftState,
   type OneOffDraftState,
 } from "@/lib/quotes/one-off-draft";
 import {
@@ -179,105 +181,290 @@ function unwrap<T>(result: T | { error: string }): T {
   return result as T;
 }
 
-describe("saving a One-Off for later", () => {
-  it("saves a new-job draft, names it after the job, and lists it", async () => {
-    const state = newJobDraft(`${tag} Unnamed`);
-    const saved = unwrap(await saveOneOffDraft({ id: null, name: "   ", state }));
-
-    expect(saved.name).toBe(`New job — ${tag} Unnamed (Walk-up Contractor)`);
-    expect(saved.savedBy).toBe("Draft Tester");
-
-    const stored = await prisma.oneOffDraft.findUniqueOrThrow({
-      where: { id: saved.id },
-    });
-    expect(stored.jobId).toBeNull();
-    expect(parseOneOffDraftState(stored.draftJson)).toEqual(state);
-
-    const summary = (await loadOneOffDraftSummaries()).find(
-      (entry) => entry.id === saved.id,
-    );
-    expect(summary).toMatchObject({
-      name: saved.name,
-      jobLabel: `New job — ${tag} Unnamed (Walk-up Contractor)`,
-      jobMissing: false,
-      shapeChoice: "CIRCULAR",
-      rowCount: 2,
+/** A draft as "Save for Later" used to store it, before one grid per job. */
+async function seedDraft(name: string, state: OneOffDraftState) {
+  return prisma.oneOffDraft.create({
+    data: {
+      name,
+      jobId: state.job?.mode === "existing" ? state.job.jobId : null,
+      draftJson: serializeOneOffDraftState(state),
       savedBy: "Draft Tester",
+    },
+  });
+}
+
+async function makeJob(projectName: string) {
+  return createJobRecord({
+    year: new Date().getFullYear(),
+    customerId: null,
+    customerName: "Walk-up Contractor",
+    projectName,
+    projectAddress: "9 Elm St",
+    city: null,
+    state: null,
+    zip: null,
+    status: "QUOTING",
+    bidDate: null,
+    awardedDate: null,
+    contactName: null,
+    contactEmail: null,
+    contactPhone: null,
+    notes: null,
+    createdById: null,
+  });
+}
+
+describe("the job's one Quick Build", () => {
+  it("saves the grid on the job and loads it back", async () => {
+    const job = await makeJob(`${tag} Kept`);
+    const state: OneOffDraftState = {
+      ...newJobDraft(`${tag} Kept`),
+      job: { mode: "existing", jobId: job.id },
+    };
+    state.circular.rows![1].depthFeet = "6.5";
+    state.circular.rows![1].pipeCount = "2";
+    state.circular.rows![1].quoteReady = true;
+
+    expect(await loadJobQuickBuild(job.id)).toBeNull();
+    const saved = unwrap(
+      await saveJobQuickBuild({ jobId: job.id, state, expectedSavedAt: null }),
+    );
+    expect(saved.savedBy).toBe("Draft Tester");
+    expect(saved.savedAt).not.toBeNull();
+
+    const loaded = await loadJobQuickBuild(job.id);
+    expect(loaded).toMatchObject({ savedBy: "Draft Tester", savedAt: saved.savedAt });
+    expect(loaded!.state).toEqual(state);
+    expect(loaded!.state.circular.rows![1]).toMatchObject({
+      depthFeet: "6.5",
+      pipeCount: "2",
+      quoteReady: true,
     });
 
-    // Tidy: the name doesn't start with the tag, so afterAll won't catch it.
-    await prisma.oneOffDraft.delete({ where: { id: saved.id } });
-  });
-
-  it("updates a draft in place and renames it", async () => {
-    const first = unwrap(
-      await saveOneOffDraft({
-        id: null,
-        name: `${tag} first`,
-        state: newJobDraft(`${tag} Renamed`),
+    // A second save from the same screen replaces it: still one record.
+    state.circular.rows![0].rimElevation = "101";
+    const again = unwrap(
+      await saveJobQuickBuild({
+        jobId: job.id,
+        state,
+        expectedSavedAt: saved.savedAt,
       }),
     );
-    const changed = newJobDraft(`${tag} Renamed`);
-    changed.circular.rows![1].rimElevation = "101";
-    const second = unwrap(
-      await saveOneOffDraft({ id: first.id, name: `${tag} second`, state: changed }),
-    );
-
-    expect(second.id).toBe(first.id);
-    expect(second.name).toBe(`${tag} second`);
-    const stored = await prisma.oneOffDraft.findMany({
-      where: { name: { startsWith: `${tag} ` } },
-    });
-    expect(stored).toHaveLength(1);
-    expect(parseOneOffDraftState(stored[0].draftJson)?.circular.rows?.[1].rimElevation).toBe(
+    expect(await prisma.jobQuickBuild.count({ where: { jobId: job.id } })).toBe(1);
+    expect((await loadJobQuickBuild(job.id))!.state.circular.rows![0].rimElevation).toBe(
       "101",
     );
 
-    unwrap(await deleteOneOffDraft(first.id));
-    expect(await prisma.oneOffDraft.findUnique({ where: { id: first.id } })).toBeNull();
+    // A screen that opened before that save cannot overwrite it.
+    const stale = await saveJobQuickBuild({
+      jobId: job.id,
+      state: { ...state, shapeChoice: "BOTH" },
+      expectedSavedAt: saved.savedAt,
+    });
+    expect(stale).toMatchObject({
+      error: expect.stringContaining("after this screen opened"),
+    });
+    expect((await loadJobQuickBuild(job.id))!.state.shapeChoice).toBe("CIRCULAR");
+
+    // Saving a grid with nothing in it clears the job's Quick Build.
+    const cleared = unwrap(
+      await saveJobQuickBuild({
+        jobId: job.id,
+        state: {
+          ...state,
+          shapeChoice: null,
+          circular: createEmptySection("CIRCULAR"),
+        },
+        expectedSavedAt: again.savedAt,
+      }),
+    );
+    expect(cleared.savedAt).toBeNull();
+    expect(await loadJobQuickBuild(job.id)).toBeNull();
   });
 
-  it("refuses an empty draft and malformed state", async () => {
-    expect(await saveOneOffDraft({ id: null, name: "x", state: "nonsense" })).toEqual({
-      error: "There is nothing to save yet.",
-    });
-    expect(
-      await saveOneOffDraft({
-        id: null,
-        name: "x",
-        state: { ...newJobDraft("x"), job: null, circular: createEmptySection("CIRCULAR") },
+  it("always files the grid under the job it was saved for", async () => {
+    const job = await makeJob(`${tag} Filed`);
+    // The JSON claims a new job; the record still belongs to this one.
+    unwrap(
+      await saveJobQuickBuild({
+        jobId: job.id,
+        state: newJobDraft(`${tag} Filed`),
+        expectedSavedAt: null,
       }),
-    ).toEqual({ error: "Pick a job or build a grid before saving a draft." });
+    );
+    const loaded = await loadJobQuickBuild(job.id);
+    expect(loaded!.state.job).toEqual({ mode: "existing", jobId: job.id });
+    expect(loaded!.state.jobConfirmed).toBe(true);
+  });
+
+  it("refuses malformed state and a job that is gone", async () => {
+    expect(
+      await saveJobQuickBuild({ jobId: "x", state: "nonsense", expectedSavedAt: null }),
+    ).toEqual({ error: "There is nothing to save yet." });
+    expect(
+      await saveJobQuickBuild({
+        jobId: "no-such-job",
+        state: newJobDraft("x"),
+        expectedSavedAt: null,
+      }),
+    ).toEqual({ error: "That job was not found. It may have been deleted." });
+  });
+
+  it("goes away with the job", async () => {
+    const job = await makeJob(`${tag} Deleted`);
+    unwrap(
+      await saveJobQuickBuild({
+        jobId: job.id,
+        state: newJobDraft(`${tag} Deleted`),
+        expectedSavedAt: null,
+      }),
+    );
+    await prisma.job.delete({ where: { id: job.id } });
+    expect(await prisma.jobQuickBuild.count({ where: { jobId: job.id } })).toBe(0);
+  });
+});
+
+describe("drafts saved for later before one Quick Build per job", () => {
+  it("lists a draft with its job and moves it into that job's Quick Build", async () => {
+    const job = await makeJob(`${tag} Moved`);
+    const state: OneOffDraftState = {
+      ...newJobDraft(`${tag} Moved`),
+      job: { mode: "existing", jobId: job.id },
+    };
+    const draft = await seedDraft(`${tag} moved`, state);
+
+    const summary = (await loadOneOffDraftSummaries({ jobId: job.id })).find(
+      (entry) => entry.id === draft.id,
+    );
+    expect(summary).toMatchObject({
+      name: `${tag} moved`,
+      jobId: job.id,
+      jobMissing: false,
+      shapeChoice: "CIRCULAR",
+      rowCount: 2,
+    });
+
+    const opened = unwrap(
+      await openJobQuickBuild({
+        job: { mode: "existing", jobId: job.id },
+        draftId: draft.id,
+      }),
+    );
+    expect(opened).toMatchObject({
+      jobId: job.id,
+      jobNumber: job.jobNumber,
+      jobCreated: false,
+      draftRows: 2,
+    });
+    expect(await prisma.oneOffDraft.findUnique({ where: { id: draft.id } })).toBeNull();
+    const loaded = await loadJobQuickBuild(job.id);
+    expect(loaded!.state.circular.rows!.map((row) => row.structureNumber)).toEqual([
+      "MH-1",
+      "MH-2",
+    ]);
+
+    // A second draft for the same job is added after what is there. Its rows
+    // reuse the first draft's ids here, so they are given new ones.
+    const second: OneOffDraftState = {
+      ...state,
+      circular: {
+        ...state.circular,
+        rows: state.circular.rows!.map((row, index) => ({
+          ...row,
+          structureNumber: `MH-${index + 3}`,
+        })),
+      },
+    };
+    const secondDraft = await seedDraft(`${tag} moved two`, second);
+    const openedAgain = unwrap(
+      await openJobQuickBuild({
+        job: { mode: "existing", jobId: job.id },
+        draftId: secondDraft.id,
+      }),
+    );
+    expect(openedAgain.draftRows).toBe(2);
+    const rows = (await loadJobQuickBuild(job.id))!.state.circular.rows!;
+    expect(rows.map((row) => row.structureNumber)).toEqual([
+      "MH-1",
+      "MH-2",
+      "MH-3",
+      "MH-4",
+    ]);
+    expect(new Set(rows.map((row) => row.id)).size).toBe(4);
+
+    // Opening it again finds nothing: it was removed with the move.
+    expect(
+      await openJobQuickBuild({
+        job: { mode: "existing", jobId: job.id },
+        draftId: draft.id,
+      }),
+    ).toMatchObject({ error: expect.stringContaining("was not found") });
+  });
+
+  it("creates the job for a new-job draft, as Quoting or Awarded", async () => {
+    const state = newJobDraft(`${tag} Fresh`);
+    const draft = await seedDraft(`${tag} fresh`, state);
+    const summary = (await loadOneOffDraftSummaries()).find(
+      (entry) => entry.id === draft.id,
+    );
+    expect(summary).toMatchObject({
+      jobLabel: `New job — ${tag} Fresh (Walk-up Contractor)`,
+      jobId: null,
+      jobMissing: false,
+    });
+    if (state.job?.mode !== "new") {
+      throw new Error("expected a new-job draft");
+    }
+
+    const opened = unwrap(
+      await openJobQuickBuild({
+        job: { mode: "new", status: "QUOTING", ...state.job.fields },
+        draftId: draft.id,
+      }),
+    );
+    expect(opened).toMatchObject({ jobCreated: true, draftRows: 2 });
+    const job = await prisma.job.findUniqueOrThrow({ where: { id: opened.jobId } });
+    expect(job).toMatchObject({
+      projectName: `${tag} Fresh`,
+      status: "QUOTING",
+      awardedDate: null,
+    });
+    const loaded = await loadJobQuickBuild(job.id);
+    expect(loaded!.state.job).toEqual({ mode: "existing", jobId: job.id });
+    expect(loaded!.state.circular.rows).toHaveLength(2);
+    expect(await prisma.oneOffDraft.findUnique({ where: { id: draft.id } })).toBeNull();
+
+    // With no draft, a new job that is already ours starts Awarded.
+    const awarded = unwrap(
+      await openJobQuickBuild({
+        job: {
+          mode: "new",
+          status: "AWARDED",
+          ...state.job.fields,
+          projectName: `${tag} Ours`,
+        },
+      }),
+    );
+    const ours = await prisma.job.findUniqueOrThrow({ where: { id: awarded.jobId } });
+    expect(ours.status).toBe("AWARDED");
+    expect(ours.awardedDate).not.toBeNull();
+    expect(awarded.draftRows).toBe(0);
+    expect(await loadJobQuickBuild(ours.id)).toBeNull();
+
+    expect(
+      await openJobQuickBuild({
+        job: { mode: "new", status: "QUOTING", ...state.job.fields, projectName: " " },
+      }),
+    ).toEqual({ error: "Enter a project name for the new job." });
   });
 
   it("reloads an existing job on resume and notices when it is gone", async () => {
-    const job = await createJobRecord({
-      year: new Date().getFullYear(),
-      customerId: null,
-      customerName: "Walk-up Contractor",
-      projectName: `${tag} Existing`,
-      projectAddress: "9 Elm St",
-      city: null,
-      state: null,
-      zip: null,
-      status: "AWARDED",
-      bidDate: null,
-      awardedDate: new Date(),
-      contactName: null,
-      contactEmail: null,
-      contactPhone: null,
-      notes: null,
-      createdById: null,
-    });
+    const job = await makeJob(`${tag} Existing`);
     const state: OneOffDraftState = {
       ...newJobDraft(`${tag} Existing`),
       job: { mode: "existing", jobId: job.id },
     };
-    const saved = unwrap(await saveOneOffDraft({ id: null, name: "", state }));
-    expect(saved.name).toBe(`${job.jobNumber} — ${tag} Existing (Walk-up Contractor)`);
-
-    const stored = await prisma.oneOffDraft.findUniqueOrThrow({ where: { id: saved.id } });
-    expect(stored.jobId).toBe(job.id);
+    const saved = await seedDraft(`${tag} existing`, state);
 
     const resumed = await loadOneOffDraftForResume(saved.id);
     expect(resumed).not.toBeNull();
@@ -297,33 +484,19 @@ describe("saving a One-Off for later", () => {
     expect(afterDelete!.jobMissing).toBe(true);
     expect(afterDelete!.job).toBeNull();
     const summary = (await loadOneOffDraftSummaries()).find((entry) => entry.id === saved.id);
-    expect(summary).toMatchObject({ jobMissing: true, jobLabel: "Job no longer exists" });
-
-    // Saving that draft again, still pointing at the deleted job, is refused.
-    expect(await saveOneOffDraft({ id: saved.id, name: saved.name, state })).toEqual({
-      error: "That job was not found. It may have been deleted.",
+    expect(summary).toMatchObject({
+      jobMissing: true,
+      jobId: null,
+      jobLabel: "Job no longer exists",
     });
-    await prisma.oneOffDraft.delete({ where: { id: saved.id } });
-  });
 
-  it("keeps the work as a new draft when the saved one was deleted elsewhere", async () => {
-    const saved = unwrap(
-      await saveOneOffDraft({ id: null, name: `${tag} gone`, state: newJobDraft(`${tag} Gone`) }),
-    );
-    await prisma.oneOffDraft.delete({ where: { id: saved.id } });
-
-    const again = unwrap(
-      await saveOneOffDraft({ id: saved.id, name: `${tag} gone`, state: newJobDraft(`${tag} Gone`) }),
-    );
-    expect(again.id).not.toBe(saved.id);
-    expect(await prisma.oneOffDraft.count({ where: { name: `${tag} gone` } })).toBe(1);
+    unwrap(await deleteOneOffDraft(saved.id));
+    expect(await prisma.oneOffDraft.findUnique({ where: { id: saved.id } })).toBeNull();
   });
 
   it("removes the draft once its sheets are created", async () => {
     const state = newJobDraft(`${tag} Created`);
-    const saved = unwrap(
-      await saveOneOffDraft({ id: null, name: `${tag} created`, state }),
-    );
+    const saved = await seedDraft(`${tag} created`, state);
 
     const row = state.circular.rows![0];
     const computed = computeCircularOneOffRow(row, options);

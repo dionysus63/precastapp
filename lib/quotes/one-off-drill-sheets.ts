@@ -166,6 +166,12 @@ export type OneOffRow = {
    * on the first inlets (A, B, C…), each at its own type and size.
    */
   pipeCount?: string;
+  /**
+   * Marked "For Quote" in the job's Quick Build: the structure has enough
+   * typed to be priced and may go on a quote. It only counts while the
+   * structure still prices. Unset = not marked.
+   */
+  quoteReady?: boolean;
   /** Always `openingCount` long so every row lines up with the grid columns. */
   openings: OneOffOpeningCell[];
   /**

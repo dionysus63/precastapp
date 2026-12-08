@@ -1,44 +1,32 @@
-// Links into Quick Build (the drill-sheet grid once called One-Off). The
-// same screen lives on its own page under Quotes and on each job's Quick
-// Build tab, so every link is built here from one base URL.
+// Links into Quick Build (the drill-sheet grid once called One-Off). Every
+// Quick Build belongs to a job and lives on that job's Quick Build tab; the
+// page under Sales picks (or creates) the job and still hosts the full-width
+// editor for a job's saved sheets. Every link is built here.
 //
 // Safe to import from both server and client modules.
 
 export const QUICK_BUILD_PATH = "/quotes/quick-build";
 
-export type QuickBuildQuery = {
-  /** Resume a saved draft. */
-  draft?: string | null;
-  /** Edit a job's saved sheets (the standalone page needs the job id). */
-  edit?: string | null;
-  /** Only these sheets, comma-separated ids, in edit mode. */
-  sheets?: string | null;
-  /**
-   * Job tab only: "edit" shows the job's saved sheets, "new" the grid for
-   * new rows. With neither, the tab picks (see `jobQuickBuildView`).
-   */
-  view?: JobQuickBuildView | null;
-};
-
 /** The two views of a job's Quick Build tab. */
 export type JobQuickBuildView = "new" | "edit";
 
 /**
- * Which view a job's Quick Build tab opens on. An explicit `view` wins, and
- * a draft is always reopened in the grid for new rows. With neither, a job
- * that already has saved sheets opens on them; a job with none opens on new
- * rows.
+ * Which view a job's Quick Build tab opens on. An explicit `view` wins.
+ * Otherwise a job with structures still in its Quick Build grid opens on the
+ * grid, a job with only saved sheets opens on those, and a job with neither
+ * opens on the (empty) grid.
  */
 export function jobQuickBuildView(input: {
   view?: string | null;
-  draft?: string | null;
+  /** Structures in the job's Quick Build grid, not drill sheets yet. */
+  gridCount?: number;
   sheetCount: number;
 }): JobQuickBuildView {
   const view = input.view?.trim();
   if (view === "edit" || view === "new") {
     return view;
   }
-  if (input.draft?.trim()) {
+  if ((input.gridCount ?? 0) > 0) {
     return "new";
   }
   return input.sheetCount > 0 ? "edit" : "new";
@@ -58,30 +46,25 @@ function withQuery(base: string, query: Record<string, string | null | undefined
   return `${base}${base.includes("?") ? "&" : "?"}${search}`;
 }
 
-/**
- * Where a Quick Build screen is mounted. Server components pass this plain
- * value to the client components, which build their links from it (functions
- * can't cross the server/client boundary).
- */
-export type QuickBuildMount =
-  | { kind: "page" }
-  | { kind: "job"; jobId: string };
-
-/** Where a Quick Build screen's own links go, given where it is mounted. */
+/** Where a job's Quick Build links go. */
 export type QuickBuildLinks = {
-  /** A fresh screen (new rows, no draft). */
+  /** The job's Quick Build grid. */
   start: string;
-  /** The same screen with that draft reopened. */
-  draft: (draftId: string) => string;
   /** The job's saved sheets, optionally only the given ones. */
   edit: (jobId: string, sheetIds?: string[]) => string;
 };
 
-/** Links for the standalone Quotes → Quick Build page. */
-export const quickBuildPageLinks: QuickBuildLinks = {
+/** Links for the standalone Quick Build page under Sales. */
+export const quickBuildPageLinks = {
+  /** The page itself: pick or create the job. */
   start: QUICK_BUILD_PATH,
-  draft: (draftId) => withQuery(QUICK_BUILD_PATH, { draft: draftId }),
-  edit: (jobId, sheetIds) =>
+  /**
+   * The page with a draft saved for later (from before each job had its
+   * own Quick Build) waiting for its job.
+   */
+  draft: (draftId: string) => withQuery(QUICK_BUILD_PATH, { draft: draftId }),
+  /** The full-width editor for a job's saved sheets. */
+  edit: (jobId: string, sheetIds?: string[]) =>
     withQuery(QUICK_BUILD_PATH, {
       edit: jobId,
       sheets: sheetIds?.length ? sheetIds.join(",") : null,
@@ -92,10 +75,9 @@ export const quickBuildPageLinks: QuickBuildLinks = {
 export function jobQuickBuildLinks(jobId: string): QuickBuildLinks {
   const base = `/jobs/${jobId}?tab=quick-build`;
   return {
-    // Says "new" outright: the bare tab opens on the saved sheets once the
-    // job has some.
+    // Says "new" outright: the bare tab opens on the saved sheets when the
+    // grid is empty and the job has some.
     start: withQuery(base, { view: "new" }),
-    draft: (draftId) => withQuery(base, { draft: draftId }),
     edit: (_jobId, sheetIds) =>
       withQuery(base, {
         view: "edit",
@@ -113,11 +95,4 @@ export function quoteFromSheetsHref(jobId: string, sheetIds?: string[]): string 
     jobId,
     fromSheets: sheetIds?.length ? sheetIds.join(",") : "all",
   });
-}
-
-/** The links for a mount point. */
-export function quickBuildLinksFor(mount: QuickBuildMount): QuickBuildLinks {
-  return mount.kind === "job"
-    ? jobQuickBuildLinks(mount.jobId)
-    : quickBuildPageLinks;
 }

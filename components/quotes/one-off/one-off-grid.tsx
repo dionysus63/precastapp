@@ -29,6 +29,7 @@ import {
   RECT_STEPS_POSITION_OPTIONS,
   normalizeRectStepsPosition,
 } from "@/lib/rect-steps";
+import { rowIsQuotable } from "@/lib/quotes/job-quick-build";
 import {
   ONE_OFF_MAX_OPENINGS,
   ONE_OFF_MAX_ROWS,
@@ -174,6 +175,11 @@ type OneOffGridProps = {
    * grid without prices.
    */
   prices?: OneOffPrices | null;
+  /**
+   * The job's own Quick Build: a "For Quote" row shows which structures are
+   * marked for a quote, and a click on it marks or unmarks one.
+   */
+  quoteMarks?: boolean;
 };
 
 function setOpening(
@@ -222,6 +228,7 @@ export function OneOffGrid({
   activeRowId = null,
   onActiveRowChange,
   prices = null,
+  quoteMarks = false,
 }: OneOffGridProps) {
   const confirm = useConfirm();
   const tableRef = useRef<HTMLTableElement>(null);
@@ -1087,14 +1094,43 @@ export function OneOffGrid({
     commit([...rows, added], `Added ${structureName(added, rows.length)}.`);
   }
 
+  /** The For Quote row: marks or unmarks one structure. */
+  function toggleQuoteMark(rowIndex: number) {
+    const row = rows[rowIndex];
+    if (!row) {
+      return;
+    }
+    const marked = row.quoteReady === true;
+    const next = rows.map((entry, index) => {
+      if (index !== rowIndex) {
+        return entry;
+      }
+      if (!marked) {
+        return { ...entry, quoteReady: true };
+      }
+      const { quoteReady: _mark, ...rest } = entry;
+      void _mark;
+      return rest;
+    });
+    commit(
+      next,
+      marked
+        ? `${structureName(row, rowIndex)} is no longer marked for a quote.`
+        : `${structureName(row, rowIndex)} marked for a quote.`,
+    );
+  }
+
   function duplicateRow(rowIndex: number) {
     if (rows.length >= ONE_OFF_MAX_ROWS) {
       return;
     }
     const source = rows[rowIndex];
     const number = nextFreeStructureNumber(setup.prefix, allNumbers);
+    // A copy is a new structure: it is not marked for a quote until asked.
+    const { quoteReady: _mark, ...unmarked } = source;
+    void _mark;
     const copy: OneOffRow = {
-      ...source,
+      ...unmarked,
       id: createRowId(),
       structureNumber: `${setup.prefix}${number}`,
       openings: source.openings.map((cell) => ({ ...cell })),
@@ -1973,6 +2009,57 @@ export function OneOffGrid({
                 );
               })}
             </tr>
+            {quoteMarks && !editMode ? (
+              <tr data-quick-build-for-quote-row>
+                <th
+                  scope="row"
+                  className={`${labelCellClassName} h-8`}
+                  title="Structures marked here have enough typed to go on a quote. Ready for Quote under the grid marks every one that prices."
+                >
+                  For Quote
+                </th>
+                {allCell(null, null, "grey")}
+                {rows.map((row, rowIndex) => {
+                  const { result, isDuplicate } = summaries[rowIndex];
+                  const quotable = !isDuplicate && rowIsQuotable(row, result);
+                  const marked = quotable && row.quoteReady === true;
+                  return (
+                    <td
+                      key={row.id}
+                      className={`${structureCellClass(rowIndex)} h-8 px-1`}
+                    >
+                      {quotable ? (
+                        <button
+                          type="button"
+                          onClick={() => toggleQuoteMark(rowIndex)}
+                          data-quick-build-for-quote={marked ? "yes" : "no"}
+                          aria-pressed={marked}
+                          title={
+                            marked
+                              ? "Marked for a quote. Click to take the mark off."
+                              : "Not marked for a quote yet. Click to mark it."
+                          }
+                          className={`w-full text-left text-2xs font-semibold ${
+                            marked
+                              ? "text-emerald-700"
+                              : "text-slate-500 hover:text-slate-900"
+                          }`}
+                        >
+                          {marked ? "✓ Yes" : "○ No"}
+                        </button>
+                      ) : (
+                        <span
+                          className="text-2xs text-slate-400"
+                          title="Not enough typed to price this structure yet."
+                        >
+                          —
+                        </span>
+                      )}
+                    </td>
+                  );
+                })}
+              </tr>
+            ) : null}
             {editMode ? null : (
               <tr>
                 <th scope="row" className={`${labelCellClassName} h-8`} />
