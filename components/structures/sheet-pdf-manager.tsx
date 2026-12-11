@@ -11,6 +11,7 @@ import {
   type SheetPdfShape,
 } from "@/lib/sheet-pdf";
 import { SCAN_CODE_MARKER_FIELD } from "@/lib/drill-sheet-scan-code";
+import { INSPECTION_FIELD } from "@/lib/sheet-inspection";
 import { PIN_CONTRACT_FIELD } from "@/lib/sheet-pin-contract";
 import {
   tableBodyClassName,
@@ -387,6 +388,9 @@ export function SheetPdfManager({
             {expectedFieldNames[shownFields].join("\n")}
             {"\n\nOptional, used when the drawing has it:\n"}
             {`${PIN_CONTRACT_FIELD}  (the job's NYSDOT Contract #)\n`}
+            {shownFields === "RECTANGULAR"
+              ? `${INSPECTION_FIELD}  (the sheet's Inspection, or its template's)\n`
+              : null}
             {`${SCAN_CODE_MARKER_FIELD}  (a box where the scan code prints; without it the code prints in the bottom ${shownFields === "CIRCULAR" ? "right" : "left"} corner)`}
           </pre>
         ) : null}

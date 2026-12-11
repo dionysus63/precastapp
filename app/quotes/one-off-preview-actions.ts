@@ -27,6 +27,7 @@ import {
 } from "@/lib/quotes/one-off-drill-sheets";
 import { fillRectSheetPdf } from "@/lib/rect-sheet-pdf-generate";
 import { returnActionError } from "@/lib/server/action-errors";
+import { sheetInspection } from "@/lib/sheet-inspection";
 import { sheetPinContractNumber } from "@/lib/sheet-pin-contract";
 
 export type OneOffSheetPreviewInput = {
@@ -113,6 +114,8 @@ export async function renderOneOffSheetPreview(input: OneOffSheetPreviewInput) {
           id: true,
           name: true,
           shape: true,
+          // A row not saved yet has no inspection of its own.
+          inspection: true,
           topSlabOpeningInches: true,
           sheetPdf: true,
         },
@@ -158,7 +161,7 @@ export async function renderOneOffSheetPreview(input: OneOffSheetPreviewInput) {
           findMoldSheetSettings(loaded.diameterConfigs, insideDiameterFeet),
         ),
         hasSteps: false,
-        inspection: "",
+        inspection: sheetInspection(null, template.inspection),
         approvedBy: "",
         useBase: "",
         useRiser: "",
@@ -201,6 +204,7 @@ export async function renderOneOffSheetPreview(input: OneOffSheetPreviewInput) {
           namedExtraCastings(row.extraCastings, loaded.castingOptions),
         ) || null,
       pinContractNumber,
+      inspection: sheetInspection(null, template.inspection),
     };
     const built = await fillRectSheetPdf(
       meta,

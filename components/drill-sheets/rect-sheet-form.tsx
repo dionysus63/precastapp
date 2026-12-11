@@ -11,6 +11,7 @@ import { ExtraCastingsField } from "@/components/drill-sheets/extra-castings-fie
 import Link from "next/link";
 import { isActionError, type ActionError } from "@/lib/action-result";
 import { randomId } from "@/lib/random-id";
+import { inspectionPlaceholder } from "@/lib/sheet-inspection";
 import { localTodayInput } from "@/lib/date-only";
 import {
   formatFeetInchesShort,
@@ -55,6 +56,11 @@ export type RectSheetTemplateOption = {
   id: string;
   name: string;
   agencyStandard: string | null;
+  /**
+   * The template's inspection: what a sheet prints while its own Inspection
+   * box is empty (lib/sheet-inspection.ts). Missing = none.
+   */
+  inspection?: string | null;
   wallThicknessInches: number;
   baseSlabThicknessInches: number;
   topSlabThicknessInches: number;
@@ -614,6 +620,12 @@ export function RectSheetForm({
                   type="text"
                   value={inspection}
                   onChange={(e) => setInspection(e.target.value)}
+                  placeholder={inspectionPlaceholder(template?.inspection)}
+                  title={
+                    template?.inspection
+                      ? "Empty prints the template's inspection. Type here to print something else on this sheet."
+                      : undefined
+                  }
                   className={structureInputClassName}
                 />
               </div>

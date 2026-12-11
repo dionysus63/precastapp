@@ -27,6 +27,8 @@ type RectSizePayload = {
 export type TemplatePayload = {
   name: string;
   agencyStandard: string | null;
+  /** Prints in the Inspection box of the template's drill sheets. */
+  inspection: string | null;
   shape: StructureShape;
   wallThicknessInches: number;
   baseSlabThicknessInches: number;
@@ -218,6 +220,7 @@ export function parseTemplateData(data: Record<string, unknown>): TemplatePayloa
   return {
     name,
     agencyStandard: String(data.agencyStandard ?? "").trim() || null,
+    inspection: String(data.inspection ?? "").trim() || null,
     shape,
     wallThicknessInches: requirePositiveNumber(
       data.wallThicknessInches,
@@ -489,6 +492,7 @@ export function buildNestedCreate(payload: TemplatePayload) {
   return {
     name: payload.name,
     agencyStandard: payload.agencyStandard,
+    inspection: payload.inspection,
     shape: payload.shape,
     wallThicknessInches: decimal(payload.wallThicknessInches),
     baseSlabThicknessInches: decimal(payload.baseSlabThicknessInches),

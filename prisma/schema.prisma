@@ -605,6 +605,10 @@ model StructureTemplate {
   id                          String                  @id @default(cuid())
   name                        String                  @unique
   agencyStandard              String?
+  /// What prints in the INSPECTION box of this template's drill sheets, unless
+  /// a sheet has its own (JobStructureCalc.inspection). Read when the sheet's
+  /// PDF is made, so a change here reaches the sheets already saved.
+  inspection                  String?
   shape                       StructureShape          @default(CIRCULAR)
   wallThicknessInches         Decimal                 @default(8) @db.Decimal(6, 2)
   baseSlabThicknessInches     Decimal                 @default(8) @db.Decimal(6, 2)

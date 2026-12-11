@@ -17,6 +17,7 @@ import {
   getTopOfBottomSlabElevation,
   type PipeConnectionType,
 } from "@/lib/drill-sheet";
+import { sheetInspection } from "@/lib/sheet-inspection";
 import { sheetPinContractNumber } from "@/lib/sheet-pin-contract";
 import {
   findMoldSheetSettings,
@@ -29,6 +30,8 @@ export const drillSheetDetailInclude = {
     select: {
       name: true,
       agencyStandard: true,
+      // Printed when the sheet has no inspection of its own (lib/sheet-inspection.ts).
+      inspection: true,
       shape: true,
       topSlabOpeningInches: true,
       sheetPdf: true,
@@ -295,7 +298,10 @@ export function buildDrillSheetDetail(
     insideDiameterFeet,
     sheetDiameter: resolveSheetDiameter(insideDiameterFeet, mold),
     hasSteps: calc.hasSteps,
-    inspection: calc.inspection ?? "",
+    inspection: sheetInspection(
+      calc.inspection,
+      sheet.structureTemplate?.inspection,
+    ),
     approvedBy: calc.approvedBy ?? "",
     useBase: calc.useBase ?? "",
     useRiser: calc.useRiser ?? "",

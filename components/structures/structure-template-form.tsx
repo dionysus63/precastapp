@@ -64,6 +64,8 @@ export type CastingOption = {
 export type StructureTemplateFormValue = {
   name: string;
   agencyStandard: string;
+  /** Prints in the Inspection box of the template's drill sheets. */
+  inspection: string;
   shape: "CIRCULAR" | "RECTANGULAR";
   wallThicknessInches: string;
   baseSlabThicknessInches: string;
@@ -193,6 +195,7 @@ function moldOptionLabel(mold: TemplateMoldOption): string {
 const defaultFormValue: StructureTemplateFormValue = {
   name: "",
   agencyStandard: "",
+  inspection: "",
   shape: "CIRCULAR",
   wallThicknessInches: "8",
   baseSlabThicknessInches: "8",
@@ -237,6 +240,7 @@ export function StructureTemplateForm({
   const initial = defaultValue ?? defaultFormValue;
   const [name, setName] = useState(initial.name);
   const [agencyStandard, setAgencyStandard] = useState(initial.agencyStandard);
+  const [inspection, setInspection] = useState(initial.inspection);
   const [shape, setShape] = useState(initial.shape);
   const [wallThicknessInches, setWallThicknessInches] = useState(
     initial.wallThicknessInches,
@@ -370,6 +374,7 @@ export function StructureTemplateForm({
     return JSON.stringify({
       name,
       agencyStandard,
+      inspection,
       shape,
       wallThicknessInches,
       baseSlabThicknessInches,
@@ -416,6 +421,7 @@ export function StructureTemplateForm({
   }, [
     name,
     agencyStandard,
+    inspection,
     shape,
     wallThicknessInches,
     baseSlabThicknessInches,
@@ -507,6 +513,19 @@ export function StructureTemplateForm({
                 type="text"
                 value={agencyStandard}
                 onChange={(e) => setAgencyStandard(e.target.value)}
+                className={fieldBoxClassName("lg")}
+              />
+            </Field>
+            <Field
+              label="Inspection"
+              htmlFor="template-inspection"
+              hint="Prints on this template's drill sheets."
+            >
+              <input
+                id="template-inspection"
+                type="text"
+                value={inspection}
+                onChange={(e) => setInspection(e.target.value)}
                 className={fieldBoxClassName("lg")}
               />
             </Field>

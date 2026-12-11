@@ -109,6 +109,7 @@ export default async function EditStructureTemplatePage({
   const defaultValue: StructureTemplateFormValue = {
     name: template.name,
     agencyStandard: template.agencyStandard ?? "",
+    inspection: template.inspection ?? "",
     shape: template.shape as "CIRCULAR" | "RECTANGULAR",
     wallThicknessInches: decimalToString(template.wallThicknessInches),
     baseSlabThicknessInches: decimalToString(template.baseSlabThicknessInches),

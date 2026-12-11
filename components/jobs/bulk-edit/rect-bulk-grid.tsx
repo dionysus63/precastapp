@@ -9,6 +9,7 @@ import type {
 } from "@/components/drill-sheets/rect-sheet-form";
 import type { RectBulkEditRow } from "@/lib/job-structures-bulk-edit";
 import { randomId } from "@/lib/random-id";
+import { inspectionPlaceholder } from "@/lib/sheet-inspection";
 import {
   computeRectStructure,
   rectTemplateSlabs,
@@ -243,12 +244,15 @@ export function RectBulkGrid({
     numeric = false,
     /** Set when the template dictates this cell: shown greyed, not editable. */
     lockedValue: string | null = null,
+    /** Greyed text of an empty cell: the template's inspection. */
+    placeholder?: string,
   ) => (
     <input
       type="text"
       data-r={rowIndex}
       data-c={col}
       value={lockedValue ?? row.values[field]}
+      placeholder={placeholder}
       disabled={lockedValue != null}
       title={lockedValue != null ? "Set by the template" : undefined}
       onChange={(event) => patchValues(row, { [field]: event.target.value })}
@@ -517,7 +521,16 @@ export function RectBulkGrid({
                     />
                   </td>
                   <td className={tableGridCellClassName}>
-                    {cellInput(row, rowIndex, 10, "inspection", "w-24")}
+                    {cellInput(
+                      row,
+                      rowIndex,
+                      10,
+                      "inspection",
+                      "w-24",
+                      false,
+                      null,
+                      inspectionPlaceholder(rowTemplate?.inspection),
+                    )}
                   </td>
                   <td
                     className={`${tableCellBordersClassName} px-2 py-1 whitespace-nowrap`}

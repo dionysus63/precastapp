@@ -56,6 +56,7 @@ import {
   RECT_WEIGHT_PIECE_LINES,
 } from "@/lib/rect-template-pdf-fields";
 import { toWinAnsiText } from "@/lib/pdf-text";
+import { INSPECTION_FIELD } from "@/lib/sheet-inspection";
 import { PIN_CONTRACT_FIELD } from "@/lib/sheet-pin-contract";
 
 const LINE_WIDTH_PT = 0.8;
@@ -109,6 +110,9 @@ export function buildRectSheetFieldMap(
     project: meta.project,
     // NYSDOT jobs only; drawings without the blank skip it.
     [PIN_CONTRACT_FIELD]: meta.pinContractNumber ?? "",
+    // Rect drawings have no Inspection box of their own; one that gets an
+    // `inspection` blank has it filled.
+    [INSPECTION_FIELD]: meta.inspection ?? "",
     date: extras.date ?? "",
     catch_basin_name: meta.structureNumber,
     wall_thickness: wholeInches(result.wallThicknessFeet),
