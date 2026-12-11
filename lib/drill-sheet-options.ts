@@ -104,6 +104,7 @@ export async function loadDrillSheetFormOptions(
           ? template.name
           : `${template.name} (inactive)`,
       agencyStandard: template.agencyStandard,
+      inspection: template.inspection,
       wallThicknessInches: Number(template.wallThicknessInches),
       baseSlabThicknessInches: Number(template.baseSlabThicknessInches),
       topSlabThicknessInches: Number(template.topSlabThicknessInches),
@@ -243,6 +244,7 @@ export async function loadRectSheetFormOptions(
         id: template.id,
         name: template.name,
         agencyStandard: template.agencyStandard,
+        inspection: template.inspection,
         wallThicknessInches: Number(template.wallThicknessInches),
         baseSlabThicknessInches: Number(template.baseSlabThicknessInches),
         topSlabThicknessInches: Number(template.topSlabThicknessInches),

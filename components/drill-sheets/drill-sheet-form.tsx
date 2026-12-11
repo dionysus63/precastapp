@@ -12,6 +12,7 @@ import {
 import { ExtraCastingsField } from "@/components/drill-sheets/extra-castings-field";
 import { formatSheetDateInput } from "@/lib/date-only";
 import { randomId } from "@/lib/random-id";
+import { inspectionPlaceholder, sheetInspection } from "@/lib/sheet-inspection";
 import { useMemo, useState } from "react";
 import { SectionCard } from "@/components/dashboard/section-card";
 import {
@@ -45,6 +46,11 @@ export type DrillSheetTemplateOption = {
   id: string;
   name: string;
   agencyStandard: string | null;
+  /**
+   * The template's inspection: what a sheet prints while its own Inspection
+   * box is empty (lib/sheet-inspection.ts). Missing = none.
+   */
+  inspection?: string | null;
   wallThicknessInches: number;
   baseSlabThicknessInches: number;
   topSlabThicknessInches: number;
@@ -477,7 +483,7 @@ export function DrillSheetForm({
     insideDiameterFeet: selectedDiameter?.insideDiameterFeet ?? null,
     sheetDiameter: moldSheetDiameter,
     hasSteps,
-    inspection,
+    inspection: sheetInspection(inspection, selectedTemplate?.inspection),
     approvedBy,
     useBase,
     useRiser,
@@ -807,6 +813,12 @@ export function DrillSheetForm({
               type="text"
               value={inspection}
               onChange={(e) => setInspection(e.target.value)}
+              placeholder={inspectionPlaceholder(selectedTemplate?.inspection)}
+              title={
+                selectedTemplate?.inspection
+                  ? "Empty prints the template's inspection. Type here to print something else on this sheet."
+                  : undefined
+              }
               className={structureInputClassName}
             />
           </div>

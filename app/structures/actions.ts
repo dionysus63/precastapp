@@ -255,6 +255,7 @@ async function updateStructureTemplateOrThrow(
         data: {
           name: nested.name,
           agencyStandard: nested.agencyStandard,
+          inspection: nested.inspection,
           shape: nested.shape,
           wallThicknessInches: nested.wallThicknessInches,
           baseSlabThicknessInches: nested.baseSlabThicknessInches,
@@ -335,6 +336,7 @@ export async function duplicateStructureTemplate(templateId: string) {
         data: {
           name,
           agencyStandard: source.agencyStandard,
+          inspection: source.inspection,
           shape: source.shape,
           wallThicknessInches: source.wallThicknessInches,
           baseSlabThicknessInches: source.baseSlabThicknessInches,

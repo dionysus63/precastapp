@@ -17,6 +17,7 @@ import {
   fillRectSheetTemplatePdf,
 } from "@/lib/rect-template-pdf";
 import { sheetPdfSlabLabel } from "@/lib/sheet-pdf";
+import { sheetInspection } from "@/lib/sheet-inspection";
 import { sheetPinContractNumber } from "@/lib/sheet-pin-contract";
 import { readSheetPdfBytes } from "@/lib/sheet-pdf-service";
 import type { RectStructureResult } from "@/lib/rect-structure";
@@ -64,6 +65,10 @@ export async function buildRectSheetPdfBytes(
         })),
       ) || null,
     pinContractNumber: sheetPinContractNumber(sheet),
+    inspection: sheetInspection(
+      sheet.calc?.inspection,
+      sheet.structureTemplate?.inspection,
+    ),
   };
 
   return fillRectSheetPdf(meta, result, sheet.structureTemplate?.sheetPdf ?? null, {

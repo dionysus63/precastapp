@@ -16,6 +16,8 @@ export const rectSheetDetailInclude = {
       id: true,
       name: true,
       agencyStandard: true,
+      // Printed when the sheet has no inspection of its own (lib/sheet-inspection.ts).
+      inspection: true,
       shape: true,
       sheetPdf: true,
     },

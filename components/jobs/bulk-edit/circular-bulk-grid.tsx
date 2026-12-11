@@ -7,6 +7,7 @@ import type {
   DrillSheetFormValues,
 } from "@/lib/drill-sheet-detail";
 import type { CircularBulkEditRow } from "@/lib/job-structures-bulk-edit";
+import { inspectionPlaceholder } from "@/lib/sheet-inspection";
 import {
   computeDrillSheet,
   type DiameterConfig,
@@ -227,12 +228,15 @@ export function CircularBulkGrid({
     >,
     widthClass: string,
     numeric = false,
+    /** Greyed text of an empty cell: the template's inspection. */
+    placeholder?: string,
   ) => (
     <input
       type="text"
       data-r={rowIndex}
       data-c={col}
       value={row.values[field]}
+      placeholder={placeholder}
       onChange={(event) => patchValues(row, { [field]: event.target.value })}
       onKeyDown={(event) => {
         if (isFillDownKey(event)) {
@@ -481,7 +485,15 @@ export function CircularBulkGrid({
                     />
                   </td>
                   <td className={tableGridCellClassName}>
-                    {cellInput(row, rowIndex, 10, "inspection", "w-24")}
+                    {cellInput(
+                      row,
+                      rowIndex,
+                      10,
+                      "inspection",
+                      "w-24",
+                      false,
+                      inspectionPlaceholder(template?.inspection),
+                    )}
                   </td>
                   <td
                     className={`${tableCellBordersClassName} px-2 py-1 whitespace-nowrap`}

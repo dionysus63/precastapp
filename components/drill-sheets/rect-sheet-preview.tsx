@@ -24,6 +24,11 @@ export type RectSheetPreviewMeta = {
    * have a blank for it; unset or blank on jobs that are not DOT work.
    */
   pinContractNumber?: string;
+  /**
+   * The sheet's inspection, or its template's (lib/sheet-inspection.ts).
+   * Printed only on Sheet PDFs that have an `inspection` blank.
+   */
+  inspection?: string;
 };
 
 type RectSheetPreviewProps = {
