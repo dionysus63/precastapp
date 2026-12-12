@@ -127,11 +127,12 @@ export function WalkInTicketLinesCard({
                   Last scan
                 </div>
                 <div className="break-words text-lg font-bold leading-tight text-emerald-900">
-                  {lastScan.wasNew ? "Added" : "One more"} {scannedLine.itemCode}
+                  {lastScan.wasNew ? "Added" : "One more"}{" "}
+                  {scannedLine.description || scannedLine.itemCode}
                 </div>
                 <div className="text-sm text-emerald-800">
-                  {scannedLine.description}, now{" "}
-                  {Number(scannedLine.quantity) || 0} on the ticket
+                  {scannedLine.description ? `${scannedLine.itemCode}, ` : ""}
+                  now {Number(scannedLine.quantity) || 0} on the ticket
                 </div>
               </div>
               <button
@@ -215,13 +216,17 @@ export function WalkInTicketLinesCard({
                         <path d="M14 11v6" />
                       </svg>
                     </button>
+                    {/* The description leads: it is what the dispatcher
+                        reads in the book, the code is for looking it up. */}
                     <span className="min-w-0">
-                      <span className="font-semibold text-slate-900">
-                        {line.itemCode}
+                      <span className="text-sm font-semibold text-slate-900">
+                        {line.description || line.itemCode}
                       </span>
-                      <span className="ml-1.5 text-slate-500">
-                        {line.description}
-                      </span>
+                      {line.description ? (
+                        <span className="ml-1.5 text-slate-500">
+                          {line.itemCode}
+                        </span>
+                      ) : null}
                     </span>
                   </div>
                   <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
@@ -264,7 +269,10 @@ export function WalkInTicketLinesCard({
                         onChange={(event) =>
                           updateLine(line.key, "quantity", event.target.value)
                         }
-                        className={`w-9 ${inlineTableInputClass} !px-0 text-center [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
+                        // Large and boxed; a selected number (after a scan)
+                        // stays dark on a pale highlight instead of white
+                        // on blue.
+                        className={`h-8 w-14 ${inlineTableInputClass} !border-slate-300 !bg-white !px-0 text-center !text-base font-bold selection:bg-amber-200 selection:text-slate-900 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
                       />
                       <button
                         type="button"
