@@ -4,6 +4,7 @@ import { localTodayInput } from "@/lib/date-only";
 import { useRouter } from "next/navigation";
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -32,6 +33,13 @@ import type { QuoteLineFulfillment } from "@/lib/delivery-fulfillment";
 import { buildDrainRingDiameterGroups } from "@/components/delivery-tickets/drain-ring-matrix-utils";
 import { collapseCastingTicketLines } from "@/lib/casting-ticket-lines";
 import { navigateAfterAction } from "@/lib/reload-after-action";
+import { registerScanConsumer } from "@/lib/scanner/scan-bus";
+import {
+  NEW_WALK_IN_TICKET_HREF,
+  findProductByScanCode,
+} from "@/lib/scanner/scan-codes";
+import { playScanSound } from "@/lib/scanner/scan-sounds";
+import { toast } from "sonner";
 import { describeActionFailure } from "@/lib/action-result";
 import {
   computeOverQuoteEntries,
@@ -69,7 +77,10 @@ import { useStructureSplit } from "@/components/delivery-tickets/delivery-ticket
 import { useWalkInProductFilter } from "@/components/delivery-tickets/delivery-ticket-editor/use-walk-in-product-filter";
 import { WalkInProductPicker } from "@/components/delivery-tickets/delivery-ticket-editor/walk-in-product-picker";
 import { WalkInTicketHeader } from "@/components/delivery-tickets/delivery-ticket-editor/walk-in-ticket-header";
-import { WalkInTicketLinesCard } from "@/components/delivery-tickets/delivery-ticket-editor/walk-in-ticket-lines-card";
+import {
+  WalkInTicketLinesCard,
+  type WalkInLastScan,
+} from "@/components/delivery-tickets/delivery-ticket-editor/walk-in-ticket-lines-card";
 
 export type DeliveryTicketEditorProps = {
   mode: "create" | "edit";
@@ -518,10 +529,11 @@ export function DeliveryTicketEditor({
     return map;
   }, [lines]);
 
-  function addWalkInLine(productId: string) {
+  /** Adds the product, or one more of it; answers its line's key. */
+  function addWalkInLine(productId: string): string | null {
     const product = products.find((entry) => entry.id === productId);
     if (!product) {
-      return;
+      return null;
     }
     const existing = lines.find(
       (line) => line.quoteLineItemId == null && line.productId === productId,
@@ -567,7 +579,107 @@ export function DeliveryTicketEditor({
     );
     markDirty();
     setError(null);
+    return existing ? existing.key : newKey;
   }
+
+  // Barcode scanner (lib/scanner): the last scan, shown on the strip above
+  // the lines until the next one. What it did is kept so Undo can take it
+  // back, typed-over quantity included.
+  const [lastScan, setLastScan] = useState<
+    | (WalkInLastScan & {
+        /** The line's quantity before the scan; null when the scan made it. */
+        previousQuantity: string | null;
+      })
+    | null
+  >(null);
+
+  function handleScannedCode(scannedCode: string) {
+    const code = scannedCode.trim();
+    if (ticketType !== "WALK_IN") {
+      playScanSound("nothing-added");
+      toast.warning(
+        `Scanned ${code}. Scanning adds to walk-in tickets, and this is a job ticket.`,
+      );
+      return;
+    }
+    if (leaveTarget || pending) {
+      // A question is on the screen, or the ticket is being saved.
+      playScanSound("nothing-added");
+      return;
+    }
+    const product = findProductByScanCode(products, code);
+    if (!product) {
+      playScanSound("nothing-added");
+      setLastScan({
+        kind: "unknown",
+        code,
+        nonce: Date.now(),
+        previousQuantity: null,
+      });
+      return;
+    }
+    const existing = lines.find(
+      (line) => line.quoteLineItemId == null && line.productId === product.id,
+    );
+    const lineKey = addWalkInLine(product.id);
+    if (!lineKey) {
+      return;
+    }
+    playScanSound("added");
+    setLastScan({
+      kind: "added",
+      code: product.productCode,
+      lineKey,
+      wasNew: !existing,
+      nonce: Date.now(),
+      previousQuantity: existing ? existing.quantity : null,
+    });
+  }
+
+  function undoLastScan() {
+    if (lastScan?.kind !== "added") {
+      return;
+    }
+    if (lastScan.previousQuantity == null) {
+      removeLine(lastScan.lineKey);
+    } else {
+      updateWalkInLine(lastScan.lineKey, "quantity", lastScan.previousQuantity);
+    }
+    setLastScan(null);
+  }
+
+  /** The New Walk-In Ticket barcode was scanned while this ticket is open. */
+  function handleScanLeaveRequest(href: string): boolean {
+    if (pending) {
+      return true;
+    }
+    if (!isDirty) {
+      return false;
+    }
+    setLeaveTarget(href);
+    return true;
+  }
+
+  // The scanner listener calls in from outside React: keep what it calls
+  // pointed at this render's lines and products.
+  const scanHandlersRef = useRef({
+    onCode: handleScannedCode,
+    onLeaveRequest: handleScanLeaveRequest,
+  });
+  useLayoutEffect(() => {
+    scanHandlersRef.current = {
+      onCode: handleScannedCode,
+      onLeaveRequest: handleScanLeaveRequest,
+    };
+  });
+  useEffect(
+    () =>
+      registerScanConsumer({
+        onCode: (code) => scanHandlersRef.current.onCode(code),
+        onLeaveRequest: (href) => scanHandlersRef.current.onLeaveRequest(href),
+      }),
+    [],
+  );
 
   /** Switch price lists: re-fetch the catalog, then smart-reprice — lines
    * still at the OLD list's catalog price follow the new list; hand-entered
@@ -820,6 +932,8 @@ export function DeliveryTicketEditor({
   async function submit(
     status: SaveDeliveryTicketInput["status"],
     destination: "detail" | "walkIns" | "preview" = "detail",
+    /** Go here after the save instead (the New Walk-In Ticket barcode). */
+    thenHref?: string,
   ) {
     setError(null);
     const payload = buildPayload(status);
@@ -894,8 +1008,9 @@ export function DeliveryTicketEditor({
       if ("error" in result && result.error) {
         setError(result.error);
       } else if ("success" in result && result.success) {
-        const href =
-          destination === "preview"
+        const href = thenHref
+          ? thenHref
+          : destination === "preview"
             ? `/delivery-tickets/${result.ticketId}/preview?from=${returnTo.key}`
             : destination === "walkIns"
               ? returnTo.href
@@ -984,15 +1099,23 @@ export function DeliveryTicketEditor({
             const target = leaveTarget;
             setIsDirty(false);
             setLeaveTarget(null);
+            if (target === NEW_WALK_IN_TICKET_HREF) {
+              // Scanned from a new walk-in ticket this is the page already
+              // open: only a full load gives a blank ticket.
+              navigateAfterAction(target);
+              return;
+            }
             router.push(target);
           }}
           onSave={() => {
+            const target = leaveTarget;
             setLeaveTarget(null);
             void submit(
               mode === "edit"
                 ? (defaultValues?.status ?? "DRAFT")
                 : "DRAFT",
               ticketType === "WALK_IN" ? "walkIns" : "detail",
+              target === NEW_WALK_IN_TICKET_HREF ? target : undefined,
             );
           }}
         />
@@ -1141,6 +1264,8 @@ export function DeliveryTicketEditor({
                 walkInMissingPriceCount={walkInMissingPriceCount}
                 defaultTaxRatePercent={defaultTaxRatePercent}
                 totalWeight={totalWeight}
+                lastScan={lastScan}
+                onUndoScan={undoLastScan}
               />
             </div>
           ) : null}
