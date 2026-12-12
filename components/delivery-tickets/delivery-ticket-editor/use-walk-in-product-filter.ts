@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { sortProductsByGroupOrder } from "@/lib/product-group-order";
 import { WALK_IN_RESULT_LIMIT } from "./editor-styles";
 import type { ProductGroupOption, ProductOption } from "./types";
 
@@ -176,15 +177,10 @@ export function useWalkInProductFilter(
     if (walkInPickerMode !== "groups" || !groupFilterIds) {
       return filtered;
     }
-    // A group filter is active: list products in the order set on the group
-    // (Settings → Product Groups); ties keep the catalog code order.
-    const rank = (product: ProductOption) =>
-      Math.min(
-        ...(product.groupMemberships ?? [])
-          .filter((membership) => groupFilterIds.has(membership.groupId))
-          .map((membership) => membership.sortOrder),
-      );
-    return [...filtered].sort((a, b) => rank(a) - rank(b));
+    // A group filter is active: list products group by group (the picked
+    // group, then its sub-groups in their order), each in the order set on
+    // it (Settings → Product Groups); ties keep the catalog code order.
+    return sortProductsByGroupOrder(filtered, [...groupFilterIds]);
   }, [
     products,
     walkInSearch,

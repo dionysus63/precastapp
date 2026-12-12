@@ -2,170 +2,336 @@
 
 import { revalidatePath } from "next/cache";
 import { AppPermission } from "@/app/generated/prisma/client";
+import type { Prisma, PrismaClient } from "@/app/generated/prisma/client";
 import { requirePermission } from "@/lib/auth/session";
 import { withDatabaseRetry } from "@/lib/prisma";
+import {
+  applySiblingOrder,
+  cleanGroupName,
+  isGroupNameTaken,
+  siblingOrderAfterMove,
+  type ProductGroupSnapshot,
+} from "@/lib/product-groups/group-editing";
+import { loadProductGroupSnapshots } from "@/lib/product-groups/product-groups-data";
+import {
+  isNextRedirectError,
+  translatePrismaError,
+} from "@/lib/server/action-errors";
 
 const PAGE_PATH = "/settings/product-groups";
 
-function parseSortOrder(raw: FormDataEntryValue | null): number {
-  const parsed = Number(String(raw ?? "").trim());
-  return Number.isFinite(parsed) ? Math.round(parsed) : 0;
+/**
+ * Every save on the Product Groups page answers with all groups as the
+ * database now holds them, so the page shows the result without a reload
+ * (in-place refreshes fail on the office LAN: lib/reload-after-action.ts;
+ * an action's return value always arrives).
+ */
+export type ProductGroupsSaved = { groups: ProductGroupSnapshot[] };
+
+/** A refused save: why, and the groups as they stand, when they could be read. */
+export type ProductGroupsRefused = {
+  error: string;
+  groups?: ProductGroupSnapshot[];
+};
+
+/** Thrown inside a save for something the user can put right. */
+class GroupSaveRefused extends Error {}
+
+/**
+ * Checks the permission, runs one save and answers with the fresh groups.
+ * A failure comes back as `{ error }` (a thrown message would not reach the
+ * user in a production build) together with the groups as they are, so the
+ * page can drop the change it had already shown.
+ */
+async function saveGroups<Extra extends object = object>(
+  run: (client: PrismaClient) => Promise<Extra | void>,
+): Promise<(ProductGroupsSaved & Extra) | ProductGroupsRefused> {
+  await requirePermission(AppPermission.SETTINGS_MANAGE);
+  try {
+    const result = await withDatabaseRetry(async (client) => {
+      const extra = await run(client);
+      const groups = await loadProductGroupSnapshots(client);
+      return { ...(extra ?? {}), groups } as ProductGroupsSaved & Extra;
+    });
+    revalidatePath(PAGE_PATH);
+    return result;
+  } catch (error) {
+    if (isNextRedirectError(error)) {
+      throw error;
+    }
+    const message =
+      error instanceof GroupSaveRefused
+        ? error.message
+        : translatePrismaError(error).message;
+    try {
+      const groups = await withDatabaseRetry(loadProductGroupSnapshots);
+      return { error: message, groups };
+    } catch {
+      return { error: message };
+    }
+  }
 }
 
-export async function createProductGroupFormAction(
-  formData: FormData,
-): Promise<void> {
-  await requirePermission(AppPermission.SETTINGS_MANAGE);
-  const name = String(formData.get("name") ?? "").trim();
-  const parentId = String(formData.get("parentId") ?? "").trim() || null;
+function distinctIds(ids: readonly string[]): string[] {
+  return [...new Set(ids.map((id) => String(id).trim()).filter(Boolean))];
+}
+
+async function listGroupsForNaming(client: PrismaClient) {
+  return client.productGroup.findMany({
+    orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+    select: { id: true, name: true, parentId: true },
+  });
+}
+
+function requireName(raw: string): string {
+  const name = cleanGroupName(String(raw ?? ""));
   if (!name) {
-    return;
+    throw new GroupSaveRefused("Type a name for the group.");
   }
-  try {
-    await withDatabaseRetry((client) =>
-      client.productGroup.create({
-        data: { name, parentId, sortOrder: parseSortOrder(formData.get("sortOrder")) },
-      }),
-    );
-  } catch {
-    // Duplicate name under the same parent — leave the page unchanged.
-    return;
+  if (name.length > 80) {
+    throw new GroupSaveRefused("Keep the group name under 80 characters.");
   }
-  revalidatePath(PAGE_PATH);
+  return name;
 }
 
-export async function updateProductGroupFormAction(
-  formData: FormData,
-): Promise<void> {
-  await requirePermission(AppPermission.SETTINGS_MANAGE);
-  const id = String(formData.get("id") ?? "").trim();
-  const name = String(formData.get("name") ?? "").trim();
-  if (!id || !name) {
-    return;
-  }
-  try {
-    await withDatabaseRetry((client) =>
-      client.productGroup.update({
-        where: { id },
-        data: { name, sortOrder: parseSortOrder(formData.get("sortOrder")) },
-      }),
-    );
-  } catch {
-    return;
-  }
-  revalidatePath(PAGE_PATH);
+function nameTakenMessage(name: string, parentName: string | null): string {
+  return parentName
+    ? `${parentName} already has a sub-group named "${name}".`
+    : `There is already a group named "${name}".`;
 }
 
-/** Deletes the group, its sub-groups, and all memberships (cascade). */
-export async function deleteProductGroupFormAction(
-  formData: FormData,
-): Promise<void> {
-  await requirePermission(AppPermission.SETTINGS_MANAGE);
-  const id = String(formData.get("id") ?? "").trim();
-  if (!id) {
-    return;
-  }
-  await withDatabaseRetry((client) =>
-    client.productGroup.delete({ where: { id } }),
-  );
-  revalidatePath(PAGE_PATH);
-}
-
-/** Adds every checked product in one submit (duplicates are skipped),
- * appended after the group's existing members. */
-export async function addProductGroupMembersFormAction(
-  formData: FormData,
-): Promise<void> {
-  await requirePermission(AppPermission.SETTINGS_MANAGE);
-  const groupId = String(formData.get("groupId") ?? "").trim();
-  const productIds = formData
-    .getAll("productIds")
-    .map((value) => String(value).trim())
-    .filter(Boolean);
-  if (!groupId || productIds.length === 0) {
-    return;
-  }
-  await withDatabaseRetry(async (client) => {
-    const last = await client.productGroupMember.aggregate({
-      where: { groupId },
+/**
+ * Makes a group (no parent) or a sub-group, at the end of the groups beside
+ * it. Sub-groups go one level deep only.
+ */
+export async function createProductGroupAction(input: {
+  name: string;
+  parentId: string | null;
+}): Promise<(ProductGroupsSaved & { createdId: string }) | ProductGroupsRefused> {
+  return saveGroups(async (client) => {
+    const name = requireName(input.name);
+    const parentId = input.parentId?.trim() || null;
+    const groups = await listGroupsForNaming(client);
+    const parent = parentId
+      ? groups.find((group) => group.id === parentId)
+      : null;
+    if (parentId && !parent) {
+      throw new GroupSaveRefused(
+        "That group no longer exists. It may have been deleted on another PC.",
+      );
+    }
+    if (parent?.parentId) {
+      throw new GroupSaveRefused("A sub-group cannot hold sub-groups of its own.");
+    }
+    if (isGroupNameTaken(groups, parentId, name)) {
+      throw new GroupSaveRefused(nameTakenMessage(name, parent?.name ?? null));
+    }
+    const last = await client.productGroup.aggregate({
+      where: { parentId },
       _max: { sortOrder: true },
     });
-    const start = (last._max.sortOrder ?? -1) + 1;
-    await client.productGroupMember.createMany({
-      data: productIds.map((productId, index) => ({
-        groupId,
-        productId,
-        sortOrder: start + index,
-      })),
-      skipDuplicates: true,
-    });
-  });
-  revalidatePath(PAGE_PATH);
-}
-
-/** Persists a drag-reorder: members take the position of their id in
- * `orderedMemberIds`; ids added concurrently keep their place at the end. */
-export async function reorderProductGroupMembers(
-  groupId: string,
-  orderedMemberIds: string[],
-): Promise<void> {
-  await requirePermission(AppPermission.SETTINGS_MANAGE);
-  if (!groupId.trim() || orderedMemberIds.length === 0) {
-    return;
-  }
-  await withDatabaseRetry(async (client) => {
-    const members = await client.productGroupMember.findMany({
-      where: { groupId },
-      orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+    const created = await client.productGroup.create({
+      data: { name, parentId, sortOrder: (last._max.sortOrder ?? -1) + 1 },
       select: { id: true },
     });
-    const position = new Map(orderedMemberIds.map((id, index) => [id, index]));
-    const ordered = [...members].sort((a, b) => {
-      const aPos = position.get(a.id) ?? orderedMemberIds.length;
-      const bPos = position.get(b.id) ?? orderedMemberIds.length;
-      return aPos - bPos;
-    });
+    return { createdId: created.id };
+  });
+}
+
+export async function renameProductGroupAction(
+  groupId: string,
+  rawName: string,
+): Promise<ProductGroupsSaved | ProductGroupsRefused> {
+  return saveGroups(async (client) => {
+    const name = requireName(rawName);
+    const groups = await listGroupsForNaming(client);
+    const group = groups.find((entry) => entry.id === groupId);
+    if (!group) {
+      throw new GroupSaveRefused(
+        "That group no longer exists. It may have been deleted on another PC.",
+      );
+    }
+    if (isGroupNameTaken(groups, group.parentId, name, group.id)) {
+      const parent = groups.find((entry) => entry.id === group.parentId);
+      throw new GroupSaveRefused(nameTakenMessage(name, parent?.name ?? null));
+    }
+    await client.productGroup.update({ where: { id: group.id }, data: { name } });
+  });
+}
+
+/**
+ * Moves a group one place up or down among the groups beside it, and
+ * renumbers those so their order no longer leans on equal sort numbers.
+ */
+export async function moveProductGroupAction(
+  groupId: string,
+  direction: "up" | "down",
+): Promise<ProductGroupsSaved | ProductGroupsRefused> {
+  return saveGroups(async (client) => {
+    const groups = await listGroupsForNaming(client);
+    const siblingIds = siblingOrderAfterMove(groups, groupId, direction);
+    if (!siblingIds) {
+      return;
+    }
+    const ordered = applySiblingOrder(groups, siblingIds).filter((group) =>
+      siblingIds.includes(group.id),
+    );
     await client.$transaction(
-      ordered.map((entry, index) =>
-        client.productGroupMember.update({
-          where: { id: entry.id },
+      ordered.map((group, index) =>
+        client.productGroup.update({
+          where: { id: group.id },
           data: { sortOrder: index },
         }),
       ),
     );
   });
-  revalidatePath(PAGE_PATH);
 }
 
-export async function addProductGroupMemberFormAction(
-  formData: FormData,
+/** Deletes the group, its sub-groups and what was in them. Products stay. */
+export async function deleteProductGroupAction(
+  groupId: string,
+): Promise<ProductGroupsSaved | ProductGroupsRefused> {
+  return saveGroups(async (client) => {
+    await client.productGroup.deleteMany({ where: { id: groupId } });
+  });
+}
+
+/** Adds products at the end of the group, in the order given. */
+export async function addProductsToGroupAction(
+  groupId: string,
+  productIds: string[],
+): Promise<ProductGroupsSaved | ProductGroupsRefused> {
+  return saveGroups(async (client) => {
+    const ids = distinctIds(productIds);
+    if (ids.length === 0) {
+      return;
+    }
+    await appendMembers(client, groupId, ids);
+  });
+}
+
+async function appendMembers(
+  client: PrismaClient | Prisma.TransactionClient,
+  groupId: string,
+  productIds: string[],
 ): Promise<void> {
-  await requirePermission(AppPermission.SETTINGS_MANAGE);
-  const groupId = String(formData.get("groupId") ?? "").trim();
-  const productId = String(formData.get("productId") ?? "").trim();
-  if (!groupId || !productId) {
-    return;
-  }
-  await withDatabaseRetry((client) =>
-    client.productGroupMember.upsert({
-      where: { groupId_productId: { groupId, productId } },
-      create: { groupId, productId },
-      update: {},
+  const [existing, last] = await Promise.all([
+    client.productGroupMember.findMany({
+      where: { groupId, productId: { in: productIds } },
+      select: { productId: true },
     }),
-  );
-  revalidatePath(PAGE_PATH);
+    client.productGroupMember.aggregate({
+      where: { groupId },
+      _max: { sortOrder: true },
+    }),
+  ]);
+  const have = new Set(existing.map((member) => member.productId));
+  const start = (last._max.sortOrder ?? -1) + 1;
+  await client.productGroupMember.createMany({
+    data: productIds
+      .filter((productId) => !have.has(productId))
+      .map((productId, index) => ({
+        groupId,
+        productId,
+        sortOrder: start + index,
+      })),
+    skipDuplicates: true,
+  });
 }
 
-export async function removeProductGroupMemberFormAction(
-  formData: FormData,
-): Promise<void> {
-  await requirePermission(AppPermission.SETTINGS_MANAGE);
-  const id = String(formData.get("id") ?? "").trim();
-  if (!id) {
-    return;
-  }
-  await withDatabaseRetry((client) =>
-    client.productGroupMember.delete({ where: { id } }),
-  );
-  revalidatePath(PAGE_PATH);
+/** Takes products out of the group. The products themselves stay. */
+export async function removeProductsFromGroupAction(
+  groupId: string,
+  productIds: string[],
+): Promise<ProductGroupsSaved | ProductGroupsRefused> {
+  return saveGroups(async (client) => {
+    const ids = distinctIds(productIds);
+    if (ids.length === 0) {
+      return;
+    }
+    await client.productGroupMember.deleteMany({
+      where: { groupId, productId: { in: ids } },
+    });
+  });
+}
+
+/**
+ * Saves the order of a group's products: each takes the place of its id in
+ * `orderedProductIds`. A product added on another PC meanwhile keeps its
+ * place after them.
+ */
+export async function setProductGroupOrderAction(
+  groupId: string,
+  orderedProductIds: string[],
+): Promise<ProductGroupsSaved | ProductGroupsRefused> {
+  return saveGroups(async (client) => {
+    const wanted = distinctIds(orderedProductIds);
+    const members = await client.productGroupMember.findMany({
+      where: { groupId },
+      orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+      select: { id: true, productId: true, sortOrder: true },
+    });
+    const place = new Map(wanted.map((productId, index) => [productId, index]));
+    const ordered = [...members].sort(
+      (a, b) =>
+        (place.get(a.productId) ?? wanted.length) -
+        (place.get(b.productId) ?? wanted.length),
+    );
+    const changed = ordered
+      .map((member, index) => ({ member, index }))
+      .filter(({ member, index }) => member.sortOrder !== index);
+    if (changed.length === 0) {
+      return;
+    }
+    await client.$transaction(
+      changed.map(({ member, index }) =>
+        client.productGroupMember.update({
+          where: { id: member.id },
+          data: { sortOrder: index },
+        }),
+      ),
+    );
+  });
+}
+
+/**
+ * Moves products from one group to the end of another. One that is already
+ * in the other group just leaves the first.
+ */
+export async function moveProductsToGroupAction(
+  fromGroupId: string,
+  toGroupId: string,
+  productIds: string[],
+): Promise<ProductGroupsSaved | ProductGroupsRefused> {
+  return saveGroups(async (client) => {
+    const ids = distinctIds(productIds);
+    if (ids.length === 0 || fromGroupId === toGroupId) {
+      return;
+    }
+    const target = await client.productGroup.findUnique({
+      where: { id: toGroupId },
+      select: { id: true },
+    });
+    if (!target) {
+      throw new GroupSaveRefused(
+        "That group no longer exists. It may have been deleted on another PC.",
+      );
+    }
+    // Keep the order the products had in the group they leave.
+    const leaving = await client.productGroupMember.findMany({
+      where: { groupId: fromGroupId, productId: { in: ids } },
+      orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+      select: { productId: true },
+    });
+    const moving = leaving.map((member) => member.productId);
+    if (moving.length === 0) {
+      return;
+    }
+    await client.$transaction(async (tx) => {
+      await appendMembers(tx, toGroupId, moving);
+      await tx.productGroupMember.deleteMany({
+        where: { groupId: fromGroupId, productId: { in: moving } },
+      });
+    });
+  });
 }
