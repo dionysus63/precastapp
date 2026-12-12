@@ -1,320 +1,54 @@
 import { SettingsShell } from "@/components/settings/settings-shell";
-import { SectionCard } from "@/components/dashboard/section-card";
 import {
-  createProductGroupFormAction,
-  deleteProductGroupFormAction,
-  updateProductGroupFormAction,
-} from "@/app/settings/product-groups/actions";
-import { GroupProductPicker } from "@/components/settings/group-product-picker";
-import { GroupMemberReorderTable } from "@/components/settings/group-member-reorder-table";
-import { ReloadOnSubmitForm } from "@/components/settings/reload-on-submit-form";
+  ProductGroupsEditor,
+  type ProductGroupsEditorProduct,
+} from "@/components/settings/product-groups-editor";
 import { withDatabaseRetry } from "@/lib/prisma";
 import {
-  tableBodyClassName,
-  tableCellClassName,
-  tableClassName,
-  tableFlushWrapperClassName,
-  tableHeaderCellClassName,
-} from "@/lib/table-styles";
-
-const inputClassName =
-  "rounded-lg border border-slate-200 px-2 py-1.5 text-xs";
-
-type GroupWithMembers = {
-  id: string;
-  name: string;
-  parentId: string | null;
-  sortOrder: number;
-  members: {
-    id: string;
-    product: { id: string; productCode: string; name: string };
-  }[];
-};
-
-function GroupEditor({
-  group,
-  productOptions,
-  isSubGroup = false,
-}: {
-  group: GroupWithMembers;
-  productOptions: { id: string; productCode: string; name: string }[];
-  isSubGroup?: boolean;
-}) {
-  return (
-    <div
-      className={
-        isSubGroup
-          ? "rounded-lg border border-slate-200 p-3"
-          : undefined
-      }
-    >
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <ReloadOnSubmitForm
-          action={updateProductGroupFormAction}
-          className="flex flex-wrap items-end gap-2"
-        >
-          <input type="hidden" name="id" value={group.id} />
-          <div>
-            <label
-              htmlFor={`group-name-${group.id}`}
-              className="block text-3xs font-semibold uppercase tracking-wide text-slate-500"
-            >
-              {isSubGroup ? "Sub-group name" : "Group name"}
-            </label>
-            <input
-              id={`group-name-${group.id}`}
-              name="name"
-              defaultValue={group.name}
-              required
-              className={`mt-1 w-48 ${inputClassName}`}
-            />
-          </div>
-          <div>
-            <label
-              htmlFor={`group-sort-${group.id}`}
-              className="block text-3xs font-semibold uppercase tracking-wide text-slate-500"
-            >
-              Sort
-            </label>
-            <input
-              id={`group-sort-${group.id}`}
-              name="sortOrder"
-              type="number"
-              step="1"
-              defaultValue={group.sortOrder}
-              className={`mt-1 w-16 ${inputClassName}`}
-            />
-          </div>
-          <button
-            type="submit"
-            className="rounded-lg btn-plain px-3 py-1.5 text-xs font-medium"
-          >
-            Save
-          </button>
-        </ReloadOnSubmitForm>
-        <ReloadOnSubmitForm action={deleteProductGroupFormAction}>
-          <input type="hidden" name="id" value={group.id} />
-          <button
-            type="submit"
-            className="text-xs font-medium text-red-700 underline hover:text-red-900"
-          >
-            {isSubGroup ? "Delete sub-group" : "Delete group"}
-          </button>
-        </ReloadOnSubmitForm>
-      </div>
-
-      <details className="group/add mt-3 rounded-lg border border-slate-200">
-        <summary className="flex cursor-pointer select-none items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 [&::-webkit-details-marker]:hidden">
-          <span
-            aria-hidden="true"
-            className="inline-block text-slate-400 transition-transform group-open/add:rotate-90"
-          >
-            ▸
-          </span>
-          Add products
-        </summary>
-        <div className="border-t border-slate-100 px-3 py-2">
-          <GroupProductPicker
-            groupId={group.id}
-            products={productOptions}
-            memberProductIds={group.members.map((member) => member.product.id)}
-          />
-        </div>
-      </details>
-
-      <details className="group/order mt-2 rounded-lg border border-slate-200">
-        <summary className="flex cursor-pointer select-none items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 [&::-webkit-details-marker]:hidden">
-          <span
-            aria-hidden="true"
-            className="inline-block text-slate-400 transition-transform group-open/order:rotate-90"
-          >
-            ▸
-          </span>
-          Rearrange / edit
-          <span className="font-normal text-slate-400">
-            {group.members.length} product{group.members.length === 1 ? "" : "s"}
-          </span>
-        </summary>
-        <div className="border-t border-slate-100 px-3 py-2">
-          <p className="mb-2 text-2xs text-slate-400">
-            Products appear on the walk-in screen in this order — drag ⋮⋮ to
-            rearrange.
-          </p>
-          <GroupMemberReorderTable
-            groupId={group.id}
-            members={group.members.map((member) => ({
-              id: member.id,
-              productCode: member.product.productCode,
-              name: member.product.name,
-            }))}
-          />
-        </div>
-      </details>
-    </div>
-  );
-}
+  getDefaultPriceListId,
+  getProductPricesForList,
+} from "@/lib/price-list-service";
+import { loadProductGroupSnapshots } from "@/lib/product-groups/product-groups-data";
 
 export default async function ProductGroupsPage() {
-  const [groups, products] = await Promise.all([
-    withDatabaseRetry((prisma) =>
-      prisma.productGroup.findMany({
-        orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
-        include: {
-          members: {
-            // Display order — the walk-in picker lists them the same way.
-            orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
-            select: {
-              id: true,
-              product: {
-                select: { id: true, productCode: true, name: true },
-              },
-            },
-          },
+  const { groups, products } = await withDatabaseRetry(async (prisma) => {
+    const [groups, rows, priceListId] = await Promise.all([
+      loadProductGroupSnapshots(prisma),
+      // Active products can be added. One that is no longer active but still
+      // sits in a group is listed there, so it can be taken out.
+      prisma.product.findMany({
+        where: {
+          OR: [{ status: "ACTIVE" }, { groupMemberships: { some: {} } }],
+        },
+        select: {
+          id: true,
+          productCode: true,
+          name: true,
+          status: true,
+          productCategory: { select: { name: true } },
         },
       }),
-    ),
-    withDatabaseRetry((prisma) =>
-      prisma.product.findMany({
-        where: { status: "ACTIVE" },
-        orderBy: { productCode: "asc" },
-        select: { id: true, productCode: true, name: true },
-      }),
-    ),
-  ]);
-
-  const topLevel = groups.filter((group) => group.parentId == null);
-  const childrenByParent = new Map<string, typeof groups>();
-  for (const group of groups) {
-    if (group.parentId) {
-      const list = childrenByParent.get(group.parentId) ?? [];
-      list.push(group);
-      childrenByParent.set(group.parentId, list);
-    }
-  }
+      getDefaultPriceListId(prisma),
+    ]);
+    const prices = await getProductPricesForList(
+      rows.map((row) => row.id),
+      priceListId,
+      prisma,
+    );
+    const products: ProductGroupsEditorProduct[] = rows.map((row) => ({
+      id: row.id,
+      productCode: row.productCode,
+      name: row.name,
+      categoryName: row.productCategory.name,
+      listPrice: prices.has(row.id) ? Number(prices.get(row.id)) : null,
+      active: row.status === "ACTIVE",
+    }));
+    return { groups, products };
+  });
 
   return (
-    <SettingsShell
-      title="Product Groups"
-     
-    >
-      <SectionCard
-        title="New group"
-        description="Leave the parent blank for a top-level group, or pick one to create a sub-group inside it."
-      >
-        <ReloadOnSubmitForm
-          action={createProductGroupFormAction}
-          className="flex flex-wrap items-end gap-2"
-        >
-          <div>
-            <label
-              htmlFor="newGroupName"
-              className="block text-3xs font-semibold uppercase tracking-wide text-slate-500"
-            >
-              Name
-            </label>
-            <input
-              id="newGroupName"
-              name="name"
-              required
-              placeholder="e.g. Septic Packages"
-              className={`mt-1 w-56 ${inputClassName}`}
-            />
-          </div>
-          <div>
-            <label
-              htmlFor="newGroupParent"
-              className="block text-3xs font-semibold uppercase tracking-wide text-slate-500"
-            >
-              Parent group (optional)
-            </label>
-            <select
-              id="newGroupParent"
-              name="parentId"
-              className={`mt-1 w-56 ${inputClassName}`}
-            >
-              <option value="">None — top-level group</option>
-              {topLevel.map((group) => (
-                <option key={group.id} value={group.id}>
-                  {group.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label
-              htmlFor="newGroupSort"
-              className="block text-3xs font-semibold uppercase tracking-wide text-slate-500"
-            >
-              Sort
-            </label>
-            <input
-              id="newGroupSort"
-              name="sortOrder"
-              type="number"
-              step="1"
-              defaultValue={0}
-              className={`mt-1 w-16 ${inputClassName}`}
-            />
-          </div>
-          <button
-            type="submit"
-            className="rounded-lg btn-main px-4 py-1.5 text-xs font-medium"
-          >
-            Create
-          </button>
-        </ReloadOnSubmitForm>
-      </SectionCard>
-
-      {topLevel.length === 0 ? (
-        <SectionCard title="Groups" noPadding>
-          <div className={tableFlushWrapperClassName}>
-            <table className={tableClassName}>
-              <thead>
-                <tr>
-                  <th className={tableHeaderCellClassName}>Group</th>
-                </tr>
-              </thead>
-              <tbody className={tableBodyClassName}>
-                <tr>
-                  <td className={`${tableCellClassName} text-slate-500`}>
-                    No groups yet — create one above and it appears as a filter
-                    on the walk-in screen.
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </SectionCard>
-      ) : (
-        topLevel.map((group) => {
-          const children = childrenByParent.get(group.id) ?? [];
-          return (
-            <SectionCard
-              key={group.id}
-              title={group.name}
-              description={`${group.members.length} product${
-                group.members.length === 1 ? "" : "s"
-              } directly in this group · ${children.length} sub-group${
-                children.length === 1 ? "" : "s"
-              }. Deleting a group removes its sub-groups and assignments, never the products.`}
-            >
-              <GroupEditor group={group} productOptions={products} />
-              {children.length > 0 ? (
-                <div className="mt-4 space-y-3">
-                  {children.map((child) => (
-                    <GroupEditor
-                      key={child.id}
-                      group={child}
-                      productOptions={products}
-                      isSubGroup
-                    />
-                  ))}
-                </div>
-              ) : null}
-            </SectionCard>
-          );
-        })
-      )}
+    <SettingsShell title="Product Groups">
+      <ProductGroupsEditor initialGroups={groups} products={products} />
     </SettingsShell>
   );
 }
