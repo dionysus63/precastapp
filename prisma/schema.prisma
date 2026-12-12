@@ -204,6 +204,20 @@ model ProductGroupMember {
   @@index([productId])
 }
 
+/// What one chapter of the walk-in barcode book held when it was last marked
+/// as printed (Walk-Ins → Barcode Book). One row per chapter, replaced at the
+/// next printing; the screen compares it with the chapter as it is now.
+model BarcodeBookPrintedChapter {
+  /// A ProductGroup id, or "cover" for the inside cover. Not a relation: the
+  /// pages stay in the binder after their group is deleted.
+  chapterKey    String   @id
+  chapterName   String
+  /// PrintedContent (lib/barcode-book/book-prints.ts).
+  contentJson   Json
+  printedAt     DateTime
+  printedByName String?
+}
+
 model CastingSupplier {
   id        String                @id @default(cuid())
   name      String                @unique

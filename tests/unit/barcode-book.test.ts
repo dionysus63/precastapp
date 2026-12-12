@@ -130,7 +130,13 @@ describe("barcode book pages", () => {
     const columns = layOutChapterColumns(chapterOf("A", [[null, 14]]));
     expect(columns.map((column) => column.length)).toEqual([6, 6, 2]);
     const layout = layOutBook([chapterOf("A", [[null, 14]])]);
-    expect(layout.pages.map((page) => page.pageNumber)).toEqual([2, 3]);
+    expect(
+      layout.pages.map((page) => [page.pageInChapter, page.pagesInChapter]),
+    ).toEqual([
+      [1, 2],
+      [2, 2],
+    ]);
+    // The inside cover counts.
     expect(layout.pageCount).toBe(3);
   });
 
@@ -163,18 +169,26 @@ describe("barcode book pages", () => {
     expect(columns[1][0]).toEqual({ kind: "heading", title: "Big", continued: true });
   });
 
-  it("starts every chapter on its own page, after the inside cover", () => {
+  it("starts every chapter on its own page and numbers its pages on their own", () => {
     const layout = layOutBook([
       chapterOf("A", [[null, 13]]),
       chapterOf("B", [[null, 1]]),
       chapterOf("C", [[null, 30]]),
     ]);
     expect(
-      layout.chapters.map((chapter) => [chapter.name, chapter.firstPage, chapter.lastPage]),
+      layout.chapters.map((chapter) => [chapter.name, chapter.pageCount]),
     ).toEqual([
-      ["A", 2, 3],
-      ["B", 4, 4],
-      ["C", 5, 7],
+      ["A", 2],
+      ["B", 1],
+      ["C", 3],
+    ]);
+    expect(layout.pages.map((page) => `${page.chapterName}${page.pageInChapter}`)).toEqual([
+      "A1",
+      "A2",
+      "B1",
+      "C1",
+      "C2",
+      "C3",
     ]);
     expect(layout.pageCount).toBe(7);
   });
@@ -200,12 +214,13 @@ describe("barcode book HTML", () => {
     expect(html).toContain('data-code="Rings-1"');
     expect(html).not.toContain('data-code="Rings-2"');
     expect(html).toContain("No barcode");
-    expect(html).toContain("Valves &lt;&amp;&gt;, page 3 of 3");
+    expect(html).toContain("Valves &lt;&amp;&gt;, page 1 of 1");
+    expect(html).toContain("Rings, page 1 of 1");
     expect(html).toContain("List prices from Standard. Printed 12-12-2026.");
     expect(html).toContain("$10.00 / EA");
   });
 
-  it("prints only the ticked chapters, with their page numbers in the whole book", () => {
+  it("prints only the ticked chapters", () => {
     const html = buildBarcodeBookHtml({
       ...base,
       includeCover: false,
@@ -213,6 +228,7 @@ describe("barcode book HTML", () => {
     });
     expect(html.match(/<section class="page/g)?.length).toBe(1);
     expect(html).not.toContain("NEW-WALK-IN-TICKET");
-    expect(html).toContain("page 3 of 3");
+    expect(html).not.toContain("Rings, page");
+    expect(html).toContain("page 1 of 1");
   });
 });
