@@ -3,9 +3,10 @@
  *
  * A page has two columns, filled down the left one first (Nick, 2026-12-12).
  * Every entry is the same height and so is every heading, so where things
- * land is known before anything is drawn: the inside cover can list each
- * chapter's page, and a chapter always starts on a page of its own, which
- * lets one chapter be reprinted without the rest.
+ * land is known before anything is drawn. A chapter always starts on a page
+ * of its own and numbers its own pages ("Drain Rings, page 1 of 2"), so a
+ * chapter that changes or grows can be reprinted without touching the
+ * chapters after it.
  *
  * Heights are in hundredths of an inch to keep the sums exact.
  */
@@ -29,10 +30,11 @@ export type BookColumnItem =
   | { kind: "entry"; entry: BookEntry };
 
 export type BookPage = {
-  /** Its number in the whole book; the inside cover is page 1. */
-  pageNumber: number;
   groupId: string;
   chapterName: string;
+  /** 1 for the chapter's first page. */
+  pageInChapter: number;
+  pagesInChapter: number;
   columns: BookColumnItem[][];
 };
 
@@ -40,8 +42,7 @@ export type BookChapterPages = {
   groupId: string;
   name: string;
   entryCount: number;
-  firstPage: number;
-  lastPage: number;
+  pageCount: number;
 };
 
 export type BookLayout = {
@@ -96,44 +97,37 @@ export function layOutChapterColumns(chapter: BookChapter): BookColumnItem[][] {
   return columns;
 }
 
-/**
- * The whole book: the inside cover as page 1, then every chapter. Printing
- * only some chapters uses this same layout, so a reprinted chapter keeps the
- * page numbers it has in the full book.
- */
+/** The whole book: every chapter's pages, in chapter order. */
 export function layOutBook(chapters: readonly BookChapter[]): BookLayout {
   const pages: BookPage[] = [];
   const chapterPages: BookChapterPages[] = [];
-  let pageNumber = 1;
 
   for (const chapter of chapters) {
     const columns = layOutChapterColumns(chapter);
-    const firstPage = pageNumber + 1;
-    for (
-      let index = 0;
-      index < columns.length;
-      index += BOOK_COLUMNS_PER_PAGE
-    ) {
-      pageNumber += 1;
+    const pagesInChapter = Math.ceil(columns.length / BOOK_COLUMNS_PER_PAGE);
+    for (let page = 0; page < pagesInChapter; page += 1) {
       pages.push({
-        pageNumber,
         groupId: chapter.groupId,
         chapterName: chapter.name,
-        columns: columns.slice(index, index + BOOK_COLUMNS_PER_PAGE),
+        pageInChapter: page + 1,
+        pagesInChapter,
+        columns: columns.slice(
+          page * BOOK_COLUMNS_PER_PAGE,
+          (page + 1) * BOOK_COLUMNS_PER_PAGE,
+        ),
       });
     }
     chapterPages.push({
       groupId: chapter.groupId,
       name: chapter.name,
       entryCount: chapter.entryCount,
-      firstPage,
-      lastPage: pageNumber,
+      pageCount: pagesInChapter,
     });
   }
 
   return {
     pages,
     chapters: chapterPages,
-    pageCount: pageNumber,
+    pageCount: pages.length + 1,
   };
 }

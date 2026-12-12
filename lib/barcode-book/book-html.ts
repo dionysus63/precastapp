@@ -108,7 +108,7 @@ function chapterPageHtml(input: BarcodeBookHtmlInput, page: BookPage): string {
     .join("");
   return `<section class="page"><div class="head"><span class="chapter">${escapeHtml(page.chapterName)}</span><span class="book">${escapeHtml(BOOK_TITLE)}</span></div><div class="cols">${columns}</div>${footerHtml(
     input,
-    `${page.chapterName}, page ${page.pageNumber} of ${input.layout.pageCount}`,
+    `${page.chapterName}, page ${page.pageInChapter} of ${page.pagesInChapter}`,
   )}</section>`;
 }
 
@@ -126,10 +126,13 @@ function coverPageHtml(input: BarcodeBookHtmlInput): string {
     (step, index) =>
       `<div class="step"><span class="step-number">${index + 1}</span><span>${escapeHtml(step)}</span></div>`,
   ).join("");
+  // In the order they sit in the binder. No page numbers: every chapter
+  // numbers its own pages, so this page only changes when a chapter is
+  // added, renamed, moved or taken away.
   const chapters = layout.chapters
     .map(
-      (chapter) =>
-        `<div class="toc-row"><span class="toc-name">${escapeHtml(chapter.name)}</span><span class="toc-dots"></span><span class="toc-page">${chapter.firstPage}</span></div>`,
+      (chapter, index) =>
+        `<div class="toc-row"><span class="toc-number">${index + 1}</span><span class="toc-name">${escapeHtml(chapter.name)}</span></div>`,
     )
     .join("");
   return `<section class="page cover"><div class="cover-body">
@@ -138,7 +141,7 @@ function coverPageHtml(input: BarcodeBookHtmlInput): string {
 <div class="new-ticket">${barcodeSvg(NEW_WALK_IN_TICKET_SCAN_CODE, 0.6)}<div class="new-ticket-title">New Walk-In Ticket</div><div class="new-ticket-note">Scan this first. It opens a blank walk-in ticket from any screen of the app.</div></div>
 <h2>How to scan</h2>${steps}
 <h2>Chapters</h2><div class="toc">${chapters}</div>
-</div>${footerHtml(input, `Inside cover, page 1 of ${layout.pageCount}`)}</section>`;
+</div>${footerHtml(input, "Inside cover")}</section>`;
 }
 
 const quietZoneIn = (CODE128_QUIET_ZONE_MODULES * BOOK_BAR_WIDTH_IN).toFixed(2);
@@ -175,9 +178,8 @@ h2 { font-size: 14pt; margin: 0.3in 0 6pt; padding-bottom: 2pt; border-bottom: 0
 .step { display: flex; gap: 8pt; font-size: 11.5pt; line-height: 1.3; margin: 4pt 0; }
 .step-number { flex: none; width: 14pt; font-weight: bold; }
 .toc { column-count: 2; column-gap: 0.5in; font-size: 11.5pt; }
-.toc-row { display: flex; align-items: baseline; gap: 4pt; margin: 3pt 0; break-inside: avoid; }
-.toc-dots { flex: 1; border-bottom: 0.75pt dotted #777; transform: translateY(-3pt); }
-.toc-page { font-weight: bold; }
+.toc-row { display: flex; align-items: baseline; gap: 8pt; margin: 3pt 0; break-inside: avoid; }
+.toc-number { flex: none; width: 16pt; font-weight: bold; }
 `;
 
 export function buildBarcodeBookHtml(input: BarcodeBookHtmlInput): string {
