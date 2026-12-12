@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import { SectionCard } from "@/components/dashboard/section-card";
 import { formatUsd } from "@/lib/format";
 import { DASHBOARD_HEADER_HEIGHT, inlineTableInputClass } from "./editor-styles";
@@ -9,6 +10,20 @@ import {
   productPriceFor,
 } from "./editor-utils";
 import type { EditorLine, ProductOption } from "./types";
+
+/** What the barcode scanner did last (lib/scanner), for the strip above the
+ * lines. `nonce` changes with every scan, the same barcode twice included. */
+export type WalkInLastScan =
+  | {
+      kind: "added";
+      /** The product code as the product list spells it. */
+      code: string;
+      lineKey: string;
+      /** The scan put the line on the ticket; false when it added one more. */
+      wasNew: boolean;
+      nonce: number;
+    }
+  | { kind: "unknown"; code: string; nonce: number };
 
 type WalkInTicketLinesCardProps = {
   stickyRegionHeight: number;
@@ -24,6 +39,8 @@ type WalkInTicketLinesCardProps = {
   walkInMissingPriceCount: number;
   defaultTaxRatePercent: number;
   totalWeight: number;
+  lastScan: WalkInLastScan | null;
+  onUndoScan: () => void;
 };
 
 /** Walk-in "On this ticket" panel (sticky on xl): quantity steppers, price
@@ -42,7 +59,33 @@ export function WalkInTicketLinesCard({
   walkInMissingPriceCount,
   defaultTaxRatePercent,
   totalWeight,
+  lastScan,
+  onUndoScan,
 }: WalkInTicketLinesCardProps) {
+  // The line the last scan added to, while it is still on the ticket.
+  const scannedLine =
+    lastScan?.kind === "added"
+      ? (lines.find((line) => line.key === lastScan.lineKey) ?? null)
+      : null;
+  const scannedLineKey = scannedLine?.key ?? null;
+  const scanNonce = lastScan?.nonce ?? null;
+
+  // After a scan the cursor sits in that line's quantity with the number
+  // selected: typing a number replaces it, and the next scan needs no click.
+  const quantityInputsRef = useRef(new Map<string, HTMLInputElement>());
+  useEffect(() => {
+    if (scanNonce == null || !scannedLineKey) {
+      return;
+    }
+    const input = quantityInputsRef.current.get(scannedLineKey);
+    if (!input) {
+      return;
+    }
+    input.focus({ preventScroll: true });
+    input.select();
+    input.scrollIntoView({ block: "nearest" });
+  }, [scanNonce, scannedLineKey]);
+
   return (
     <div
       className="xl:sticky xl:self-start"
@@ -66,9 +109,54 @@ export function WalkInTicketLinesCard({
           ) : null
         }
       >
+        <div aria-live="polite" className="mb-2">
+          {lastScan?.kind === "unknown" ? (
+            <div className="rounded-lg border-2 border-red-400 bg-red-50 px-3 py-2">
+              <div className="text-3xs font-semibold uppercase tracking-wide text-red-800">
+                Last scan
+              </div>
+              <div className="break-words text-lg font-bold leading-tight text-red-900">
+                Not in the product list: {lastScan.code}
+              </div>
+              <div className="text-sm text-red-800">Nothing was added.</div>
+            </div>
+          ) : lastScan?.kind === "added" && scannedLine ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border-2 border-emerald-400 bg-emerald-50 px-3 py-2">
+              <div className="min-w-0">
+                <div className="text-3xs font-semibold uppercase tracking-wide text-emerald-800">
+                  Last scan
+                </div>
+                <div className="break-words text-lg font-bold leading-tight text-emerald-900">
+                  {lastScan.wasNew ? "Added" : "One more"} {scannedLine.itemCode}
+                </div>
+                <div className="text-sm text-emerald-800">
+                  {scannedLine.description}, now{" "}
+                  {Number(scannedLine.quantity) || 0} on the ticket
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onUndoScan}
+                className="shrink-0 rounded-lg btn-plain px-3 py-2 text-xs font-semibold"
+              >
+                Undo last scan
+              </button>
+            </div>
+          ) : (
+            <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+              <div className="text-3xs font-semibold uppercase tracking-wide text-slate-500">
+                Scanner
+              </div>
+              <div className="text-base font-bold leading-tight text-slate-700">
+                Ready to scan
+              </div>
+            </div>
+          )}
+        </div>
         {lines.length === 0 ? (
           <p className="text-xs text-slate-500">
-            Nothing here yet — tap products on the left to add them.
+            Nothing here yet. Scan a product in the book, or tap one on the
+            left.
           </p>
         ) : (
           <div className="space-y-1.5">
@@ -92,10 +180,15 @@ export function WalkInTicketLinesCard({
                 !priceMissing &&
                 catalogPrice != null &&
                 Math.abs(price - catalogPrice) >= 0.005;
+              const isScannedLine = line.key === scannedLineKey;
               return (
                 <div
                   key={line.key}
-                  className="rounded-lg border border-slate-200 p-2"
+                  className={`rounded-lg p-2 ${
+                    isScannedLine
+                      ? "border-2 border-emerald-400 bg-emerald-50/60"
+                      : "border border-slate-200"
+                  }`}
                 >
                   <div className="flex items-start gap-1.5 text-xs">
                     <button
@@ -156,6 +249,13 @@ export function WalkInTicketLinesCard({
                         −
                       </button>
                       <input
+                        ref={(element) => {
+                          if (element) {
+                            quantityInputsRef.current.set(line.key, element);
+                          } else {
+                            quantityInputsRef.current.delete(line.key);
+                          }
+                        }}
                         aria-label={`${line.itemCode} quantity`}
                         type="number"
                         min="0"
@@ -181,6 +281,11 @@ export function WalkInTicketLinesCard({
                       >
                         +
                       </button>
+                      {isScannedLine ? (
+                        <span className="text-2xs font-semibold text-sky-700">
+                          type a number to change it
+                        </span>
+                      ) : null}
                     </span>
                     <span className="flex items-center gap-1.5">
                       <span className="text-3xs font-semibold uppercase tracking-wide text-slate-400">

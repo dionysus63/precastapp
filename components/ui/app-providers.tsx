@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { Toaster, toast } from "sonner";
+import { BarcodeScannerListener } from "@/components/scanner/barcode-scanner-listener";
 import { AppVersionWatcher } from "@/components/ui/app-version-watcher";
 import { ConfirmDialogProvider } from "@/components/ui/confirm-dialog";
 import { takeFlashMessage } from "@/lib/reload-after-action";
@@ -28,6 +29,7 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
       <Toaster position="top-right" richColors closeButton />
       <FlashToast />
       <AppVersionWatcher />
+      <BarcodeScannerListener />
     </ConfirmDialogProvider>
   );
 }
