@@ -221,6 +221,9 @@ export function WalkInsBoard({
         >
           New Pickup Ticket
         </Link>
+        <Link href="/walk-ins/barcode-book" className={newTicketLinkClass}>
+          Barcode Book
+        </Link>
       </div>
 
       <PickupTileSection
