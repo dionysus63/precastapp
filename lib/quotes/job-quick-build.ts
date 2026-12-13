@@ -14,10 +14,13 @@ import {
 } from "@/lib/quotes/one-off-draft";
 import {
   ONE_OFF_MAX_ROWS,
+  createEmptySetup,
   resizeRowOpenings,
   type OneOffRow,
   type OneOffRowResult,
   type OneOffSection,
+  type OneOffSetup,
+  type OneOffShape,
   type OneOffShapeChoice,
 } from "@/lib/quotes/one-off-drill-sheets";
 
@@ -79,6 +82,26 @@ export function rowIsQuotable(
     result != null &&
     (result.ready || result.estimate === true)
   );
+}
+
+/**
+ * A shape choice widened by the shapes named in `add`. The job's grid shows
+ * a shape it has drill sheets of whether or not the shape was picked, so a
+ * new structure typed beside those sheets has to count as picked.
+ */
+export function withShapes(
+  choice: OneOffShapeChoice | null,
+  add: Record<OneOffShape, boolean>,
+): OneOffShapeChoice | null {
+  const circular = add.CIRCULAR || usesShape(choice, "CIRCULAR");
+  const rect = add.RECTANGULAR || usesShape(choice, "RECTANGULAR");
+  return circular && rect
+    ? "BOTH"
+    : circular
+      ? "CIRCULAR"
+      : rect
+        ? "RECTANGULAR"
+        : null;
 }
 
 function numberKey(value: string): string {
@@ -182,4 +205,67 @@ export function mergeDraftIntoQuickBuild(
           ? "RECTANGULAR"
           : (base.shapeChoice ?? draft.shapeChoice);
   return jobQuickBuildState(jobId, shapeChoice, circular, rect);
+}
+
+/**
+ * What "+ Add structure" starts a structure from when the job's grid has
+ * drill sheets of the shape but no structure of its own yet.
+ */
+export type QuickBuildStart = {
+  /** Template, casting, pipe and number prefix of the sheet it copies. */
+  setup: OneOffSetup;
+  /** The saved sheet those came from. */
+  fromNumber: string;
+};
+
+const numberOrder = new Intl.Collator("en", {
+  numeric: true,
+  sensitivity: "base",
+});
+
+/** "MH-12" → "MH-"; a number with no digits at its end has no prefix. */
+function numberPrefix(structureNumber: string): string | null {
+  const match = /^(.*?)\d+$/.exec(structureNumber.trim());
+  return match ? match[1] : null;
+}
+
+/**
+ * The setup a new structure of a job starts from when the job already has
+ * saved drill sheets of that shape: the template, casting and pipe of the
+ * last one in number order (MH-10 after MH-2), numbered with its prefix.
+ * `sheetRows` are the saved sheets as grid rows. A sheet on a template that
+ * is no longer offered (`templateIds`) is passed over. Null with no sheet
+ * to go by.
+ */
+export function startFromLastSheet(
+  shape: OneOffShape,
+  sheetRows: OneOffRow[],
+  templateIds: string[],
+): QuickBuildStart | null {
+  const offered = new Set(templateIds);
+  const last = sheetRows
+    .filter((row) => row.templateId && offered.has(row.templateId))
+    .sort((a, b) => numberOrder.compare(a.structureNumber, b.structureNumber))
+    .at(-1);
+  if (!last) {
+    return null;
+  }
+  const empty = createEmptySetup(shape);
+  return {
+    setup: {
+      ...empty,
+      templateId: last.templateId,
+      diameterFeet: shape === "CIRCULAR" ? last.diameterFeet : "",
+      castingProductId: last.castingProductId,
+      ...((last.extraCastings?.length ?? 0) > 0
+        ? { extraCastings: last.extraCastings }
+        : {}),
+      pipeType: last.pipeType,
+      pipeSize: last.pipeSize,
+      quantity: "1",
+      prefix: numberPrefix(last.structureNumber) ?? empty.prefix,
+      startNumber: "",
+    },
+    fromNumber: last.structureNumber.trim(),
+  };
 }

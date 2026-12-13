@@ -5,12 +5,16 @@ import { formatDraftSavedAt } from "@/components/quotes/one-off/one-off-drafts-c
 /**
  * The strip above the job's Quick Build that says whether the grid is saved
  * on the job, with the Save button. Ready for Quote and Create Drill Sheets
- * save too; this is for stopping part way.
+ * save too; this is for stopping part way. The same Save writes the changes
+ * typed on the drill sheets the grid also shows.
  */
 export function OneOffJobSaveBar({
   jobNumber,
   saved,
   dirty,
+  gridDirty = dirty,
+  sheetChanges = 0,
+  note = null,
   saving,
   error,
   onSave,
@@ -20,19 +24,41 @@ export function OneOffJobSaveBar({
   saved: { savedAt: string; savedBy: string | null } | null;
   /** Work since the last save (or since the page opened). */
   dirty: boolean;
+  /** The structures not drill sheets yet differ from what the job holds. */
+  gridDirty?: boolean;
+  /** Drill sheets with changes that are not saved. */
+  sheetChanges?: number;
+  /** What the last save did, shown while nothing has changed since. */
+  note?: string | null;
   saving: boolean;
   error: string | null;
   onSave: () => void;
 }) {
+  const sheetStatus =
+    sheetChanges > 0
+      ? `${sheetChanges === 1 ? "1 drill sheet has" : `${sheetChanges} drill sheets have`} changes that are not saved.`
+      : "";
   const status = saving
     ? "Saving…"
     : dirty
-      ? saved
-        ? "Changes since the last save."
-        : `Not saved yet. Save keeps these structures on ${jobNumber}.`
-      : saved
-        ? `Saved on ${jobNumber} ${formatDraftSavedAt(saved.savedAt)}${saved.savedBy ? ` by ${saved.savedBy}` : ""}.`
-        : "";
+      ? [
+          gridDirty
+            ? saved
+              ? "Changes since the last save."
+              : `Not saved yet. Save keeps these structures on ${jobNumber}.`
+            : "",
+          sheetStatus,
+        ]
+          .filter(Boolean)
+          .join(" ")
+      : [
+          note ?? "",
+          saved
+            ? `Saved on ${jobNumber} ${formatDraftSavedAt(saved.savedAt)}${saved.savedBy ? ` by ${saved.savedBy}` : ""}.`
+            : "",
+        ]
+          .filter(Boolean)
+          .join(" ");
 
   return (
     <div
@@ -45,7 +71,7 @@ export function OneOffJobSaveBar({
         </span>
         <span
           data-quick-build-save-status
-          className={`text-2xs ${saved && !dirty && !saving ? "text-emerald-700" : "text-slate-500"}`}
+          className={`text-2xs ${(saved || note) && !dirty && !saving ? "text-emerald-700" : "text-slate-500"}`}
           suppressHydrationWarning
         >
           {status}

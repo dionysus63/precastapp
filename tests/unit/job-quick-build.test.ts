@@ -4,6 +4,8 @@ import {
   jobQuickBuildState,
   mergeDraftIntoQuickBuild,
   rowIsQuotable,
+  startFromLastSheet,
+  withShapes,
   withoutCreatedStructures,
 } from "@/lib/quotes/job-quick-build";
 import {
@@ -170,5 +172,79 @@ describe("mergeDraftIntoQuickBuild", () => {
     expect(merged.shapeChoice).toBe("CIRCULAR");
     expect(merged.circular).toBe(base.circular);
     expect(merged.rect).toBe(base.rect);
+  });
+});
+
+/** A saved drill sheet as the grid reads it. */
+function sheetRow(structureNumber: string, templateId: string): OneOffRow {
+  return {
+    ...row(`sheet-${structureNumber}`, structureNumber),
+    templateId,
+    diameterFeet: "4",
+    castingProductId: `casting-of-${structureNumber}`,
+    pipeType: "PVC",
+    pipeSize: "8",
+    rimElevation: "100",
+  };
+}
+
+describe("withShapes", () => {
+  const none = { CIRCULAR: false, RECTANGULAR: false };
+
+  it("leaves the choice alone when no shape is added", () => {
+    expect(withShapes(null, none)).toBeNull();
+    expect(withShapes("CIRCULAR", none)).toBe("CIRCULAR");
+    expect(withShapes("BOTH", none)).toBe("BOTH");
+  });
+
+  it("counts a shape with a new structure beside its drill sheets as picked", () => {
+    expect(withShapes(null, { ...none, CIRCULAR: true })).toBe("CIRCULAR");
+    expect(withShapes(null, { ...none, RECTANGULAR: true })).toBe("RECTANGULAR");
+    expect(withShapes("RECTANGULAR", { ...none, CIRCULAR: true })).toBe("BOTH");
+    expect(withShapes("CIRCULAR", { ...none, CIRCULAR: true })).toBe("CIRCULAR");
+    expect(withShapes(null, { CIRCULAR: true, RECTANGULAR: true })).toBe("BOTH");
+  });
+});
+
+describe("startFromLastSheet", () => {
+  it("takes the template, casting, pipe and prefix of the last sheet in number order", () => {
+    const start = startFromLastSheet(
+      "CIRCULAR",
+      [sheetRow("MH-10", "t1"), sheetRow("MH-2", "t2"), sheetRow("MH-9", "t1")],
+      ["t1", "t2"],
+    );
+    expect(start?.fromNumber).toBe("MH-10");
+    expect(start?.setup).toMatchObject({
+      templateId: "t1",
+      diameterFeet: "4",
+      castingProductId: "casting-of-MH-10",
+      pipeType: "PVC",
+      pipeSize: "8",
+      quantity: "1",
+      prefix: "MH-",
+    });
+  });
+
+  it("passes over a sheet whose template is no longer offered", () => {
+    const start = startFromLastSheet(
+      "CIRCULAR",
+      [sheetRow("MH-1", "t1"), sheetRow("MH-2", "retired")],
+      ["t1"],
+    );
+    expect(start?.fromNumber).toBe("MH-1");
+  });
+
+  it("keeps the shape's own prefix when the last number ends in no digits", () => {
+    const start = startFromLastSheet(
+      "RECTANGULAR",
+      [sheetRow("Grease Trap", "t1")],
+      ["t1"],
+    );
+    expect(start?.setup.prefix).toBe("CB-");
+    expect(start?.setup.diameterFeet).toBe("");
+  });
+
+  it("has nothing to go by without a sheet", () => {
+    expect(startFromLastSheet("CIRCULAR", [], ["t1"])).toBeNull();
   });
 });

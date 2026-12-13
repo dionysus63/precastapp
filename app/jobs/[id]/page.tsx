@@ -18,10 +18,6 @@ type JobDetailPageProps = {
     tab?: string;
     category?: string;
     folderError?: string;
-    /** Quick Build tab: "edit" shows the job's saved sheets. */
-    view?: string;
-    /** Quick Build tab, edit view: only these sheet ids. */
-    sheets?: string;
   }>;
 };
 
@@ -51,7 +47,7 @@ export default async function JobDetailPage({
   searchParams,
 }: JobDetailPageProps) {
   const { id } = await params;
-  const { tab, category, folderError, view, sheets } = await searchParams;
+  const { tab, category, folderError } = await searchParams;
 
   const activeTab = resolveTab(tab);
   const user = await getCurrentUser();
@@ -124,14 +120,13 @@ export default async function JobDetailPage({
         isFavorited={favoriteJobIds.includes(id)}
       >
         <Suspense
-          key={`${activeTab}:${category ?? ""}:${view ?? ""}:${sheets ?? ""}`}
+          key={`${activeTab}:${category ?? ""}`}
           fallback={<JobDetailTabSkeleton />}
         >
           <JobTabContent
             jobId={id}
             activeTab={activeTab}
             category={category}
-            quickBuild={{ view, sheets }}
             detail={detail}
             user={user}
           />

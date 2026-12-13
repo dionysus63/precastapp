@@ -39,14 +39,13 @@ import { AppPermission, type Prisma } from "@/app/generated/prisma/client";
 import { isDeliveryServiceLine } from "@/lib/quotes/money-rules";
 import { APPROVED_DRAWING_INCLUDE } from "@/lib/approve-drawing/current";
 import { withDatabaseRetry } from "@/lib/prisma";
-import { JobQuickBuildTab, type JobQuickBuildParams } from "./job-quick-build-tab";
+import { JobQuickBuildTab } from "./job-quick-build-tab";
 
 type JobTabContentProps = {
   jobId: string;
   activeTab: JobDetailTab;
   category?: string;
   /** Query the Quick Build tab reads (view, draft, sheets). */
-  quickBuild?: JobQuickBuildParams;
   detail: JobDetailView;
   user: AuthUser | null;
 };
@@ -55,7 +54,6 @@ export async function JobTabContent({
   jobId,
   activeTab,
   category,
-  quickBuild,
   detail,
   user,
 }: JobTabContentProps) {
@@ -165,7 +163,6 @@ export async function JobTabContent({
     return (
       <JobQuickBuildTab
         jobId={jobId}
-        params={quickBuild ?? {}}
         user={user}
       />
     );

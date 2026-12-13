@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   jobQuickBuildLinks,
-  jobQuickBuildView,
   quoteFromSheetsHref,
 } from "@/lib/quotes/quick-build-links";
 import {
@@ -17,38 +16,11 @@ import {
 } from "@/lib/quotes/quote-from-sheets";
 import type { QuoteFormProductOption } from "@/lib/quotes/types";
 
-describe("jobQuickBuildView", () => {
-  it("opens a job that only has saved sheets on them", () => {
-    expect(jobQuickBuildView({ sheetCount: 3 })).toBe("edit");
-    expect(jobQuickBuildView({ view: "", gridCount: 0, sheetCount: 1 })).toBe("edit");
-  });
-
-  it("opens a job with no sheets on the grid", () => {
-    expect(jobQuickBuildView({ sheetCount: 0 })).toBe("new");
-  });
-
-  it("opens on the grid while structures are still in it", () => {
-    expect(jobQuickBuildView({ gridCount: 2, sheetCount: 3 })).toBe("new");
-    expect(jobQuickBuildView({ gridCount: 1, sheetCount: 0 })).toBe("new");
-  });
-
-  it("lets the link's own view win either way", () => {
-    expect(jobQuickBuildView({ view: "new", sheetCount: 3 })).toBe("new");
-    expect(jobQuickBuildView({ view: "edit", sheetCount: 0 })).toBe("edit");
-    expect(jobQuickBuildView({ view: "edit", gridCount: 4, sheetCount: 3 })).toBe("edit");
-  });
-
-  it("ignores a view it does not know", () => {
-    expect(jobQuickBuildView({ view: "bogus", sheetCount: 2 })).toBe("edit");
-  });
-});
-
 describe("Quick Build links on a job", () => {
   const links = jobQuickBuildLinks("job1");
 
-  it("asks for the grid outright, since the bare tab can open on saved sheets", () => {
-    expect(links.start).toBe("/jobs/job1?tab=quick-build&view=new");
-    expect(links.edit("job1")).toBe("/jobs/job1?tab=quick-build&view=edit");
+  it("opens the job's Quick Build tab, the one grid", () => {
+    expect(links.start).toBe("/jobs/job1?tab=quick-build");
   });
 
   it("builds the New Quote link from the job's sheets", () => {

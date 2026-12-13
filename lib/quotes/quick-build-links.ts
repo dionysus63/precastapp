@@ -1,36 +1,12 @@
 // Links into Quick Build (the drill-sheet grid once called One-Off). Every
-// Quick Build belongs to a job and lives on that job's Quick Build tab; the
-// page under Sales picks (or creates) the job and still hosts the full-width
-// editor for a job's saved sheets. Every link is built here.
+// Quick Build belongs to a job and lives on that job's Quick Build tab, in
+// one grid with the job's drill sheets; the page under Sales picks (or
+// creates) the job and still hosts an editor for only a job's saved sheets.
+// Every link is built here.
 //
 // Safe to import from both server and client modules.
 
 export const QUICK_BUILD_PATH = "/quotes/quick-build";
-
-/** The two views of a job's Quick Build tab. */
-export type JobQuickBuildView = "new" | "edit";
-
-/**
- * Which view a job's Quick Build tab opens on. An explicit `view` wins.
- * Otherwise a job with structures still in its Quick Build grid opens on the
- * grid, a job with only saved sheets opens on those, and a job with neither
- * opens on the (empty) grid.
- */
-export function jobQuickBuildView(input: {
-  view?: string | null;
-  /** Structures in the job's Quick Build grid, not drill sheets yet. */
-  gridCount?: number;
-  sheetCount: number;
-}): JobQuickBuildView {
-  const view = input.view?.trim();
-  if (view === "edit" || view === "new") {
-    return view;
-  }
-  if ((input.gridCount ?? 0) > 0) {
-    return "new";
-  }
-  return input.sheetCount > 0 ? "edit" : "new";
-}
 
 function withQuery(base: string, query: Record<string, string | null | undefined>) {
   const params = new URLSearchParams();
@@ -45,14 +21,6 @@ function withQuery(base: string, query: Record<string, string | null | undefined
   }
   return `${base}${base.includes("?") ? "&" : "?"}${search}`;
 }
-
-/** Where a job's Quick Build links go. */
-export type QuickBuildLinks = {
-  /** The job's Quick Build grid. */
-  start: string;
-  /** The job's saved sheets, optionally only the given ones. */
-  edit: (jobId: string, sheetIds?: string[]) => string;
-};
 
 /** Links for the standalone Quick Build page under Sales. */
 export const quickBuildPageLinks = {
@@ -71,19 +39,12 @@ export const quickBuildPageLinks = {
     }),
 };
 
-/** Links for the Quick Build tab on a job's page. */
-export function jobQuickBuildLinks(jobId: string): QuickBuildLinks {
-  const base = `/jobs/${jobId}?tab=quick-build`;
-  return {
-    // Says "new" outright: the bare tab opens on the saved sheets when the
-    // grid is empty and the job has some.
-    start: withQuery(base, { view: "new" }),
-    edit: (_jobId, sheetIds) =>
-      withQuery(base, {
-        view: "edit",
-        sheets: sheetIds?.length ? sheetIds.join(",") : null,
-      }),
-  };
+/**
+ * Links for the Quick Build tab on a job's page: the one grid with the job's
+ * drill sheets and the structures that are not drill sheets yet.
+ */
+export function jobQuickBuildLinks(jobId: string): { start: string } {
+  return { start: `/jobs/${jobId}?tab=quick-build` };
 }
 
 /**

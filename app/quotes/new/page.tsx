@@ -121,9 +121,7 @@ export default async function NewQuotePage({
   const backTarget = initialJob
     ? sheetLines
       ? {
-          href: fillFromQuickBuild
-            ? jobQuickBuildLinks(initialJob.id).start
-            : jobQuickBuildLinks(initialJob.id).edit(initialJob.id, sheetIds),
+          href: jobQuickBuildLinks(initialJob.id).start,
           label: `Back to Job ${initialJob.jobNumber}`,
         }
       : {
