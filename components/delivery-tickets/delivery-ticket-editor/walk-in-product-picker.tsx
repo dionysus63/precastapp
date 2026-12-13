@@ -6,6 +6,13 @@ import { productPriceFor } from "./editor-utils";
 import type { ProductOption } from "./types";
 import type { WalkInProductFilter } from "./use-walk-in-product-filter";
 import { selectedClassName, selectedFillClassName, selectedMutedTextClassName } from "@/lib/selected-styles";
+import {
+  tableActionButtonClassName,
+  tableBodyClassName,
+  tableCellClassName,
+  tableClassName,
+  tableHeaderCellWrapClassName,
+} from "@/lib/table-styles";
 
 type WalkInProductPickerProps = {
   products: ProductOption[];
@@ -14,8 +21,18 @@ type WalkInProductPickerProps = {
   onAddProduct: (productId: string) => void;
 };
 
-/** Walk-in "Products" card: search, category / group chips and the tap-to-
- * add product list (pickup prices, list price struck through). */
+// Seven columns share half the screen, so the cells keep a little less
+// padding than other grids (as the job ticket's line table does).
+const headerCellClassName = `${tableHeaderCellWrapClassName} !px-1.5`;
+const cellClassName = `${tableCellClassName} !px-1.5`;
+/** A column only as wide as what is in it; its heading may wrap. */
+const fittedHeaderClassName = `${headerCellClassName} w-px`;
+// leading-5 puts the smaller text on the description's first line.
+const fittedCellClassName = `${cellClassName} w-px whitespace-nowrap leading-5`;
+
+/** Walk-in "Products" card: search, category / group chips and the product
+ * grid (description first, pickup price and list price under their own
+ * headings). A row adds one of its product to the ticket. */
 export function WalkInProductPicker({
   products,
   filter,
@@ -45,11 +62,13 @@ export function WalkInProductPicker({
     selectWalkInGroup,
   } = filter;
 
+  // Stock is only kept for some products; without any, the column is left out.
+  const showsStock = walkInResults.some(
+    (product) => product.currentStock != null,
+  );
+
   return (
-    <SectionCard
-      title="Products"
-      description="Tap a product to add it (tap again for another). Prices shown are pickup prices — a crossed-out number is the list price."
-    >
+    <SectionCard title="Products">
       {products.length === 0 ? (
         <p className="text-xs text-slate-500">
           No active products are available to add.
@@ -270,70 +289,113 @@ export function WalkInProductPicker({
           ) : null}
           {walkInResults.length > 0 ? (
             <>
-              <div className="grid grid-cols-1 gap-1.5">
-                {walkInResults.map((product) => {
-                  const onTicket =
-                    walkInQtyByProductId.get(product.id) ?? 0;
-                  const pickupEach = productPriceFor(product, true);
-                  const showsDeliveredStrike =
-                    product.pickupPrice != null &&
-                    product.unitPrice != null &&
-                    product.pickupPrice !== product.unitPrice;
-                  return (
-                    <button
-                      key={product.id}
-                      type="button"
-                      onClick={() => onAddProduct(product.id)}
-                      title={product.name}
-                      className={`flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-left text-xs transition-colors ${
-                        onTicket > 0
-                          ? "border-emerald-300 bg-emerald-50/60 hover:bg-emerald-50"
-                          : "border-slate-200 bg-white hover:border-slate-400 hover:bg-slate-50"
-                      }`}
-                    >
-                      <span className="min-w-0 flex-1 truncate">
-                        <span className="font-semibold text-slate-900">
-                          {product.productCode}
-                        </span>
-                        <span className="ml-1.5 text-slate-600">
-                          {product.name}
-                        </span>
-                      </span>
-                      <span className="shrink-0 whitespace-nowrap">
-                        {pickupEach != null ? (
-                          <>
-                            <span className="font-semibold text-slate-900">
-                              {formatUsd(pickupEach)}
-                            </span>
-                            {showsDeliveredStrike ? (
-                              <span className="ml-1 text-3xs text-slate-400 line-through">
-                                {formatUsd(product.unitPrice!)}
-                              </span>
-                            ) : null}
-                          </>
-                        ) : (
-                          <span className="font-medium text-amber-700">
-                            No list price
-                          </span>
-                        )}
-                      </span>
-                      {product.currentStock != null ? (
-                        <span className="hidden shrink-0 text-3xs text-slate-400 sm:inline">
-                          {product.currentStock} in stock
-                        </span>
+              <div className="overflow-x-auto rounded-lg border border-slate-200">
+                <table className={`${tableClassName} w-full`}>
+                  <thead>
+                    <tr>
+                      <th scope="col" className={fittedHeaderClassName}>
+                        <span className="sr-only">Add</span>
+                      </th>
+                      <th scope="col" className={headerCellClassName}>
+                        Description
+                      </th>
+                      <th scope="col" className={fittedHeaderClassName}>
+                        Code
+                      </th>
+                      <th scope="col" className={fittedHeaderClassName}>
+                        Pickup price
+                      </th>
+                      <th scope="col" className={fittedHeaderClassName}>
+                        List price
+                      </th>
+                      {showsStock ? (
+                        <th scope="col" className={fittedHeaderClassName}>
+                          In stock
+                        </th>
                       ) : null}
-                      {onTicket > 0 ? (
-                        <span className="shrink-0 rounded-full bg-emerald-100 px-1.5 py-0.5 text-3xs font-semibold text-emerald-800">
-                          {onTicket} on ticket
-                        </span>
-                      ) : (
-                        <span className="shrink-0 rounded-md border border-slate-300 px-1.5 py-0.5 text-3xs font-semibold text-slate-600">
-                          Add
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
+                      <th scope="col" className={fittedHeaderClassName}>
+                        On ticket
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className={tableBodyClassName}>
+                    {walkInResults.map((product) => {
+                      const onTicket =
+                        walkInQtyByProductId.get(product.id) ?? 0;
+                      const pickupEach = productPriceFor(product, true);
+                      return (
+                        // The whole row adds one, as the whole tile did; the
+                        // Add button is the same action for the keyboard.
+                        <tr
+                          key={product.id}
+                          onClick={() => onAddProduct(product.id)}
+                          className={`cursor-pointer align-top ${
+                            onTicket > 0
+                              ? "bg-emerald-50 hover:bg-emerald-100/70"
+                              : "hover:bg-slate-50"
+                          }`}
+                        >
+                          <td className={fittedCellClassName}>
+                            <button
+                              type="button"
+                              aria-label={`Add ${product.name}`}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                onAddProduct(product.id);
+                              }}
+                              className={tableActionButtonClassName}
+                            >
+                              Add
+                            </button>
+                          </td>
+                          {/* The description leads, as on the ticket and in
+                              the book; it wraps instead of being cut off. */}
+                          <th
+                            scope="row"
+                            className={`${cellClassName} min-w-[7rem] text-left text-sm font-semibold text-slate-900`}
+                          >
+                            {product.name}
+                          </th>
+                          <td
+                            className={`${fittedCellClassName} text-slate-600`}
+                          >
+                            {product.productCode}
+                          </td>
+                          <td
+                            className={`${fittedCellClassName} text-sm font-bold text-slate-900`}
+                          >
+                            {pickupEach != null ? (
+                              formatUsd(pickupEach)
+                            ) : (
+                              <span className="text-xs font-semibold text-amber-700">
+                                No price
+                              </span>
+                            )}
+                          </td>
+                          <td
+                            className={`${fittedCellClassName} text-slate-600`}
+                          >
+                            {product.unitPrice != null
+                              ? formatUsd(product.unitPrice)
+                              : ""}
+                          </td>
+                          {showsStock ? (
+                            <td
+                              className={`${fittedCellClassName} text-slate-600`}
+                            >
+                              {product.currentStock ?? ""}
+                            </td>
+                          ) : null}
+                          <td
+                            className={`${fittedCellClassName} text-sm font-bold text-emerald-800`}
+                          >
+                            {onTicket > 0 ? onTicket : ""}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
               {walkInFiltered.length > walkInResults.length ? (
                 <p className="text-2xs text-slate-400">
