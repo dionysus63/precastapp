@@ -6,6 +6,7 @@ import { OneOffEditSheets } from "@/components/quotes/one-off/one-off-edit-sheet
 import { TabBar, TabLink } from "@/components/ui/tabs";
 import { hasPermission, type AuthUser } from "@/lib/auth/permissions";
 import { OneOffDraftsCard } from "@/components/quotes/one-off/one-off-drafts-card";
+import { startFromLastSheet } from "@/lib/quotes/job-quick-build";
 import { loadJobQuickBuild } from "@/lib/quotes/job-quick-build-load";
 import { countDraftRows } from "@/lib/quotes/one-off-draft";
 import { loadOneOffDraftSummaries } from "@/lib/quotes/one-off-draft-load";
@@ -28,6 +29,7 @@ import {
 import {
   jobQuickBuildLinks,
   jobQuickBuildView,
+  quickBuildAddShape,
   quickBuildPageLinks,
   quoteFromSheetsHref,
 } from "@/lib/quotes/quick-build-links";
@@ -36,6 +38,8 @@ import {
 export type JobQuickBuildParams = {
   view?: string;
   sheets?: string;
+  /** Saved Sheets → "+ Add structure": the shape to start one more of. */
+  add?: string;
 };
 
 /**
@@ -214,6 +218,35 @@ export async function JobQuickBuildTab({
     );
   }
 
+  // Saved Sheets → "+ Add structure": the grid opens with one more
+  // structure. A grid with no rows starts it from the job's last saved
+  // sheet of that shape.
+  const addShape = quickBuildAddShape(params.add);
+  let addOnOpen: React.ComponentProps<typeof OneOffDrillSheets>["addOnOpen"] =
+    null;
+  if (addShape) {
+    const sheets = await loadOneOffEditData(
+      jobId,
+      [],
+      circularOptions.templates,
+      rectOptions.templates,
+      rectOptions.openingSizes,
+    );
+    const circularShape = addShape === "CIRCULAR";
+    addOnOpen = {
+      shape: addShape,
+      start: startFromLastSheet(
+        addShape,
+        (circularShape ? sheets?.circular : sheets?.rect)?.map(
+          (sheet) => sheet.row,
+        ) ?? [],
+        (circularShape ? circularOptions : rectOptions).templates.map(
+          (template) => template.id,
+        ),
+      ),
+    };
+  }
+
   return (
     <div className="space-y-4">
       {header}
@@ -227,6 +260,7 @@ export async function JobQuickBuildTab({
         job={job}
         saved={saved}
         prices={prices}
+        addOnOpen={addOnOpen}
       />
     </div>
   );

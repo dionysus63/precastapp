@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import {
   Fragment,
   useEffect,
@@ -172,6 +173,12 @@ type OneOffGridProps = {
    */
   editMode?: boolean;
   changedRowIds?: Set<string>;
+  /**
+   * Editing saved sheets: where "+ Add structure" goes, the job's Quick
+   * Build grid with one more structure started. Without it the saved sheets
+   * show no way to add one.
+   */
+  addStructureHref?: string;
   /** The row the sheet preview shows; clicking or typing in a row picks it. */
   activeRowId?: string | null;
   onActiveRowChange?: (rowId: string) => void;
@@ -237,6 +244,7 @@ export function OneOffGrid({
   onRowsChange,
   onOpeningCountChange,
   editMode = false,
+  addStructureHref,
   changedRowIds,
   activeRowId = null,
   onActiveRowChange,
@@ -2227,7 +2235,18 @@ export function OneOffGrid({
       ) : null}
 
       <div className="flex flex-wrap gap-2">
-        {editMode ? null : (
+        {editMode ? (
+          addStructureHref ? (
+            <Link
+              href={addStructureHref}
+              data-saved-sheets-add-structure
+              title="Starts one more structure in this job's Quick Build grid, with the template, casting and pipe of the last saved sheet. Its drill sheet is made there."
+              className="rounded-lg border border-dashed border-slate-300 px-3 py-1.5 text-2xs font-semibold text-slate-600 hover:border-slate-400 hover:bg-slate-50"
+            >
+              + Add structure
+            </Link>
+          ) : null
+        ) : (
           <button
             type="button"
             onClick={addRow}

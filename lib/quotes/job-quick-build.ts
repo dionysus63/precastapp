@@ -13,11 +13,18 @@ import {
   type OneOffDraftState,
 } from "@/lib/quotes/one-off-draft";
 import {
+  ONE_OFF_DEFAULT_OPENING_COUNT,
   ONE_OFF_MAX_ROWS,
+  createEmptySection,
+  createEmptySetup,
+  createRowFromSetup,
+  nextFreeStructureNumber,
   resizeRowOpenings,
   type OneOffRow,
   type OneOffRowResult,
   type OneOffSection,
+  type OneOffSetup,
+  type OneOffShape,
   type OneOffShapeChoice,
 } from "@/lib/quotes/one-off-drill-sheets";
 
@@ -182,4 +189,168 @@ export function mergeDraftIntoQuickBuild(
           ? "RECTANGULAR"
           : (base.shapeChoice ?? draft.shapeChoice);
   return jobQuickBuildState(jobId, shapeChoice, circular, rect);
+}
+
+/** What one more structure starts from when its grid has no rows yet. */
+export type QuickBuildStart = {
+  /** Template, casting, pipe and number prefix of the sheet it copies. */
+  setup: OneOffSetup;
+  /** The saved sheet those came from. */
+  fromNumber: string;
+};
+
+const numberOrder = new Intl.Collator("en", {
+  numeric: true,
+  sensitivity: "base",
+});
+
+/** "MH-12" → "MH-"; a number with no digits at its end has no prefix. */
+function numberPrefix(structureNumber: string): string | null {
+  const match = /^(.*?)\d+$/.exec(structureNumber.trim());
+  return match ? match[1] : null;
+}
+
+/**
+ * The setup a new structure of a job starts from when the job already has
+ * saved drill sheets of that shape: the template, casting and pipe of the
+ * last one in number order (MH-10 after MH-2), numbered with its prefix.
+ * `sheetRows` are the saved sheets as grid rows. A sheet on a template that
+ * is no longer offered (`templateIds`) is passed over. Null with no sheet
+ * to go by.
+ */
+export function startFromLastSheet(
+  shape: OneOffShape,
+  sheetRows: OneOffRow[],
+  templateIds: string[],
+): QuickBuildStart | null {
+  const offered = new Set(templateIds);
+  const last = sheetRows
+    .filter((row) => row.templateId && offered.has(row.templateId))
+    .sort((a, b) => numberOrder.compare(a.structureNumber, b.structureNumber))
+    .at(-1);
+  if (!last) {
+    return null;
+  }
+  const empty = createEmptySetup(shape);
+  return {
+    setup: {
+      ...empty,
+      templateId: last.templateId,
+      diameterFeet: shape === "CIRCULAR" ? last.diameterFeet : "",
+      castingProductId: last.castingProductId,
+      ...((last.extraCastings?.length ?? 0) > 0
+        ? { extraCastings: last.extraCastings }
+        : {}),
+      pipeType: last.pipeType,
+      pipeSize: last.pipeSize,
+      quantity: "1",
+      prefix: numberPrefix(last.structureNumber) ?? empty.prefix,
+      startNumber: "",
+    },
+    fromNumber: last.structureNumber.trim(),
+  };
+}
+
+/** The grids with one more structure, as the Quick Build screen opens them. */
+export type QuickBuildWithAdded = {
+  shapeChoice: OneOffShapeChoice;
+  circular: OneOffSection;
+  rect: OneOffSection;
+  /** The structure that was added; null when there was nothing to build it from. */
+  added: { rowId: string; structureNumber: string } | null;
+  /** The saved sheet it was started from; null when the grid's own setup was used. */
+  fromNumber: string | null;
+};
+
+/** A grid with nothing typed, its Start # left to follow the job's numbers. */
+function unbuiltSection(shape: OneOffShape): OneOffSection {
+  const section = createEmptySection(shape);
+  return { ...section, setup: { ...section.setup, startNumber: "" } };
+}
+
+function withShape(
+  choice: OneOffShapeChoice | null,
+  shape: OneOffShape,
+): OneOffShapeChoice {
+  return choice == null || choice === shape ? shape : "BOTH";
+}
+
+/**
+ * The job's Quick Build grids with one more structure of `shape` (Saved
+ * Sheets → "+ Add structure"). A grid that already has structures gets one
+ * more from its own setup, the way its own "+ Add structure" button does.
+ * A grid with none is built from `start` (see startFromLastSheet). With
+ * neither, only the shape is picked and the rows are still to be built.
+ *
+ * The new structure takes the next number after every one the job
+ * (`jobNumbers`) and both grids use.
+ */
+export function withAddedStructure(
+  base: {
+    shapeChoice: OneOffShapeChoice | null;
+    circular: OneOffSection;
+    rect: OneOffSection;
+  } | null,
+  shape: OneOffShape,
+  start: QuickBuildStart | null,
+  jobNumbers: string[],
+): QuickBuildWithAdded {
+  const circular = base?.circular ?? unbuiltSection("CIRCULAR");
+  const rect = base?.rect ?? unbuiltSection("RECTANGULAR");
+  const shapeChoice = withShape(base?.shapeChoice ?? null, shape);
+  const section = shape === "CIRCULAR" ? circular : rect;
+  const taken = [
+    ...jobNumbers,
+    ...(circular.rows ?? []).map((row) => row.structureNumber),
+    ...(rect.rows ?? []).map((row) => row.structureNumber),
+  ];
+  const place = (next: OneOffSection) =>
+    shape === "CIRCULAR"
+      ? { circular: next, rect }
+      : { circular, rect: next };
+
+  const nothingAdded = {
+    shapeChoice,
+    circular,
+    rect,
+    added: null,
+    fromNumber: null,
+  };
+
+  const rows = section.rows ?? [];
+  if (rows.length >= ONE_OFF_MAX_ROWS) {
+    return nothingAdded;
+  }
+  if (rows.length > 0) {
+    const { setup } = section;
+    const structureNumber = `${setup.prefix}${nextFreeStructureNumber(setup.prefix, taken)}`;
+    const row = createRowFromSetup(setup, structureNumber, section.openingCount);
+    return {
+      shapeChoice,
+      ...place({ ...section, rows: [...rows, row] }),
+      added: { rowId: row.id, structureNumber },
+      fromNumber: null,
+    };
+  }
+  if (!start) {
+    return nothingAdded;
+  }
+  const next = nextFreeStructureNumber(start.setup.prefix, taken);
+  const setup = { ...start.setup, startNumber: String(next) };
+  const structureNumber = `${setup.prefix}${next}`;
+  const row = createRowFromSetup(
+    setup,
+    structureNumber,
+    ONE_OFF_DEFAULT_OPENING_COUNT,
+  );
+  return {
+    shapeChoice,
+    ...place({
+      setup,
+      rows: [row],
+      openingCount: ONE_OFF_DEFAULT_OPENING_COUNT,
+    }),
+    added: { rowId: row.id, structureNumber },
+    fromNumber: start.fromNumber,
+  };
 }

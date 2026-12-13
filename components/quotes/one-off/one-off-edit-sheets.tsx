@@ -28,6 +28,7 @@ import { useUnsavedChangesWarning } from "@/lib/hooks/use-unsaved-changes-warnin
 import { navigateAfterAction } from "@/lib/reload-after-action";
 import type { OneOffEditData, OneOffEditSheet } from "@/lib/quotes/one-off-edit";
 import type { OneOffPrices } from "@/lib/quotes/one-off-prices";
+import { jobQuickBuildAddHref } from "@/lib/quotes/quick-build-links";
 import {
   circularPipeTypeChoices,
   computeCircularOneOffRow,
@@ -467,6 +468,10 @@ export function OneOffEditSheets({
               circularOptions={circularOptions}
               rectOptions={rectOptions}
               editMode
+              // On top of a quote the screen must stay on that quote.
+              addStructureHref={
+                forQuote ? undefined : jobQuickBuildAddHref(data.job.id, shape)
+              }
               prices={prices}
               changedRowIds={changedIds}
               activeRowId={activeRow?.id ?? null}

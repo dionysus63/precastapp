@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  jobQuickBuildAddHref,
   jobQuickBuildLinks,
   jobQuickBuildView,
+  quickBuildAddShape,
   quoteFromSheetsHref,
 } from "@/lib/quotes/quick-build-links";
 import {
@@ -49,6 +51,19 @@ describe("Quick Build links on a job", () => {
   it("asks for the grid outright, since the bare tab can open on saved sheets", () => {
     expect(links.start).toBe("/jobs/job1?tab=quick-build&view=new");
     expect(links.edit("job1")).toBe("/jobs/job1?tab=quick-build&view=edit");
+  });
+
+  it("opens the grid with one more structure from Saved Sheets", () => {
+    expect(jobQuickBuildAddHref("job1", "CIRCULAR")).toBe(
+      "/jobs/job1?tab=quick-build&view=new&add=circular",
+    );
+    expect(jobQuickBuildAddHref("job1", "RECTANGULAR")).toBe(
+      "/jobs/job1?tab=quick-build&view=new&add=rect",
+    );
+    expect(quickBuildAddShape("circular")).toBe("CIRCULAR");
+    expect(quickBuildAddShape(" Rect ")).toBe("RECTANGULAR");
+    expect(quickBuildAddShape("both")).toBeNull();
+    expect(quickBuildAddShape(undefined)).toBeNull();
   });
 
   it("builds the New Quote link from the job's sheets", () => {

@@ -31,8 +31,10 @@ import {
   isQuickBuildStarted,
   jobQuickBuildState,
   rowIsQuotable,
+  withAddedStructure,
   withoutCreatedStructures,
   type JobQuickBuildSaved,
+  type QuickBuildStart,
 } from "@/lib/quotes/job-quick-build";
 import {
   jobQuickBuildLinks,
@@ -99,6 +101,13 @@ type OneOffDrillSheetsProps = {
    * line of the quote, opened in Quick Build). Read once, when it mounts.
    */
   initial?: OneOffInitialGrids | null;
+  /**
+   * Saved Sheets → "+ Add structure", on the job's tab: the grids open with
+   * one more structure of this shape, not saved yet. A grid with no rows
+   * builds it from `start` (the job's last saved sheet of the shape). Read
+   * once, when the screen mounts.
+   */
+  addOnOpen?: { shape: OneOffShape; start: QuickBuildStart | null } | null;
 };
 
 /** The grids a Quick Build screen can open with instead of an empty setup. */
@@ -208,13 +217,33 @@ export function OneOffDrillSheets({
   forQuote = null,
   prices = null,
   initial = null,
+  addOnOpen = null,
 }: OneOffDrillSheetsProps) {
   /** On the job's tab the grids are the job's own and are saved on it. */
   const keepsOnJob = forQuote == null;
   const links = useMemo(() => jobQuickBuildLinks(givenJob.id), [givenJob.id]);
   // Kept in state so the numbers taken on the job can grow as sheets are made.
   const [job, setJob] = useState(givenJob);
-  const opening = keepsOnJob ? (saved?.state ?? initial) : initial;
+  // What the grids open with, worked out once: the job's saved Quick Build,
+  // with one more structure when the screen was asked for one.
+  const [{ opening, addedOnOpen }] = useState(() => {
+    const base = keepsOnJob ? (saved?.state ?? initial) : initial;
+    if (!keepsOnJob || !addOnOpen) {
+      return { opening: base, addedOnOpen: null };
+    }
+    const next = withAddedStructure(
+      base,
+      addOnOpen.shape,
+      addOnOpen.start,
+      givenJob.structureNumbers,
+    );
+    return {
+      opening: next,
+      addedOnOpen: next.added
+        ? { ...next.added, shape: addOnOpen.shape, fromNumber: next.fromNumber }
+        : null,
+    };
+  });
   const [shapeChoice, setShapeChoice] = useState<OneOffShapeChoice | null>(
     () => opening?.shapeChoice ?? null,
   );
@@ -234,7 +263,29 @@ export function OneOffDrillSheets({
   /** Per grid, the row whose sheet the preview beside the setup shows. */
   const [activeRowIds, setActiveRowIds] = useState<
     Record<OneOffShape, string | null>
-  >({ CIRCULAR: null, RECTANGULAR: null });
+  >(() => ({
+    CIRCULAR: addedOnOpen?.shape === "CIRCULAR" ? addedOnOpen.rowId : null,
+    RECTANGULAR: addedOnOpen?.shape === "RECTANGULAR" ? addedOnOpen.rowId : null,
+  }));
+  /** The structure the screen opened with, said once until it is saved. */
+  const [addedNote, setAddedNote] = useState<string | null>(() =>
+    addedOnOpen
+      ? `${addedOnOpen.structureNumber} was added${
+          addedOnOpen.fromNumber
+            ? `, with the template, casting and pipe of ${addedOnOpen.fromNumber}`
+            : ""
+        }. Type its rim and inverts. It is kept on ${givenJob.jobNumber} once you press Save or Ready for Quote.`
+      : null,
+  );
+  // The link that asked for the structure is spent: a reload of this page
+  // must not add another one.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("add")) {
+      url.searchParams.delete("add");
+      window.history.replaceState(null, "", url.toString());
+    }
+  }, []);
   const [createError, setCreateError] = useState<string | null>(null);
   const [creating, startCreating] = useTransition();
   /** The sheets were created and the page is on its way to the saved sheets. */
@@ -496,6 +547,7 @@ export function OneOffDrillSheets({
     setLastSavedSnapshot(
       response.savedAt ? serializeOneOffDraftState(next) : null,
     );
+    setAddedNote(null);
     return true;
   }
 
@@ -1020,6 +1072,15 @@ export function OneOffDrillSheets({
               {sentence}
             </p>
           ))}
+        </div>
+      ) : null}
+
+      {addedNote ? (
+        <div
+          data-quick-build-added-note
+          className="rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-xs font-semibold text-sky-900"
+        >
+          {addedNote}
         </div>
       ) : null}
 

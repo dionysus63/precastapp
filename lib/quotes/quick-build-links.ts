@@ -86,6 +86,34 @@ export function jobQuickBuildLinks(jobId: string): QuickBuildLinks {
   };
 }
 
+/** The shapes "+ Add structure" on Saved Sheets can start, as the link says them. */
+const ADD_SHAPE_PARAMS = { CIRCULAR: "circular", RECTANGULAR: "rect" } as const;
+
+/**
+ * Saved Sheets → "+ Add structure": the job's Quick Build grid with one more
+ * structure of that shape already started (see withAddedStructure).
+ */
+export function jobQuickBuildAddHref(
+  jobId: string,
+  shape: "CIRCULAR" | "RECTANGULAR",
+): string {
+  return withQuery(`/jobs/${jobId}?tab=quick-build`, {
+    view: "new",
+    add: ADD_SHAPE_PARAMS[shape],
+  });
+}
+
+/** The shape an `add` query value asks for; null for anything else. */
+export function quickBuildAddShape(
+  value: string | null | undefined,
+): "CIRCULAR" | "RECTANGULAR" | null {
+  const wanted = value?.trim().toLowerCase();
+  if (wanted === ADD_SHAPE_PARAMS.CIRCULAR) {
+    return "CIRCULAR";
+  }
+  return wanted === ADD_SHAPE_PARAMS.RECTANGULAR ? "RECTANGULAR" : null;
+}
+
 /**
  * The New Quote page, filled from a job's saved Quick Build sheets (the
  * structures, then their castings). `sheetIds` narrows it to those sheets.
