@@ -5,7 +5,7 @@ import {
   mergeDraftIntoQuickBuild,
   rowIsQuotable,
   startFromLastSheet,
-  withAddedStructure,
+  withShapes,
   withoutCreatedStructures,
 } from "@/lib/quotes/job-quick-build";
 import {
@@ -188,6 +188,24 @@ function sheetRow(structureNumber: string, templateId: string): OneOffRow {
   };
 }
 
+describe("withShapes", () => {
+  const none = { CIRCULAR: false, RECTANGULAR: false };
+
+  it("leaves the choice alone when no shape is added", () => {
+    expect(withShapes(null, none)).toBeNull();
+    expect(withShapes("CIRCULAR", none)).toBe("CIRCULAR");
+    expect(withShapes("BOTH", none)).toBe("BOTH");
+  });
+
+  it("counts a shape with a new structure beside its drill sheets as picked", () => {
+    expect(withShapes(null, { ...none, CIRCULAR: true })).toBe("CIRCULAR");
+    expect(withShapes(null, { ...none, RECTANGULAR: true })).toBe("RECTANGULAR");
+    expect(withShapes("RECTANGULAR", { ...none, CIRCULAR: true })).toBe("BOTH");
+    expect(withShapes("CIRCULAR", { ...none, CIRCULAR: true })).toBe("CIRCULAR");
+    expect(withShapes(null, { CIRCULAR: true, RECTANGULAR: true })).toBe("BOTH");
+  });
+});
+
 describe("startFromLastSheet", () => {
   it("takes the template, casting, pipe and prefix of the last sheet in number order", () => {
     const start = startFromLastSheet(
@@ -228,75 +246,5 @@ describe("startFromLastSheet", () => {
 
   it("has nothing to go by without a sheet", () => {
     expect(startFromLastSheet("CIRCULAR", [], ["t1"])).toBeNull();
-  });
-});
-
-describe("withAddedStructure", () => {
-  const start = startFromLastSheet("CIRCULAR", [sheetRow("MH-4", "t1")], ["t1"]);
-
-  it("starts an empty Quick Build with one structure from the last sheet", () => {
-    const next = withAddedStructure(null, "CIRCULAR", start, [
-      "MH-1",
-      "MH-2",
-      "MH-3",
-      "MH-4",
-    ]);
-    expect(next.shapeChoice).toBe("CIRCULAR");
-    expect(next.added?.structureNumber).toBe("MH-5");
-    expect(next.fromNumber).toBe("MH-4");
-    expect(next.circular.rows).toHaveLength(1);
-    expect(next.circular.rows?.[0]).toMatchObject({
-      id: next.added?.rowId,
-      structureNumber: "MH-5",
-      templateId: "t1",
-      castingProductId: "casting-of-MH-4",
-      pipeType: "PVC",
-      pipeSize: "8",
-      rimElevation: "",
-    });
-    expect(next.circular.setup.startNumber).toBe("5");
-    expect(next.rect.rows).toBeNull();
-  });
-
-  it("adds to a grid that has structures from the grid's own setup", () => {
-    const base = draft(
-      "CIRCULAR",
-      {
-        ...section("CIRCULAR", [row("a", "DMH-1"), row("b", "DMH-2")], 3),
-        setup: { ...createEmptySetup("CIRCULAR"), templateId: "grid", prefix: "DMH-" },
-      },
-      section("RECTANGULAR", null),
-    );
-    const next = withAddedStructure(base, "CIRCULAR", start, ["MH-4", "DMH-7"]);
-    expect(next.added?.structureNumber).toBe("DMH-8");
-    expect(next.fromNumber).toBeNull();
-    expect(next.circular.rows?.map((entry) => entry.structureNumber)).toEqual([
-      "DMH-1",
-      "DMH-2",
-      "DMH-8",
-    ]);
-    expect(next.circular.rows?.[2].templateId).toBe("grid");
-    expect(next.circular.rows?.[2].openings).toHaveLength(3);
-  });
-
-  it("shows both grids when the other shape is already in use", () => {
-    const base = draft(
-      "RECTANGULAR",
-      section("CIRCULAR", null),
-      section("RECTANGULAR", [row("a", "MH-5")]),
-    );
-    const next = withAddedStructure(base, "CIRCULAR", start, ["MH-4"]);
-    expect(next.shapeChoice).toBe("BOTH");
-    // MH-5 is taken by the other grid.
-    expect(next.added?.structureNumber).toBe("MH-6");
-    expect(next.rect.rows).toHaveLength(1);
-  });
-
-  it("only picks the shape when there is no sheet to start from", () => {
-    const next = withAddedStructure(null, "RECTANGULAR", null, ["MH-1"]);
-    expect(next.shapeChoice).toBe("RECTANGULAR");
-    expect(next.added).toBeNull();
-    expect(next.rect.rows).toBeNull();
-    expect(next.circular.rows).toBeNull();
   });
 });

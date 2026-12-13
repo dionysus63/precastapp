@@ -2,33 +2,28 @@
 
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
-import {
-  bulkUpdateDrillSheets,
-  bulkUpdateRectSheets,
-  type BulkSheetRowResult,
-} from "@/app/jobs/bulk-structure-actions";
 import type { OneOffCreateResult } from "@/app/quotes/one-off-actions";
-import {
-  circularPayloadFromValues,
-  rectPayloadFromValues,
-} from "@/components/jobs/bulk-edit/bulk-edit-payloads";
 import { OneOffGrid, OneOffGridHint } from "@/components/quotes/one-off/one-off-grid";
 import { OneOffLeaveDialog } from "@/components/quotes/one-off/one-off-leave-dialog";
 import { OneOffResults } from "@/components/quotes/one-off/one-off-results";
+import {
+  mergeChangedSheets,
+  saveMergedSheets,
+  toSheetBaseline,
+} from "@/components/quotes/one-off/saved-sheets-save";
 import {
   OneOffSheetPreview,
   oneOffPreviewPaneClassName,
   oneOffSplitClassName,
 } from "@/components/quotes/one-off/one-off-sheet-preview";
 import { SectionCard } from "@/components/dashboard/section-card";
-import { describeActionFailure, isActionError } from "@/lib/action-result";
+import { describeActionFailure } from "@/lib/action-result";
 import { localTodayInput } from "@/lib/date-only";
 import { useLeaveGuard } from "@/lib/hooks/use-leave-guard";
 import { useUnsavedChangesWarning } from "@/lib/hooks/use-unsaved-changes-warning";
 import { navigateAfterAction } from "@/lib/reload-after-action";
 import type { OneOffEditData, OneOffEditSheet } from "@/lib/quotes/one-off-edit";
 import type { OneOffPrices } from "@/lib/quotes/one-off-prices";
-import { jobQuickBuildAddHref } from "@/lib/quotes/quick-build-links";
 import {
   circularPipeTypeChoices,
   computeCircularOneOffRow,
@@ -36,8 +31,6 @@ import {
   createEmptySetup,
   findDuplicateStructureNumbers,
   isRowChanged,
-  mergeCircularRow,
-  mergeRectRow,
   openingCountForRows,
   rectPipeTypeChoices,
   resizeRowOpenings,
@@ -47,12 +40,6 @@ import {
   type OneOffRowResult,
   type OneOffShape,
 } from "@/lib/quotes/one-off-drill-sheets";
-
-type Baseline<Values> = Map<string, OneOffEditSheet<Values>>;
-
-function toBaseline<Values>(sheets: OneOffEditSheet<Values>[]): Baseline<Values> {
-  return new Map(sheets.map((sheet) => [sheet.structureId, sheet]));
-}
 
 function paddedRows(sheets: OneOffEditSheet<unknown>[]) {
   const rows = sheets.map((sheet) => sheet.row);
@@ -111,9 +98,11 @@ export function OneOffEditSheets({
   initialActiveId?: string | null;
 }) {
   const [circularBaseline, setCircularBaseline] = useState(() =>
-    toBaseline(data.circular),
+    toSheetBaseline(data.circular),
   );
-  const [rectBaseline, setRectBaseline] = useState(() => toBaseline(data.rect));
+  const [rectBaseline, setRectBaseline] = useState(() =>
+    toSheetBaseline(data.rect),
+  );
   const [circular, setCircular] = useState(() => paddedRows(data.circular));
   const [rect, setRect] = useState(() => paddedRows(data.rect));
   const [rowErrors, setRowErrors] = useState<Map<string, string>>(new Map());
@@ -214,133 +203,51 @@ export function OneOffEditSheets({
     if (!canSave) {
       return;
     }
-    const today = localTodayInput();
-    const errors = new Map<string, string>();
-
-    const circularRows = circular.rows.filter((row) => changedIds.has(row.id));
-    const circularMerged = circularRows.flatMap((row) => {
-      const loaded = circularBaseline.get(row.id)!;
-      const merged = mergeCircularRow(
-        loaded.values,
-        row,
-        circularOptions.templates,
-        today,
-      );
-      if ("error" in merged) {
-        errors.set(row.id, merged.error);
-        return [];
-      }
-      return [{ row, loaded, values: merged.values }];
+    const merged = mergeChangedSheets({
+      circularRows: circular.rows.filter((row) => changedIds.has(row.id)),
+      rectRows: rect.rows.filter((row) => changedIds.has(row.id)),
+      circularBaseline,
+      rectBaseline,
+      circularTemplates: circularOptions.templates,
+      rectTemplates: rectOptions.templates,
+      today: localTodayInput(),
     });
-    const rectRows = rect.rows.filter((row) => changedIds.has(row.id));
-    const rectMerged = rectRows.flatMap((row) => {
-      const loaded = rectBaseline.get(row.id)!;
-      const merged = mergeRectRow(
-        loaded.values,
-        row,
-        loaded.row,
-        rectOptions.templates,
-        today,
-      );
-      if ("error" in merged) {
-        errors.set(row.id, merged.error);
-        return [];
-      }
-      return [{ row, loaded, values: merged.values }];
-    });
-    if (errors.size > 0) {
-      setRowErrors(errors);
+    if (merged.errors.size > 0) {
+      setRowErrors(merged.errors);
       setSaveError("Some changed rows can't be saved yet (see below).");
       setLeaveHref(null);
       return;
     }
+    const circularMerged = merged.circular;
+    const rectMerged = merged.rect;
 
     setSaveError(null);
     setRowErrors(new Map());
     startSaving(async () => {
       try {
-        const circularSaved: BulkSheetRowResult[] = [];
-        const rectSaved: BulkSheetRowResult[] = [];
-        if (circularMerged.length > 0) {
-          const response = await bulkUpdateDrillSheets(
-            data.job.id,
-            circularMerged.map((entry) => ({
-              structureId: entry.row.id,
-              expectedUpdatedAt: entry.loaded.updatedAt,
-              payload: circularPayloadFromValues(entry.values),
-            })),
-          );
-          if (isActionError(response)) {
-            setSaveError(response.error);
-            setLeaveHref(null);
-            return;
-          }
-          circularSaved.push(...response);
-        }
-        if (rectMerged.length > 0) {
-          const response = await bulkUpdateRectSheets(
-            data.job.id,
-            rectMerged.map((entry) => ({
-              structureId: entry.row.id,
-              expectedUpdatedAt: entry.loaded.updatedAt,
-              payload: rectPayloadFromValues(entry.values),
-            })),
-          );
-          if (isActionError(response)) {
-            setSaveError(response.error);
-            setLeaveHref(null);
-            return;
-          }
-          rectSaved.push(...response);
-        }
-
+        const outcome = await saveMergedSheets(data.job.id, merged, {
+          circular: circularBaseline,
+          rect: rectBaseline,
+        });
         // Saved rows become the new starting point for further edits.
-        const nextCircular = new Map(circularBaseline);
-        for (const entry of circularMerged) {
-          const saved = circularSaved.find((r) => r.structureId === entry.row.id);
-          if (saved?.ok) {
-            nextCircular.set(entry.row.id, {
-              structureId: entry.row.id,
-              updatedAt: saved.updatedAt ?? entry.loaded.updatedAt,
-              values: entry.values,
-              row: entry.row,
-            });
-          }
+        setCircularBaseline(outcome.circularBaseline);
+        setRectBaseline(outcome.rectBaseline);
+        if (outcome.error) {
+          setSaveError(outcome.error);
+          setLeaveHref(null);
+          return;
         }
-        const nextRect = new Map(rectBaseline);
-        for (const entry of rectMerged) {
-          const saved = rectSaved.find((r) => r.structureId === entry.row.id);
-          if (saved?.ok) {
-            nextRect.set(entry.row.id, {
-              structureId: entry.row.id,
-              updatedAt: saved.updatedAt ?? entry.loaded.updatedAt,
-              values: entry.values,
-              row: entry.row,
-            });
-          }
-        }
-        setCircularBaseline(nextCircular);
-        setRectBaseline(nextRect);
 
-        const failed = new Map<string, string>();
-        for (const saved of [...circularSaved, ...rectSaved]) {
-          if (!saved.ok) {
-            failed.set(saved.structureId, saved.error ?? "Could not save.");
-          }
-        }
+        const failed = outcome.failed;
         if (forQuote) {
-          const savedIds = new Set(
-            [...circularSaved, ...rectSaved]
-              .filter((saved) => saved.ok)
-              .map((saved) => saved.structureId),
-          );
-          const savedSheets = [...circularMerged, ...rectMerged]
-            .filter((entry) => savedIds.has(entry.row.id))
-            .map((entry) => ({
-              id: entry.row.id,
-              structureNumber: entry.row.structureNumber.trim(),
-              previousNumber: entry.loaded.row.structureNumber.trim(),
-            }));
+          const savedSheets = [
+            ...outcome.saved.circular,
+            ...outcome.saved.rect,
+          ].map((entry) => ({
+            id: entry.row.id,
+            structureNumber: entry.row.structureNumber.trim(),
+            previousNumber: entry.loaded.row.structureNumber.trim(),
+          }));
           if (failed.size > 0) {
             setRowErrors(failed);
             setSaveError(
@@ -468,10 +375,6 @@ export function OneOffEditSheets({
               circularOptions={circularOptions}
               rectOptions={rectOptions}
               editMode
-              // On top of a quote the screen must stay on that quote.
-              addStructureHref={
-                forQuote ? undefined : jobQuickBuildAddHref(data.job.id, shape)
-              }
               prices={prices}
               changedRowIds={changedIds}
               activeRowId={activeRow?.id ?? null}

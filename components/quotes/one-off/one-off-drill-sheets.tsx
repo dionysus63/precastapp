@@ -14,11 +14,17 @@ import { OneOffJobSaveBar } from "@/components/quotes/one-off/one-off-job-save-b
 import { OneOffLeaveDialog } from "@/components/quotes/one-off/one-off-leave-dialog";
 import { OneOffSetupPanel } from "@/components/quotes/one-off/one-off-setup-panel";
 import {
+  mergeChangedSheets,
+  saveMergedSheets,
+  toSheetBaseline,
+} from "@/components/quotes/one-off/saved-sheets-save";
+import {
   OneOffSheetPreview,
   oneOffPreviewPaneClassName,
   oneOffSplitClassName,
 } from "@/components/quotes/one-off/one-off-sheet-preview";
 import { describeActionFailure, isActionError } from "@/lib/action-result";
+import { localTodayInput } from "@/lib/date-only";
 import { useLeaveGuard } from "@/lib/hooks/use-leave-guard";
 import { useUnsavedChangesWarning } from "@/lib/hooks/use-unsaved-changes-warning";
 import { navigateAfterAction } from "@/lib/reload-after-action";
@@ -31,11 +37,12 @@ import {
   isQuickBuildStarted,
   jobQuickBuildState,
   rowIsQuotable,
-  withAddedStructure,
+  startFromLastSheet,
+  withShapes,
   withoutCreatedStructures,
   type JobQuickBuildSaved,
-  type QuickBuildStart,
 } from "@/lib/quotes/job-quick-build";
+import type { OneOffEditData } from "@/lib/quotes/one-off-edit";
 import {
   jobQuickBuildLinks,
   quoteFromQuickBuildHref,
@@ -52,10 +59,13 @@ import {
   computeRectOneOffRow,
   createEmptySection,
   findDuplicateStructureNumbers,
+  isRowChanged,
   missingSetupFields,
   withTemplateDiameter,
   nextFreeStructureNumber,
+  openingCountForRows,
   rectPipeTypeChoices,
+  resizeRowOpenings,
   type OneOffCircularOptions,
   type OneOffRectOptions,
   type OneOffRow,
@@ -85,6 +95,13 @@ type OneOffDrillSheetsProps = {
    */
   saved?: JobQuickBuildSaved | null;
   /**
+   * The drill sheets the job already has, on the job's Quick Build tab: they
+   * stand in the same grids, left of the structures that are not drill
+   * sheets yet, and a change to one is saved on the sheet. Not used on top
+   * of the quote form.
+   */
+  sheets?: OneOffEditData | null;
+  /**
    * Set when the screen is open on top of the quote form (its Quick Build
    * button): the sheets are saved on the job and then put on that quote, and
    * the page never leaves the quote. Nothing is kept in the job's Quick
@@ -101,13 +118,6 @@ type OneOffDrillSheetsProps = {
    * line of the quote, opened in Quick Build). Read once, when it mounts.
    */
   initial?: OneOffInitialGrids | null;
-  /**
-   * Saved Sheets → "+ Add structure", on the job's tab: the grids open with
-   * one more structure of this shape, not saved yet. A grid with no rows
-   * builds it from `start` (the job's last saved sheet of the shape). Read
-   * once, when the screen mounts.
-   */
-  addOnOpen?: { shape: OneOffShape; start: QuickBuildStart | null } | null;
 };
 
 /** The grids a Quick Build screen can open with instead of an empty setup. */
@@ -144,6 +154,64 @@ function emptySection(shape: OneOffShape): OneOffSection {
 
 function numberKey(value: string): string {
   return value.trim().toLowerCase();
+}
+
+/** The same structures in the same order (each one the very same object). */
+function sameRows(a: OneOffRow[], b: OneOffRow[]): boolean {
+  return a.length === b.length && a.every((row, index) => row === b[index]);
+}
+
+/**
+ * How a shape's grid opens when the job has drill sheets of that shape: one
+ * opening count for the sheets and the structures not yet sheets.
+ */
+function openWithSheets(
+  section: OneOffSection,
+  sheetRows: OneOffRow[],
+): { section: OneOffSection; sheetRows: OneOffRow[] } {
+  if (sheetRows.length === 0) {
+    return { section, sheetRows };
+  }
+  const openingCount = Math.max(
+    section.openingCount,
+    openingCountForRows(sheetRows),
+  );
+  return {
+    section:
+      openingCount === section.openingCount
+        ? section
+        : {
+            ...section,
+            openingCount,
+            rows: section.rows
+              ? resizeRowOpenings(section.rows, openingCount)
+              : null,
+          },
+    sheetRows: resizeRowOpenings(sheetRows, openingCount),
+  };
+}
+
+/** What a save of the changed drill sheets did. */
+type SheetSaveReport = {
+  saved: number;
+  notSaved: number;
+  /** A save that was refused as a whole. */
+  error: string | null;
+};
+
+function sheetsText(count: number): string {
+  return `${count} drill sheet${count === 1 ? "" : "s"}`;
+}
+
+/** What to tell about drill sheet changes that were not saved; null if none. */
+function sheetProblemText(report: SheetSaveReport): string | null {
+  if (report.error) {
+    return `The drill sheet changes were not saved: ${report.error}`;
+  }
+  if (report.notSaved > 0) {
+    return `${report.notSaved === 1 ? "1 changed drill sheet was" : `${report.notSaved} changed drill sheets were`} not saved (see Status in the grid).`;
+  }
+  return null;
 }
 
 const SHAPE_CHOICES: { value: OneOffShapeChoice; title: string; description: string }[] = [
@@ -214,81 +282,97 @@ export function OneOffDrillSheets({
   rectOptions,
   job: givenJob,
   saved = null,
+  sheets = null,
   forQuote = null,
   prices = null,
   initial = null,
-  addOnOpen = null,
 }: OneOffDrillSheetsProps) {
   /** On the job's tab the grids are the job's own and are saved on it. */
   const keepsOnJob = forQuote == null;
   const links = useMemo(() => jobQuickBuildLinks(givenJob.id), [givenJob.id]);
   // Kept in state so the numbers taken on the job can grow as sheets are made.
   const [job, setJob] = useState(givenJob);
-  // What the grids open with, worked out once: the job's saved Quick Build,
-  // with one more structure when the screen was asked for one.
-  const [{ opening, addedOnOpen }] = useState(() => {
-    const base = keepsOnJob ? (saved?.state ?? initial) : initial;
-    if (!keepsOnJob || !addOnOpen) {
-      return { opening: base, addedOnOpen: null };
-    }
-    const next = withAddedStructure(
-      base,
-      addOnOpen.shape,
-      addOnOpen.start,
-      givenJob.structureNumbers,
-    );
-    return {
-      opening: next,
-      addedOnOpen: next.added
-        ? { ...next.added, shape: addOnOpen.shape, fromNumber: next.fromNumber }
-        : null,
-    };
-  });
+  const opening = keepsOnJob ? (saved?.state ?? initial) : initial;
+  /** The job's drill sheets, shown in the same grids (the job's tab only). */
+  const sheetData = keepsOnJob ? sheets : null;
+  // Read once: how each grid opens, with its drill sheets beside the
+  // structures that are not drill sheets yet.
+  const [start] = useState(() => ({
+    CIRCULAR: openWithSheets(
+      opening?.circular ?? emptySection("CIRCULAR"),
+      (sheetData?.circular ?? []).map((sheet) => sheet.row),
+    ),
+    RECTANGULAR: openWithSheets(
+      opening?.rect ?? emptySection("RECTANGULAR"),
+      (sheetData?.rect ?? []).map((sheet) => sheet.row),
+    ),
+  }));
   const [shapeChoice, setShapeChoice] = useState<OneOffShapeChoice | null>(
     () => opening?.shapeChoice ?? null,
   );
   const [circular, setCircular] = useState<OneOffSection>(
-    () => opening?.circular ?? emptySection("CIRCULAR"),
+    () => start.CIRCULAR.section,
   );
   const [rect, setRect] = useState<OneOffSection>(
-    () => opening?.rect ?? emptySection("RECTANGULAR"),
+    () => start.RECTANGULAR.section,
   );
+  /** The job's drill sheets as the grids show them, changes and all. */
+  const [sheetRows, setSheetRows] = useState<Record<OneOffShape, OneOffRow[]>>(
+    () => ({
+      CIRCULAR: start.CIRCULAR.sheetRows,
+      RECTANGULAR: start.RECTANGULAR.sheetRows,
+    }),
+  );
+  /** Each drill sheet as it was loaded or last saved. */
+  const [circularBaseline, setCircularBaseline] = useState(() =>
+    toSheetBaseline(sheetData?.circular ?? []),
+  );
+  const [rectBaseline, setRectBaseline] = useState(() =>
+    toSheetBaseline(sheetData?.rect ?? []),
+  );
+  /** Which rows of a grid are drill sheets. The set of sheets never changes
+   * while the screen is open: making new ones reloads the page. */
+  const [sheetIds] = useState<Record<OneOffShape, Set<string>>>(() => ({
+    CIRCULAR: new Set(start.CIRCULAR.sheetRows.map((row) => row.id)),
+    RECTANGULAR: new Set(start.RECTANGULAR.sheetRows.map((row) => row.id)),
+  }));
+  const hasSheets = {
+    CIRCULAR: sheetIds.CIRCULAR.size > 0,
+    RECTANGULAR: sheetIds.RECTANGULAR.size > 0,
+  };
+  const hasAnySheets = hasSheets.CIRCULAR || hasSheets.RECTANGULAR;
+  /** Drill sheets a save turned down, by row id, shown as their status. */
+  const [sheetErrors, setSheetErrors] = useState<Map<string, string>>(
+    new Map(),
+  );
+  /** What the last save did to the drill sheets, until the next change. */
+  const [sheetNote, setSheetNote] = useState<string | null>(null);
+  /**
+   * The rows each grid last handed back (drill sheets and new structures in
+   * one list). Given back to the grid as the very same list while nothing
+   * else changed them, which is what its Undo goes by.
+   */
+  const [gridCache, setGridCache] = useState<
+    Record<OneOffShape, OneOffRow[] | null>
+  >({ CIRCULAR: null, RECTANGULAR: null });
   /** The build/rebuild panel is open until rows exist, then folds away. */
   const [setupOpen, setSetupOpen] = useState<Record<OneOffShape, boolean>>(
     () => ({
-      CIRCULAR: opening?.circular.rows == null,
-      RECTANGULAR: opening?.rect.rows == null,
+      CIRCULAR:
+        start.CIRCULAR.section.rows == null &&
+        start.CIRCULAR.sheetRows.length === 0,
+      RECTANGULAR:
+        start.RECTANGULAR.section.rows == null &&
+        start.RECTANGULAR.sheetRows.length === 0,
     }),
   );
   /** Per grid, the row whose sheet the preview beside the setup shows. */
   const [activeRowIds, setActiveRowIds] = useState<
     Record<OneOffShape, string | null>
-  >(() => ({
-    CIRCULAR: addedOnOpen?.shape === "CIRCULAR" ? addedOnOpen.rowId : null,
-    RECTANGULAR: addedOnOpen?.shape === "RECTANGULAR" ? addedOnOpen.rowId : null,
-  }));
-  /** The structure the screen opened with, said once until it is saved. */
-  const [addedNote, setAddedNote] = useState<string | null>(() =>
-    addedOnOpen
-      ? `${addedOnOpen.structureNumber} was added${
-          addedOnOpen.fromNumber
-            ? `, with the template, casting and pipe of ${addedOnOpen.fromNumber}`
-            : ""
-        }. Type its rim and inverts. It is kept on ${givenJob.jobNumber} once you press Save or Ready for Quote.`
-      : null,
-  );
-  // The link that asked for the structure is spent: a reload of this page
-  // must not add another one.
-  useEffect(() => {
-    const url = new URL(window.location.href);
-    if (url.searchParams.has("add")) {
-      url.searchParams.delete("add");
-      window.history.replaceState(null, "", url.toString());
-    }
-  }, []);
+  >({ CIRCULAR: null, RECTANGULAR: null });
   const [createError, setCreateError] = useState<string | null>(null);
   const [creating, startCreating] = useTransition();
-  /** The sheets were created and the page is on its way to the saved sheets. */
+  /** The sheets were created and the page is loading again with them. */
   const [leavingForJob, setLeavingForJob] = useState(false);
 
   // Kept on the job: when it was last saved, and the snapshot last written
@@ -305,9 +389,24 @@ export function OneOffDrillSheets({
   const [saving, startSaving] = useTransition();
   /** What Ready for Quote just did, until the grid changes again. */
   const [readyNote, setReadyNote] = useState<string | null>(null);
+  /**
+   * The shapes the saved grid counts: the ones picked, and a shape that has
+   * drill sheets as soon as a new structure stands beside them (its grid is
+   * on the page whether or not the shape was picked).
+   */
+  function choiceWith(
+    nextCircular: OneOffSection,
+    nextRect: OneOffSection,
+  ): OneOffShapeChoice | null {
+    return withShapes(shapeChoice, {
+      CIRCULAR: hasSheets.CIRCULAR && nextCircular.rows != null,
+      RECTANGULAR: hasSheets.RECTANGULAR && nextRect.rows != null,
+    });
+  }
+  const stateChoice = choiceWith(circular, rect);
   const state = useMemo<OneOffDraftState>(
-    () => jobQuickBuildState(job.id, shapeChoice, circular, rect),
-    [circular, job.id, rect, shapeChoice],
+    () => jobQuickBuildState(job.id, stateChoice, circular, rect),
+    [circular, job.id, rect, stateChoice],
   );
   const snapshot = useMemo(() => serializeOneOffDraftState(state), [state]);
   const [lastSavedSnapshot, setLastSavedSnapshot] = useState<string | null>(
@@ -316,9 +415,16 @@ export function OneOffDrillSheets({
         ? serializeOneOffDraftState(
             jobQuickBuildState(
               givenJob.id,
-              saved.state.shapeChoice,
-              saved.state.circular,
-              saved.state.rect,
+              withShapes(saved.state.shapeChoice, {
+                CIRCULAR:
+                  start.CIRCULAR.sheetRows.length > 0 &&
+                  start.CIRCULAR.section.rows != null,
+                RECTANGULAR:
+                  start.RECTANGULAR.sheetRows.length > 0 &&
+                  start.RECTANGULAR.section.rows != null,
+              }),
+              start.CIRCULAR.section,
+              start.RECTANGULAR.section,
             ),
           )
         : null,
@@ -334,10 +440,19 @@ export function OneOffDrillSheets({
   );
 
   // With "Both", the circular and rectangular grids sit on the page together.
-  const usesCircular = shapeChoice === "CIRCULAR" || shapeChoice === "BOTH";
-  const usesRect = shapeChoice === "RECTANGULAR" || shapeChoice === "BOTH";
+  // A shape the job has drill sheets of is always on the page.
+  const usesCircular =
+    shapeChoice === "CIRCULAR" || shapeChoice === "BOTH" || hasSheets.CIRCULAR;
+  const usesRect =
+    shapeChoice === "RECTANGULAR" ||
+    shapeChoice === "BOTH" ||
+    hasSheets.RECTANGULAR;
 
-  const jobNumbers = job.structureNumbers;
+  /**
+   * The job's structure numbers that are not in the grids. With the job's
+   * drill sheets in the grids those are only the ones the grids leave out.
+   */
+  const jobNumbers = sheetData ? sheetData.otherNumbers : job.structureNumbers;
   /** Structures of a won quote on the job without their drill sheets yet. */
   const awaiting = useMemo(() => job.awaitingSheets ?? [], [job.awaitingSheets]);
   /** Contractor and project as the sheet header will print them. */
@@ -364,21 +479,68 @@ export function OneOffDrillSheets({
     [rectOptions, rectRows],
   );
 
+  // The job's drill sheets in the same grids. A sheet a save turned down
+  // says why as its status.
+  const circularSheetRows = sheetRows.CIRCULAR;
+  const rectSheetRows = sheetRows.RECTANGULAR;
+  const circularSheetResults = useMemo(
+    () =>
+      circularSheetRows.map((row) => {
+        const result = computeCircularOneOffRow(row, circularOptions);
+        const error = sheetErrors.get(row.id);
+        return error ? { ...result, ready: false, status: error } : result;
+      }),
+    [circularOptions, circularSheetRows, sheetErrors],
+  );
+  const rectSheetResults = useMemo(
+    () =>
+      rectSheetRows.map((row) => {
+        const result = computeRectOneOffRow(row, rectOptions);
+        const error = sheetErrors.get(row.id);
+        return error ? { ...result, ready: false, status: error } : result;
+      }),
+    [rectOptions, rectSheetRows, sheetErrors],
+  );
+  /** The drill sheets with a change that is not saved yet. */
+  const changedSheetIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const row of circularSheetRows) {
+      const loaded = circularBaseline.get(row.id);
+      if (loaded && isRowChanged(row, loaded.row)) ids.add(row.id);
+    }
+    for (const row of rectSheetRows) {
+      const loaded = rectBaseline.get(row.id);
+      if (loaded && isRowChanged(row, loaded.row)) ids.add(row.id);
+    }
+    return ids;
+  }, [circularBaseline, circularSheetRows, rectBaseline, rectSheetRows]);
+
   /**
    * Numbers used twice in the grids, or already on the existing job. A
    * structure a won quote put on the job without its drill sheet is not a
    * clash: the grid's structure with that number is the one it waits for.
    */
   const duplicateNumbers = useMemo(() => {
+    const sheetNumbers = [...circularSheetRows, ...rectSheetRows].map(
+      (row) => row.structureNumber,
+    );
     const gridNumbers = [...circularRows, ...rectRows].map(
       (row) => row.structureNumber,
     );
     const keys = new Set(
-      findDuplicateStructureNumbers(gridNumbers).map((number) =>
-        number.toLowerCase(),
+      findDuplicateStructureNumbers([...sheetNumbers, ...gridNumbers]).map(
+        (number) => number.toLowerCase(),
       ),
     );
     const onJob = new Set(jobNumbers.map((number) => number.trim().toLowerCase()));
+    // A drill sheet renumbered onto another structure of the job clashes,
+    // waiting for its own sheet or not.
+    for (const number of sheetNumbers) {
+      const key = number.trim().toLowerCase();
+      if (key && onJob.has(key)) {
+        keys.add(key);
+      }
+    }
     for (const entry of awaiting) {
       onJob.delete(awaitingNumberKey(entry.structureNumber));
     }
@@ -389,7 +551,14 @@ export function OneOffDrillSheets({
       }
     }
     return keys;
-  }, [awaiting, circularRows, jobNumbers, rectRows]);
+  }, [
+    awaiting,
+    circularRows,
+    circularSheetRows,
+    jobNumbers,
+    rectRows,
+    rectSheetRows,
+  ]);
 
   /** Where the won quote's waiting structures stand in the grids. */
   const awaitingStatus = useMemo(
@@ -423,9 +592,15 @@ export function OneOffDrillSheets({
     return byNumber;
   }, [awaiting]);
 
-  const started = isQuickBuildStarted({ shapeChoice, circular, rect });
-  const isDirty =
+  const started = isQuickBuildStarted({
+    shapeChoice: stateChoice,
+    circular,
+    rect,
+  });
+  /** The grid of structures not drill sheets yet differs from what is saved. */
+  const gridDirty =
     lastSavedSnapshot == null ? started : snapshot !== lastSavedSnapshot;
+  const isDirty = gridDirty || changedSheetIds.size > 0;
   useUnsavedChangesWarning(
     isDirty,
     keepsOnJob
@@ -445,7 +620,68 @@ export function OneOffDrillSheets({
 
   function takenFor(shape: OneOffShape): string[] {
     const other = shape === "CIRCULAR" ? rect.rows : circular.rows;
-    return [...jobNumbers, ...(other ?? []).map((row) => row.structureNumber)];
+    return [
+      ...jobNumbers,
+      ...[...circularSheetRows, ...rectSheetRows, ...(other ?? [])].map(
+        (row) => row.structureNumber,
+      ),
+    ];
+  }
+
+  /**
+   * What "+ Add structure" starts from in a grid: what the new structures
+   * were built from, or, with only drill sheets in the grid, the template,
+   * casting and pipe of the last sheet.
+   */
+  function gridSetup(shape: OneOffShape): OneOffSection["setup"] {
+    const section = shape === "CIRCULAR" ? circular : rect;
+    if (section.rows != null || !hasSheets[shape]) {
+      return section.setup;
+    }
+    const templates =
+      shape === "CIRCULAR" ? circularOptions.templates : rectOptions.templates;
+    return (
+      startFromLastSheet(
+        shape,
+        sheetRows[shape],
+        templates.map((template) => template.id),
+      )?.setup ?? section.setup
+    );
+  }
+
+  /**
+   * The grid changed its rows: the drill sheets go back to the sheets and
+   * the rest to the job's grid of structures not drill sheets yet.
+   */
+  function handleGridRows(shape: OneOffShape, rows: OneOffRow[]) {
+    const setter = shape === "CIRCULAR" ? setCircular : setRect;
+    const ids = sheetIds[shape];
+    if (ids.size === 0) {
+      setter((current) => ({ ...current, rows }));
+      return;
+    }
+    const nextSheets = rows.filter((row) => ids.has(row.id));
+    const nextNew = rows.filter((row) => !ids.has(row.id));
+    const startSetup = gridSetup(shape);
+    setSheetNote(null);
+    setGridCache((current) => ({ ...current, [shape]: rows }));
+    setSheetRows((current) =>
+      sameRows(current[shape], nextSheets)
+        ? current
+        : { ...current, [shape]: nextSheets },
+    );
+    setter((current) => {
+      if (nextNew.length === 0) {
+        // Only drill sheets left: nothing of this shape to keep on the job.
+        return current.rows == null ? current : { ...current, rows: null };
+      }
+      if (current.rows == null) {
+        return { ...current, setup: startSetup, rows: nextNew };
+      }
+      return sameRows(current.rows, nextNew)
+        ? current
+        : { ...current, rows: nextNew };
+    });
   }
 
   function suggestedStart(section: OneOffSection, shape: OneOffShape): number {
@@ -512,12 +748,16 @@ export function OneOffDrillSheets({
     circularRows.filter((row, index) => canBeQuoted(row, circularResults[index]))
       .length +
     rectRows.filter((row, index) => canBeQuoted(row, rectResults[index])).length;
-  const circularBuilt = !usesCircular || circular.rows != null;
-  const rectBuilt = !usesRect || rect.rows != null;
+  // A shape with drill sheets has its grid whether or not rows were built.
+  const circularBuilt =
+    !usesCircular || circular.rows != null || hasSheets.CIRCULAR;
+  const rectBuilt = !usesRect || rect.rows != null || hasSheets.RECTANGULAR;
   const allBuilt = circularBuilt && rectBuilt;
   /** Some grid exists, so the bar under the grids shows. */
   const anyBuilt =
-    (usesCircular && circular.rows != null) || (usesRect && rect.rows != null);
+    hasAnySheets ||
+    (usesCircular && circular.rows != null) ||
+    (usesRect && rect.rows != null);
   // On the job's tab the structures with their full rim and inverts are made
   // and the rest stay in the grid. On a quote every row has to be ready.
   const canCreate =
@@ -547,26 +787,92 @@ export function OneOffDrillSheets({
     setLastSavedSnapshot(
       response.savedAt ? serializeOneOffDraftState(next) : null,
     );
-    setAddedNote(null);
     return true;
   }
 
   /**
-   * Saves the grids on the job. With `afterHref` (the leave dialog), the
-   * page then goes there instead of staying.
+   * Saves the drill sheets that were changed in the grids. A changed sheet
+   * that does not calculate, or whose number clashes, is left as it is on
+   * the job and says why in its Status; the others are saved.
+   */
+  async function saveSheetChanges(): Promise<SheetSaveReport> {
+    const changed = changedSheetIds.size;
+    if (changed === 0) {
+      return { saved: 0, notSaved: 0, error: null };
+    }
+    const savable = (
+      rows: OneOffRow[],
+      results: OneOffRowResult[],
+    ): OneOffRow[] =>
+      rows.filter(
+        (row, index) =>
+          changedSheetIds.has(row.id) &&
+          results[index]?.ready === true &&
+          !duplicateNumbers.has(numberKey(row.structureNumber)),
+      );
+    // A sheet turned down last time is tried again: its status is the
+    // refusal, not what the row calculates to now.
+    const merged = mergeChangedSheets({
+      circularRows: savable(
+        circularSheetRows,
+        circularSheetRows.map((row) =>
+          computeCircularOneOffRow(row, circularOptions),
+        ),
+      ),
+      rectRows: savable(
+        rectSheetRows,
+        rectSheetRows.map((row) => computeRectOneOffRow(row, rectOptions)),
+      ),
+      circularBaseline,
+      rectBaseline,
+      circularTemplates: circularOptions.templates,
+      rectTemplates: rectOptions.templates,
+      today: localTodayInput(),
+    });
+    const outcome = await saveMergedSheets(job.id, merged, {
+      circular: circularBaseline,
+      rect: rectBaseline,
+    });
+    setCircularBaseline(outcome.circularBaseline);
+    setRectBaseline(outcome.rectBaseline);
+    setSheetErrors(new Map([...merged.errors, ...outcome.failed]));
+    const saved = outcome.saved.circular.length + outcome.saved.rect.length;
+    return { saved, notSaved: changed - saved, error: outcome.error };
+  }
+
+  /**
+   * Saves everything on the page: the changed drill sheets, and the grid of
+   * structures not drill sheets yet on the job. What can be saved is saved,
+   * and the rest is named beside the Save button. With `afterHref` (the
+   * leave dialog), the page then goes there if nothing was left unsaved.
    */
   function handleSave(afterHref?: string) {
     setSaveError(null);
+    setSheetNote(null);
     startSaving(async () => {
       try {
-        if (!(await saveOnJob(state))) {
+        const report = await saveSheetChanges();
+        const sheetProblem = sheetProblemText(report);
+        if (report.saved > 0) {
+          setSheetNote(`Saved ${sheetsText(report.saved)}.`);
+        }
+        // saveOnJob shows its own refusal; the sheets' trouble is added to it.
+        const gridSaved = gridDirty ? await saveOnJob(state) : true;
+        if (sheetProblem) {
+          setSaveError((current) =>
+            current ? `${sheetProblem} ${current}` : sheetProblem,
+          );
+        }
+        if (!gridSaved || sheetProblem) {
           setLeaveHref(null);
           return;
         }
         if (afterHref) {
           navigateAfterAction(afterHref, {
             type: "success",
-            text: `Quick Build saved on ${job.jobNumber}.`,
+            text: gridDirty
+              ? `Quick Build saved on ${job.jobNumber}.`
+              : `Saved ${sheetsText(report.saved)} on ${job.jobNumber}.`,
           });
         }
       } catch (error) {
@@ -612,12 +918,30 @@ export function OneOffDrillSheets({
     setSaveError(null);
     setCreateError(null);
     setReadyNote(null);
+    setSheetNote(null);
     startSaving(async () => {
       try {
-        const next = jobQuickBuildState(job.id, shapeChoice, nextCircular, nextRect);
+        // Changed drill sheets are saved along with the grid.
+        const report = await saveSheetChanges();
+        const sheetProblem = sheetProblemText(report);
+        const next = jobQuickBuildState(
+          job.id,
+          choiceWith(nextCircular, nextRect),
+          nextCircular,
+          nextRect,
+        );
         if (await saveOnJob(next)) {
           setReadyNote(
-            `${count} ${count === 1 ? "structure is" : "structures are"} ready for a quote and saved on ${job.jobNumber}. No drill sheets were made.`,
+            `${count} ${count === 1 ? "structure is" : "structures are"} ready for a quote and saved on ${job.jobNumber}. No drill sheets were made.${
+              report.saved > 0
+                ? ` The changes to ${sheetsText(report.saved)} were saved too.`
+                : ""
+            }`,
+          );
+        }
+        if (sheetProblem) {
+          setSaveError((current) =>
+            current ? `${sheetProblem} ${current}` : sheetProblem,
           );
         }
       } catch (error) {
@@ -660,8 +984,21 @@ export function OneOffDrillSheets({
 
     setCreateError(null);
     setReadyNote(null);
+    setSheetNote(null);
     startCreating(async () => {
       try {
+        // The page loads again once the sheets are made, so changes typed on
+        // the drill sheets already there have to be saved first.
+        if (changedSheetIds.size > 0) {
+          const report = await saveSheetChanges();
+          const sheetProblem = sheetProblemText(report);
+          if (sheetProblem) {
+            setCreateError(
+              `No drill sheet was made. ${sheetProblem} Fix ${report.notSaved === 1 ? "it" : "them"}, or take the change back with Undo, then create again.`,
+            );
+            return;
+          }
+        }
         const response = await createOneOffDrillSheets({
           job: { mode: "existing", jobId: job.id },
           sheets,
@@ -730,7 +1067,7 @@ export function OneOffDrillSheets({
           kept = await saveOnJob(
             jobQuickBuildState(
               job.id,
-              nothingLeft ? null : shapeChoice,
+              nothingLeft ? null : choiceWith(nextCircular, nextRect),
               nextCircular,
               nextRect,
             ),
@@ -747,27 +1084,33 @@ export function OneOffDrillSheets({
             ? ` ${forWonQuote.length === count ? (count === 1 ? "It went" : "They went") : `${forWonQuote.length} went`} to the structures of won quote${wonQuoteNumbers.length === 1 ? "" : "s"} ${wonQuoteNumbers.join(", ")}.`
             : ""
         }`;
-        if (count > 0 && complete && kept) {
-          // Go straight to the Saved Sheets view, where the PDFs can be
-          // dragged out (all in one file, or one sheet at a time) and the
-          // sheets edited.
+        if (count > 0 && kept) {
+          // Load the tab again: the new drill sheets come back in the same
+          // grid, left of the line, where their PDFs can be dragged out and
+          // the sheets changed.
           setLeavingForJob(true);
-          navigateAfterAction(links.edit(response.jobId), {
-            type: "success",
-            text:
-              left > 0
-                ? `${created} ${left} ${left === 1 ? "structure is" : "structures are"} still in Quick Build.`
-                : created,
-          });
+          const stillNew =
+            left > 0
+              ? ` ${left} ${left === 1 ? "structure is" : "structures are"} not ${left === 1 ? "a drill sheet" : "drill sheets"} yet.`
+              : "";
+          navigateAfterAction(
+            links.start,
+            complete
+              ? { type: "success", text: `${created}${stillNew}` }
+              : {
+                  type: "warning",
+                  text: `${created} Not created: ${response.errors.join(" ")}`,
+                },
+          );
           return;
         }
-        if (!complete) {
+        if (count === 0) {
           setCreateError(
-            `${count === 0 ? "No drill sheet was created." : `${created} They are under Saved Sheets.`} Not created: ${response.errors.join(" ")}`,
+            `No drill sheet was created. Not created: ${response.errors.join(" ")}`,
           );
-        } else if (!kept) {
+        } else {
           setCreateError(
-            `${created} They are under Saved Sheets, but the grid could not be saved on the job afterwards (see the note beside Save).`,
+            `${created}${complete ? "" : ` Not created: ${response.errors.join(" ")}`} The grid could not be saved on the job afterwards (see the note beside Save). Load the page again to see the new drill sheets in the grid.`,
           );
         }
       } catch (error) {
@@ -778,6 +1121,16 @@ export function OneOffDrillSheets({
     });
   }
 
+  /** The Structure Type that is lit: what is on the page. */
+  const shownChoice: OneOffShapeChoice | null =
+    usesCircular && usesRect
+      ? "BOTH"
+      : usesCircular
+        ? "CIRCULAR"
+        : usesRect
+          ? "RECTANGULAR"
+          : null;
+
   // Steps are numbered from 1: the structure type, then a grid per shape.
   const shapeStepNumber = 1;
   let stepNumber = shapeStepNumber + 1;
@@ -786,14 +1139,35 @@ export function OneOffDrillSheets({
     const section = shape === "CIRCULAR" ? circular : rect;
     const setter = shape === "CIRCULAR" ? setCircular : setRect;
     const pipeChoices = shape === "CIRCULAR" ? circularPipeChoices : rectPipeChoices;
-    const results = shape === "CIRCULAR" ? circularResults : rectResults;
+    const newResults = shape === "CIRCULAR" ? circularResults : rectResults;
     const label = shape === "CIRCULAR" ? "Circular" : "Rectangular";
-    const sectionReady = results.filter((entry) => entry.ready).length;
+    const sectionReady = newResults.filter((entry) => entry.ready).length;
     const number = stepNumber;
     stepNumber += 1;
 
+    // The job's drill sheets of this shape come first, then the structures
+    // that are not drill sheets yet. The grid gets back the list it last
+    // made while nothing else has changed it, so its Undo still holds.
+    const sheetsHere = sheetRows[shape];
+    const sheetResults =
+      shape === "CIRCULAR" ? circularSheetResults : rectSheetResults;
+    const newRows = section.rows ?? [];
+    const joined = [...sheetsHere, ...newRows];
+    const cached = gridCache[shape];
+    const rows =
+      sheetsHere.length === 0
+        ? newRows
+        : cached && sameRows(cached, joined)
+          ? cached
+          : joined;
+    const results =
+      sheetsHere.length === 0 ? newResults : [...sheetResults, ...newResults];
+    const changedHere = sheetsHere.filter((row) =>
+      changedSheetIds.has(row.id),
+    ).length;
+    const showGrid = section.rows != null || sheetsHere.length > 0;
+
     // The preview follows the row last clicked, else the first row.
-    const rows = section.rows ?? [];
     const activeIndex = Math.max(
       0,
       rows.findIndex((row) => row.id === activeRowIds[shape]),
@@ -828,13 +1202,19 @@ export function OneOffDrillSheets({
               </span>
               {!setupOpen[shape] ? (
                 <span className="min-w-0 flex-1 truncate text-xs text-slate-500">
-                  {setupSummary(section, shape) || "Nothing picked yet"}
+                  {section.rows == null && sheetsHere.length > 0
+                    ? "For several new structures at once. One at a time: + Add structure under the grid."
+                    : setupSummary(section, shape) || "Nothing picked yet"}
                 </span>
               ) : (
                 <span className="min-w-0 flex-1 truncate text-2xs text-slate-400">
                   {section.rows != null
-                    ? "Folds away once the rows are built. Open it to rebuild."
-                    : "Pick what every structure starts from, then build the rows."}
+                    ? sheetsHere.length > 0
+                      ? "Rebuilds the new structures only. The drill sheets already made are not touched."
+                      : "Folds away once the rows are built. Open it to rebuild."
+                    : sheetsHere.length > 0
+                      ? "Builds several new structures at once, after the drill sheets already made."
+                      : "Pick what every structure starts from, then build the rows."}
                 </span>
               )}
             </button>
@@ -864,25 +1244,55 @@ export function OneOffDrillSheets({
             ) : null}
           </div>
 
-          {section.rows != null ? (
+          {showGrid ? (
             <div className="space-y-2">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
                 <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
                   {label} grid
                 </h4>
-                <span className="text-2xs text-slate-500">
-                  {sectionReady} of {section.rows.length} ready
-                </span>
+                {sheetsHere.length > 0 ? (
+                  <div
+                    data-quick-build-legend
+                    className="flex flex-wrap items-center gap-x-4 gap-y-1 text-2xs text-slate-600"
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="h-3 w-3 rounded-sm border border-slate-400 bg-white" />
+                      {sheetsHere.length === 1
+                        ? "1 drill sheet made"
+                        : `${sheetsHere.length} drill sheets made`}
+                    </span>
+                    {newRows.length > 0 ? (
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="h-3 w-3 rounded-sm border border-sky-400 bg-sky-100" />
+                        {newRows.length} not{" "}
+                        {newRows.length === 1 ? "a drill sheet" : "drill sheets"}{" "}
+                        yet, right of the heavy line ({sectionReady} ready)
+                      </span>
+                    ) : null}
+                    {changedHere > 0 ? (
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="h-3 w-3 rounded-sm border border-amber-400 bg-amber-100" />
+                        {changedHere === 1
+                          ? "1 drill sheet changed, not saved"
+                          : `${changedHere} drill sheets changed, not saved`}
+                      </span>
+                    ) : null}
+                  </div>
+                ) : (
+                  <span className="text-2xs text-slate-500">
+                    {sectionReady} of {newRows.length} ready
+                  </span>
+                )}
               </div>
-              <OneOffGridHint />
+              <OneOffGridHint withSheets={sheetsHere.length > 0} />
               <div className={oneOffSplitClassName(shape)}>
                 <div className="min-w-0">
                   <OneOffGrid
                     shape={shape}
-                    rows={section.rows}
+                    rows={rows}
                     results={results}
                     openingCount={section.openingCount}
-                    setup={section.setup}
+                    setup={gridSetup(shape)}
                     pipeChoices={pipeChoices}
                     takenNumbers={takenFor(shape)}
                     duplicateNumbers={duplicateNumbers}
@@ -891,15 +1301,19 @@ export function OneOffDrillSheets({
                     rectOptions={rectOptions}
                     prices={prices}
                     quoteMarks={keepsOnJob}
+                    sheetRowIds={
+                      sheetsHere.length > 0 ? sheetIds[shape] : undefined
+                    }
+                    changedRowIds={
+                      sheetsHere.length > 0 ? changedSheetIds : undefined
+                    }
                     activeRowId={activeRow?.id ?? null}
                     onActiveRowChange={(rowId) =>
                       setActiveRowIds((current) =>
                         current[shape] === rowId ? current : { ...current, [shape]: rowId },
                       )
                     }
-                    onRowsChange={(rows) =>
-                      setter((current) => ({ ...current, rows }))
-                    }
+                    onRowsChange={(next) => handleGridRows(shape, next)}
                     onOpeningCountChange={(openingCount) =>
                       setter((current) => ({ ...current, openingCount }))
                     }
@@ -915,6 +1329,11 @@ export function OneOffDrillSheets({
                     project={sheetHeader.project}
                     jobId={job.id}
                     openingCount={section.openingCount}
+                    savedSheetId={
+                      activeRow && sheetIds[shape].has(activeRow.id)
+                        ? activeRow.id
+                        : null
+                    }
                   />
                 </div>
               </div>
@@ -931,7 +1350,9 @@ export function OneOffDrillSheets({
     : !allBuilt
       ? `Build the ${circularBuilt ? "rectangular" : "circular"} rows too, or pick just ${circularBuilt ? "Circular" : "Rectangular"} under Structure Type.`
       : totalRows === 0
-        ? "Add at least one row."
+        ? hasAnySheets
+          ? "Every structure here is a drill sheet. + Add structure under a grid starts a new one."
+          : "Add at least one row."
         : duplicateNumbers.size > 0
           ? "Fix the structure numbers marked in red."
           : keepsOnJob
@@ -939,7 +1360,7 @@ export function OneOffDrillSheets({
               ? `${totalRows === 1 ? "The structure has" : `All ${totalRows} have`} the full rim and inverts for a drill sheet.`
               : `${readyCount} of ${totalRows} ${readyCount === 1 ? "has" : "have"} the full rim and inverts for a drill sheet.${
                   readyCount > 0
-                    ? ` The other ${notReady === 1 ? "one stays" : `${notReady} stay`} here until ${notReady === 1 ? "its" : "their"} numbers are typed.`
+                    ? ` The other ${notReady === 1 ? "one stays" : `${notReady} stay`} ${hasAnySheets ? "right of the line" : "here"} until ${notReady === 1 ? "its" : "their"} numbers are typed.`
                     : ""
                 }`
             : notReady > 0
@@ -952,14 +1373,22 @@ export function OneOffDrillSheets({
   // the bar on top of the quote, which stays in view.
   const allPriceTotals = prices
     ? addOneOffPriceTotals(
-        oneOffPriceTotals(circularRows, circularResults, prices),
-        oneOffPriceTotals(rectRows, rectResults, prices),
+        oneOffPriceTotals(
+          [...circularSheetRows, ...circularRows],
+          [...circularSheetResults, ...circularResults],
+          prices,
+        ),
+        oneOffPriceTotals(
+          [...rectSheetRows, ...rectRows],
+          [...rectSheetResults, ...rectResults],
+          prices,
+        ),
       )
     : null;
   const showAllPriceTotal =
     allPriceTotals != null &&
     allPriceTotals.counted > 0 &&
-    (forQuote != null || shapeChoice === "BOTH");
+    (forQuote != null || (usesCircular && usesRect));
   const busy = creating || saving || leavingForJob;
   const createCount = keepsOnJob ? readyCount : totalRows;
   const createBar = (
@@ -985,7 +1414,7 @@ export function OneOffDrillSheets({
         data-quick-build-create
         title={
           keepsOnJob
-            ? "Makes the drill sheets for the structures with their full rim and inverts. They move to Saved Sheets; the rest stay in this grid."
+            ? "Makes the drill sheets for the structures with their full rim and inverts. Their columns then stand with the drill sheets, left of the heavy line; the rest stay where they are."
             : undefined
         }
         className={
@@ -1032,11 +1461,14 @@ export function OneOffDrillSheets({
 
   return (
     <div className="space-y-4">
-      {keepsOnJob && (started || savedMeta) ? (
+      {keepsOnJob && (started || savedMeta || hasAnySheets) ? (
         <OneOffJobSaveBar
           jobNumber={job.jobNumber}
           saved={savedMeta}
           dirty={isDirty}
+          gridDirty={gridDirty}
+          sheetChanges={changedSheetIds.size}
+          note={isDirty ? null : sheetNote}
           saving={saving}
           error={saveError}
           onSave={() => handleSave()}
@@ -1047,9 +1479,11 @@ export function OneOffDrillSheets({
         <OneOffLeaveDialog
           title="Save this Quick Build before leaving?"
           message={
-            savedMeta
-              ? `The grid has changes since it was last saved on ${job.jobNumber}. Save them, or leave and lose them.`
-              : `These structures are not saved on ${job.jobNumber} yet. Save them, or leave and lose them.`
+            !gridDirty
+              ? `${changedSheetIds.size === 1 ? "1 drill sheet has" : `${changedSheetIds.size} drill sheets have`} changes that are not saved. Save them, or leave and lose them.`
+              : savedMeta
+                ? `The grid has changes since it was last saved on ${job.jobNumber}. Save them, or leave and lose them.`
+                : `These structures are not saved on ${job.jobNumber} yet. Save them, or leave and lose them.`
           }
           saveLabel="Save and Leave"
           saving={saving}
@@ -1075,19 +1509,10 @@ export function OneOffDrillSheets({
         </div>
       ) : null}
 
-      {addedNote ? (
-        <div
-          data-quick-build-added-note
-          className="rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-xs font-semibold text-sky-900"
-        >
-          {addedNote}
-        </div>
-      ) : null}
-
       <StepCard number={shapeStepNumber} title="Structure Type" open>
         <div className="grid gap-3 sm:grid-cols-3">
           {SHAPE_CHOICES.map((choice) => {
-            const active = shapeChoice === choice.value;
+            const active = shownChoice === choice.value;
             return (
               <button
                 key={choice.value}
@@ -1109,8 +1534,15 @@ export function OneOffDrillSheets({
             );
           })}
         </div>
-        {(shapeChoice === "CIRCULAR" && rect.rows != null) ||
-        (shapeChoice === "RECTANGULAR" && circular.rows != null) ? (
+        {hasAnySheets ? (
+          <p className="mt-2 text-2xs text-slate-500">
+            {hasSheets.CIRCULAR && hasSheets.RECTANGULAR
+              ? "Both grids stay on the page: the job has drill sheets of both shapes."
+              : `The ${hasSheets.CIRCULAR ? "circular" : "rectangular"} grid stays on the page: the job has ${hasSheets.CIRCULAR ? "circular" : "rectangular"} drill sheets.`}
+          </p>
+        ) : null}
+        {(!usesRect && rect.rows != null) ||
+        (!usesCircular && circular.rows != null) ? (
           <p className="mt-2 text-2xs text-slate-500">
             Rows already typed for the other shape are kept but won&apos;t be
             created unless you switch back.
@@ -1121,6 +1553,27 @@ export function OneOffDrillSheets({
       {usesCircular ? renderShapeSection("CIRCULAR") : null}
 
       {usesRect ? renderShapeSection("RECTANGULAR") : null}
+
+      {sheetData && sheetData.notEditable.length > 0 ? (
+        <details
+          data-quick-build-not-shown
+          className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-600"
+        >
+          <summary className="cursor-pointer font-semibold text-slate-700">
+            {sheetData.notEditable.length} structure
+            {sheetData.notEditable.length === 1 ? " isn't" : "s aren't"} shown
+            in the grids
+          </summary>
+          <ul className="mt-2 list-disc space-y-0.5 pl-5">
+            {sheetData.notEditable.map((entry, index) => (
+              <li key={`${entry.label}-${index}`}>
+                {entry.label}: {entry.reason}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2">Open those from the job page to change them.</p>
+        </details>
+      ) : null}
 
       {forQuote ? (
         forQuote.actionsSlot ? (

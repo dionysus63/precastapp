@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import {
   Fragment,
   useEffect,
@@ -101,6 +100,12 @@ const LABEL_COLUMN_PX = 88;
  * Large), so the same number of structures shows.
  */
 const LABEL_COLUMN_WIDTH = `calc(${LABEL_COLUMN_PX}px * var(--text-scale, 1))`;
+/** The heavy line between a job's drill sheets and its new structures. */
+const DIVIDER_PX = 4;
+const dividerClassName = "border-l-4 border-l-charcoal";
+/** Marks the column being previewed when the fill says which kind it is. */
+const activeOutlineClassName =
+  "shadow-[inset_2px_0_0_0_#0284c7,inset_-2px_0_0_0_#0284c7]";
 
 const cellInputClassName =
   "block h-8 w-full min-w-0 border-0 bg-transparent px-1 text-xsm text-slate-900 placeholder:text-slate-300 focus:bg-white focus:outline-none focus:ring-2 focus:ring-inset focus:ring-sky-500";
@@ -174,11 +179,14 @@ type OneOffGridProps = {
   editMode?: boolean;
   changedRowIds?: Set<string>;
   /**
-   * Editing saved sheets: where "+ Add structure" goes, the job's Quick
-   * Build grid with one more structure started. Without it the saved sheets
-   * show no way to add one.
+   * One grid for a job's drill sheets and the structures that are not drill
+   * sheets yet: the ids of the rows that are saved drill sheets. Those come
+   * first in `rows`. They can be changed but not copied, removed, marked for
+   * a quote or priced from a depth, and once there is one a "Kind" row tags
+   * every column (Sheet / New), the new columns are light blue and a heavy
+   * line stands between the two.
    */
-  addStructureHref?: string;
+  sheetRowIds?: Set<string>;
   /** The row the sheet preview shows; clicking or typing in a row picks it. */
   activeRowId?: string | null;
   onActiveRowChange?: (rowId: string) => void;
@@ -216,7 +224,14 @@ function setOpening(
 }
 
 /** How the grid is typed in; rendered above the grid so it can span the page. */
-export function OneOffGridHint({ editMode = false }: { editMode?: boolean }) {
+export function OneOffGridHint({
+  editMode = false,
+  withSheets = false,
+}: {
+  editMode?: boolean;
+  /** The grid also holds drill sheets already made (see `sheetRowIds`). */
+  withSheets?: boolean;
+}) {
   return (
     <p className="text-2xs text-slate-500">
       One column per structure, fields down the side. Enter moves down, Tab
@@ -225,7 +240,9 @@ export function OneOffGridHint({ editMode = false }: { editMode?: boolean }) {
       round to two places and angles to whole degrees when you leave the cell.{" "}
       {editMode
         ? "Clearing an invert removes that opening from the sheet."
-        : "Leave an invert blank for no pipe in that opening."}
+        : withSheets
+          ? "Leave an invert blank for no pipe in that opening; on a drill sheet, clearing an invert takes that opening off the sheet."
+          : "Leave an invert blank for no pipe in that opening."}
     </p>
   );
 }
@@ -244,8 +261,8 @@ export function OneOffGrid({
   onRowsChange,
   onOpeningCountChange,
   editMode = false,
-  addStructureHref,
   changedRowIds,
+  sheetRowIds,
   activeRowId = null,
   onActiveRowChange,
   prices = null,
@@ -255,6 +272,16 @@ export function OneOffGrid({
   const confirm = useConfirm();
   const tableRef = useRef<HTMLTableElement>(null);
   const isCircular = shape === "CIRCULAR";
+
+  // Drill sheets and new structures in one grid: the sheets come first.
+  const isSheetRow = (row: OneOffRow) => sheetRowIds?.has(row.id) ?? false;
+  /** A drill sheet is in the grid, so every column says which kind it is. */
+  const showKinds = rows.some(isSheetRow);
+  const firstNewIndex = showKinds
+    ? rows.findIndex((row) => !isSheetRow(row))
+    : -1;
+  /** The first new column after the sheets: the heavy line is on its left. */
+  const dividerIndex = firstNewIndex > 0 ? firstNewIndex : -1;
 
   // Which inlets have Widen (or Widen + Move) picked on any structure ("010" = inlet B only):
   // the Width row for an inlet is only there once it's needed.
@@ -471,6 +498,8 @@ export function OneOffGrid({
     // Quote by Depth: for a structure whose rim and inverts are not known
     // yet. The pipes counted are the ones on its first inlets.
     if (showDepthRows) {
+      // A drill sheet already has its rim and inverts: nothing to type here.
+      const isSheet = (row: OneOffRow) => sheetRowIds?.has(row.id) ?? false;
       const depthTitle = (row: OneOffRow, text: string) =>
         row.openings.some((cell) => cell.invert.trim() !== "")
           ? "Not used: this structure has inverts typed, so its rim and inverts set the price."
@@ -484,6 +513,7 @@ export function OneOffGrid({
           decimals: 2,
           placeholder: "ft",
           depthEntry: true,
+          disabled: isSheet,
           get: (row) => row.depthFeet ?? "",
           set: (row, value) => ({ ...row, depthFeet: value }),
           titleFor: (row) =>
@@ -500,6 +530,7 @@ export function OneOffGrid({
           decimals: 0,
           placeholder: "#",
           depthEntry: true,
+          disabled: isSheet,
           get: (row) => row.pipeCount ?? "",
           set: (row, value) => ({ ...row, pipeCount: value }),
           titleFor: (row) =>
@@ -773,6 +804,7 @@ export function OneOffGrid({
     widenMoveInlets,
     extraCastingSlots,
     showDepthRows,
+    sheetRowIds,
   ]);
 
   // Picking a special drops the cursor into its first cell (Widen's width,
@@ -1087,6 +1119,9 @@ export function OneOffGrid({
         }
         const value = raw.trim();
         const row = next[targetIndex];
+        if (column.depthEntry && column.disabled?.(row)) {
+          return;
+        }
         if (column.kind === "text") {
           next[targetIndex] = column.set(row, roundedValue(column, value));
           return;
@@ -1216,7 +1251,7 @@ export function OneOffGrid({
   /** A structure's Pipes count takes in the last opening, so it has to stay. */
   const lastOpeningCounted = largestPipeCount(rows) >= openingCount;
 
-  const tableWidth = `calc(${LABEL_COLUMN_WIDTH} + ${STRUCTURE_COLUMN_PX * (rows.length + (allOpen ? 1 : 0))}px)`;
+  const tableWidth = `calc(${LABEL_COLUMN_WIDTH} + ${STRUCTURE_COLUMN_PX * (rows.length + (allOpen ? 1 : 0)) + (dividerIndex >= 0 ? DIVIDER_PX : 0)}px)`;
   /** Rows that run the whole width: the label, the All column, the structures. */
   const fullSpan = rows.length + 1 + (allOpen ? 1 : 0);
 
@@ -1399,8 +1434,19 @@ export function OneOffGrid({
     const row = rows[rowIndex];
     const active = activeRowId === row.id;
     const changed = changedRowIds?.has(row.id) ?? false;
+    const divider = rowIndex === dividerIndex ? dividerClassName : "";
+    if (showKinds) {
+      // The fill says what the column is (a drill sheet, a changed drill
+      // sheet, a new structure), so the previewed column gets an outline.
+      const tint = changed
+        ? "bg-amber-50"
+        : isSheetRow(row)
+          ? "bg-white"
+          : "bg-sky-50";
+      return `border-b border-r border-slate-300 p-0 ${tint} ${active ? activeOutlineClassName : ""} ${divider} ${extra}`;
+    }
     const tint = active ? "bg-sky-50" : changed ? "bg-amber-50/60" : "bg-white";
-    return `border-b border-r border-slate-300 p-0 ${tint} ${extra}`;
+    return `border-b border-r border-slate-300 p-0 ${tint} ${divider} ${extra}`;
   }
 
   return (
@@ -1502,8 +1548,15 @@ export function OneOffGrid({
           <colgroup>
             <col style={{ width: LABEL_COLUMN_WIDTH }} />
             {allOpen ? <col style={{ width: STRUCTURE_COLUMN_PX }} /> : null}
-            {rows.map((row) => (
-              <col key={row.id} style={{ width: STRUCTURE_COLUMN_PX }} />
+            {rows.map((row, rowIndex) => (
+              <col
+                key={row.id}
+                style={{
+                  width:
+                    STRUCTURE_COLUMN_PX +
+                    (rowIndex === dividerIndex ? DIVIDER_PX : 0),
+                }}
+              />
             ))}
           </colgroup>
           <thead>
@@ -1534,9 +1587,13 @@ export function OneOffGrid({
                         : "Click to preview this structure"
                     }
                     className={`h-9 cursor-pointer border-b border-r border-slate-300 px-1 text-left text-xsm font-semibold ${
+                      rowIndex === dividerIndex ? dividerClassName : ""
+                    } ${
                       active
                         ? "bg-sky-100 text-sky-800 shadow-[inset_0_3px_0_0_#0369a1]"
-                        : "bg-slate-100 text-slate-700 hover:bg-slate-200/70"
+                        : showKinds && !isSheetRow(row)
+                          ? "bg-sky-100 text-sky-900 hover:bg-sky-200/70"
+                          : "bg-slate-100 text-slate-700 hover:bg-slate-200/70"
                     }`}
                   >
                     {rowIndex + 1}
@@ -1547,6 +1604,44 @@ export function OneOffGrid({
             </tr>
           </thead>
           <tbody>
+            {showKinds ? (
+              <tr data-quick-build-kind-row>
+                <th
+                  scope="row"
+                  className={`${labelCellClassName} h-7`}
+                  title="Sheet: its drill sheet is made. New: not a drill sheet yet."
+                >
+                  Kind
+                </th>
+                {allCell(null, null, "grey")}
+                {rows.map((row, rowIndex) => {
+                  const sheet = isSheetRow(row);
+                  return (
+                    <td
+                      key={row.id}
+                      data-quick-build-kind={sheet ? "sheet" : "new"}
+                      onClick={() => onActiveRowChange?.(row.id)}
+                      title={
+                        sheet
+                          ? "A drill sheet on the job. A change here is saved on the sheet."
+                          : "Not a drill sheet yet. Create Drill Sheets makes it one once it has its full rim and inverts."
+                      }
+                      className={`${structureCellClass(rowIndex)} h-7 px-1`}
+                    >
+                      <span
+                        className={`inline-block rounded px-1 text-3xs font-bold uppercase tracking-wide ${
+                          sheet
+                            ? "border border-slate-300 bg-slate-100 text-slate-600"
+                            : "bg-sky-700 text-white"
+                        }`}
+                      >
+                        {sheet ? "Sheet" : "New"}
+                      </span>
+                    </td>
+                  );
+                })}
+              </tr>
+            ) : null}
             {columns.map((column, colIndex) => {
               const groupRow = column.groupStart ? (
                 <tr key={`group-${column.key}`}>
@@ -2110,7 +2205,14 @@ export function OneOffGrid({
                       key={row.id}
                       className={`${structureCellClass(rowIndex)} h-8 px-1`}
                     >
-                      {quotable ? (
+                      {isSheetRow(row) ? (
+                        <span
+                          className="text-2xs text-slate-400"
+                          title="A drill sheet can go on a quote as it is. Nothing to mark."
+                        >
+                          —
+                        </span>
+                      ) : quotable ? (
                         <button
                           type="button"
                           onClick={() => toggleQuoteMark(rowIndex)}
@@ -2151,24 +2253,28 @@ export function OneOffGrid({
                     key={row.id}
                     className={`${structureCellClass(rowIndex)} h-8 whitespace-nowrap px-1`}
                   >
-                    <button
-                      type="button"
-                      onClick={() => duplicateRow(rowIndex)}
-                      title="Copy this structure to a new column"
-                      className="mr-1.5 text-2xs font-semibold text-slate-500 hover:text-slate-900"
-                    >
-                      Copy
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void removeRow(rowIndex)}
-                      data-quick-build-remove-structure={row.structureNumber}
-                      aria-label={`Remove ${row.structureNumber.trim() || `structure ${rowIndex + 1}`}`}
-                      title="Remove this structure"
-                      className="text-2xs font-semibold text-red-600 hover:text-red-800"
-                    >
-                      ✕
-                    </button>
+                    {isSheetRow(row) ? null : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => duplicateRow(rowIndex)}
+                          title="Copy this structure to a new column"
+                          className="mr-1.5 text-2xs font-semibold text-slate-500 hover:text-slate-900"
+                        >
+                          Copy
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void removeRow(rowIndex)}
+                          data-quick-build-remove-structure={row.structureNumber}
+                          aria-label={`Remove ${row.structureNumber.trim() || `structure ${rowIndex + 1}`}`}
+                          title="Remove this structure"
+                          className="text-2xs font-semibold text-red-600 hover:text-red-800"
+                        >
+                          ✕
+                        </button>
+                      </>
+                    )}
                   </td>
                 ))}
               </tr>
@@ -2235,22 +2341,17 @@ export function OneOffGrid({
       ) : null}
 
       <div className="flex flex-wrap gap-2">
-        {editMode ? (
-          addStructureHref ? (
-            <Link
-              href={addStructureHref}
-              data-saved-sheets-add-structure
-              title="Starts one more structure in this job's Quick Build grid, with the template, casting and pipe of the last saved sheet. Its drill sheet is made there."
-              className="rounded-lg border border-dashed border-slate-300 px-3 py-1.5 text-2xs font-semibold text-slate-600 hover:border-slate-400 hover:bg-slate-50"
-            >
-              + Add structure
-            </Link>
-          ) : null
-        ) : (
+        {editMode ? null : (
           <button
             type="button"
             onClick={addRow}
             disabled={rows.length >= ONE_OFF_MAX_ROWS}
+            data-quick-build-add-structure
+            title={
+              showKinds
+                ? "Adds a new column at the right end, after the drill sheets, on the next number"
+                : undefined
+            }
             className="rounded-lg border border-dashed border-slate-300 px-3 py-1.5 text-2xs font-semibold text-slate-600 hover:border-slate-400 hover:bg-slate-50 disabled:opacity-40"
           >
             + Add structure

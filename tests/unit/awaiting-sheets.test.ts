@@ -230,7 +230,7 @@ describe("resolveCreateDrillSheetHref", () => {
         jobId: "job1",
         statusNote: IN_QUICK_BUILD_NOTE,
       }),
-    ).toBe("/jobs/job1?tab=quick-build&view=new");
+    ).toBe("/jobs/job1?tab=quick-build");
   });
 
   it("keeps the old path for any other line", () => {
