@@ -119,7 +119,32 @@ const allCellStyle = { left: LABEL_COLUMN_WIDTH } as const;
 /** A dropdown in the All column shows this (a blank) while the structures differ. */
 const ALL_MIXED = "__mixed__";
 
+/**
+ * A dropdown that wraps: the whole name shows, on as many lines as it takes,
+ * and the row grows with it. The cell is never shorter than two lines. The
+ * arrow floats in the corner, so only the first line gives up room for it.
+ */
+const wrapLabelClassName =
+  "min-h-11 px-1 py-1 text-2xs leading-[1.25] [overflow-wrap:anywhere]";
+const wrapLabelArrowClassName = "float-right ml-0.5 mt-0.5 text-4xs";
+/**
+ * A text cell that wraps (Structure #). The box that is typed in fills the
+ * cell; a hidden copy of the text under it, set the same way, gives the row
+ * its height.
+ */
+const wrapTextClassName =
+  "whitespace-pre-wrap px-1 py-1.5 text-xsm leading-5 [overflow-wrap:anywhere]";
+/** The row's name sits beside the first line when a row can grow. */
+const wrapRowLabelClassName = "pb-1 pt-2 align-top";
+
 type SelectOption = { value: string; label: string };
+/** A cell that is typed in: one line, or a box that wraps. */
+type GridTextElement = HTMLInputElement | HTMLTextAreaElement;
+type GridCellElement = GridTextElement | HTMLSelectElement;
+
+function isTextElement(el: unknown): el is GridTextElement {
+  return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
+}
 
 /**
  * One grid column. Every editable cell is described the same way so arrow
@@ -149,7 +174,10 @@ type GridColumn = {
   /** Starts a new group (each opening's fields) with a heading row. */
   groupStart?: boolean;
   groupLabel?: string;
-  /** Long names (template, casting) wrap to two lines in the narrow cell. */
+  /**
+   * Long values (structure number, template, casting) wrap in the narrow
+   * cell and the row grows until the whole value shows.
+   */
   wrap?: boolean;
   /**
    * A Quote by Depth row (Depth, Pipes). A block pasted from Excel passes
@@ -387,6 +415,7 @@ export function OneOffGrid({
         key: "structureNumber",
         header: "Structure #",
         kind: "text",
+        wrap: true,
         get: (row) => row.structureNumber,
         set: (row, value) => ({ ...row, structureNumber: value }),
       },
@@ -820,12 +849,10 @@ export function OneOffGrid({
     if (colIndex < 0) {
       return;
     }
-    const el = tableRef.current?.querySelector<
-      HTMLInputElement | HTMLSelectElement
-    >(`[data-grid-row="${pending.rowIndex}"][data-grid-col="${colIndex}"]`);
+    const el = tableRef.current?.querySelector<GridCellElement>(`[data-grid-row="${pending.rowIndex}"][data-grid-col="${colIndex}"]`);
     if (el && !el.disabled) {
       el.focus();
-      if (el instanceof HTMLInputElement) {
+      if (isTextElement(el)) {
         el.select();
       }
     }
@@ -952,10 +979,10 @@ export function OneOffGrid({
   ) {
     let nextRow = rowIndex + step.row;
     let nextCol = colIndex + step.col;
-    let el: HTMLInputElement | HTMLSelectElement | null = null;
+    let el: GridCellElement | null = null;
     for (;;) {
       el =
-        tableRef.current?.querySelector<HTMLInputElement | HTMLSelectElement>(
+        tableRef.current?.querySelector<GridCellElement>(
           `[data-grid-row="${nextRow}"][data-grid-col="${nextCol}"]`,
         ) ?? null;
       if (!el || !el.disabled) {
@@ -967,7 +994,7 @@ export function OneOffGrid({
     // Left of structure 1 is the All column, while it is out.
     if (!el && allOpen && step.row === -1 && nextRow < 0) {
       el =
-        tableRef.current?.querySelector<HTMLInputElement | HTMLSelectElement>(
+        tableRef.current?.querySelector<GridCellElement>(
           `[data-grid-all="${nextCol}"]`,
         ) ?? null;
       if (el?.disabled) {
@@ -975,18 +1002,18 @@ export function OneOffGrid({
       }
     }
     el?.focus();
-    if (el instanceof HTMLInputElement) {
+    if (isTextElement(el)) {
       el.select();
     }
   }
 
   function handleKeyDown(
-    event: KeyboardEvent<HTMLInputElement | HTMLSelectElement>,
+    event: KeyboardEvent<GridCellElement>,
     rowIndex: number,
     colIndex: number,
   ) {
     const target = event.currentTarget;
-    const isInput = target instanceof HTMLInputElement;
+    const isInput = isTextElement(target);
 
     // The grid is drawn sideways (fields down, structures across), so Enter
     // and up/down step through a structure's fields; left/right move to the
@@ -1023,23 +1050,21 @@ export function OneOffGrid({
 
   /** Keys in the All column: up and down its cells, right into structure 1. */
   function handleAllKeyDown(
-    event: KeyboardEvent<HTMLInputElement | HTMLSelectElement>,
+    event: KeyboardEvent<GridCellElement>,
     colIndex: number,
   ) {
     const target = event.currentTarget;
-    const isInput = target instanceof HTMLInputElement;
+    const isInput = isTextElement(target);
     const move = (step: 1 | -1) => {
       for (
         let next = colIndex + step;
         next >= 0 && next < columns.length;
         next += step
       ) {
-        const el = tableRef.current?.querySelector<
-          HTMLInputElement | HTMLSelectElement
-        >(`[data-grid-all="${next}"]`);
+        const el = tableRef.current?.querySelector<GridCellElement>(`[data-grid-all="${next}"]`);
         if (el && !el.disabled) {
           el.focus();
-          if (el instanceof HTMLInputElement) {
+          if (isTextElement(el)) {
             el.select();
           }
           return;
@@ -1078,7 +1103,7 @@ export function OneOffGrid({
    * matches one of their choices.
    */
   function handlePaste(
-    event: ClipboardEvent<HTMLInputElement>,
+    event: ClipboardEvent<GridTextElement>,
     rowIndex: number,
     colIndex: number,
   ) {
@@ -1336,19 +1361,23 @@ export function OneOffGrid({
           <td
             data-quick-build-all-cell={column.key}
             style={allCellStyle}
-            className={`${allCellClassName} ${fill} focus-within:ring-2 focus-within:ring-inset focus-within:ring-sky-500`}
+            className={`${allCellClassName} ${fill} align-top focus-within:ring-2 focus-within:ring-inset focus-within:ring-sky-500`}
           >
             {/* Positioned here, not on the cell: the cell itself is sticky. */}
             <div className="relative">
-              <div key="label" className="flex h-11 items-start gap-0.5 px-1 py-1">
-                <span className="line-clamp-2 min-w-0 flex-1 break-words text-2xs leading-[1.25] text-slate-900">
-                  {current?.label ?? ""}
-                </span>
+              <div
+                key="label"
+                className={`${wrapLabelClassName} text-slate-900`}
+              >
                 {state.disabled ? null : (
-                  <span aria-hidden="true" className="mt-0.5 text-4xs text-sky-700">
+                  <span
+                    aria-hidden="true"
+                    className={`${wrapLabelArrowClassName} text-sky-700`}
+                  >
                     ▼
                   </span>
                 )}
+                {current?.label ?? ""}
               </div>
               {select}
             </div>
@@ -1657,7 +1686,10 @@ export function OneOffGrid({
                 <Fragment key={column.key}>
                   {groupRow}
                   <tr>
-                    <th scope="row" className={`${labelCellClassName} h-8`}>
+                    <th
+                      scope="row"
+                      className={`${labelCellClassName} h-8 ${column.wrap ? wrapRowLabelClassName : ""}`}
+                    >
                       {column.header}
                     </th>
                     {allCell(
@@ -1740,28 +1772,27 @@ export function OneOffGrid({
                           </select>
                         );
                         if (column.wrap) {
-                          // Native dropdowns can't wrap, so a two-line label
+                          // Native dropdowns can't wrap, so the whole name
                           // sits under a transparent select that takes the
                           // clicks and keys.
                           return (
                             <td
                               key={row.id}
-                              className={`${cellClass} relative focus-within:ring-2 focus-within:ring-inset focus-within:ring-sky-500`}
+                              className={`${cellClass} relative align-top focus-within:ring-2 focus-within:ring-inset focus-within:ring-sky-500`}
                               onFocusCapture={pick}
                               onClick={pick}
                             >
                               <div
                                 key="label"
-                                className="flex h-11 items-start gap-0.5 px-1 py-1"
+                                className={`${wrapLabelClassName} ${missing ? "text-amber-800" : "text-slate-900"}`}
                               >
                                 <span
-                                  className={`line-clamp-2 min-w-0 flex-1 break-words text-2xs leading-[1.25] ${missing ? "text-amber-800" : "text-slate-900"}`}
+                                  aria-hidden="true"
+                                  className={`${wrapLabelArrowClassName} text-slate-400`}
                                 >
-                                  {currentLabel || "— pick —"}
-                                </span>
-                                <span aria-hidden="true" className="mt-0.5 text-4xs text-slate-400">
                                   ▼
                                 </span>
+                                {currentLabel || "— pick —"}
                               </div>
                               {select}
                             </td>
@@ -1779,6 +1810,66 @@ export function OneOffGrid({
                         );
                       }
                       const disabled = column.disabled?.(row) ?? false;
+                      if (column.wrap) {
+                        // A one-line box can't wrap, so this one is a text
+                        // area that fills the cell. Enter still moves to the
+                        // next field; a line break is never kept.
+                        const shown = disabled ? "" : value;
+                        return (
+                          <td
+                            key={row.id}
+                            className={`${cellClass} relative align-top`}
+                            title={
+                              disabled
+                                ? undefined
+                                : column.titleFor?.(row) || undefined
+                            }
+                            onFocusCapture={pick}
+                            onClick={pick}
+                          >
+                            <div
+                              aria-hidden="true"
+                              data-grid-wrap-size
+                              className={`invisible min-h-8 ${wrapTextClassName}`}
+                            >
+                              {/* A last space or an empty cell still takes a line. */}
+                              {`${shown}\u200b`}
+                            </div>
+                            <textarea
+                              rows={1}
+                              value={shown}
+                              disabled={disabled}
+                              aria-label={`${column.header} of structure ${rowIndex + 1}`}
+                              placeholder={
+                                disabled
+                                  ? undefined
+                                  : (column.placeholderFor?.(row) ??
+                                    column.placeholder)
+                              }
+                              data-grid-row={rowIndex}
+                              data-grid-col={colIndex}
+                              onChange={(event) =>
+                                patchCell(
+                                  rowIndex,
+                                  column,
+                                  event.target.value.replace(/[\r\n]+/g, " "),
+                                )
+                              }
+                              onKeyDown={(event) =>
+                                handleKeyDown(event, rowIndex, colIndex)
+                              }
+                              onPaste={(event) =>
+                                handlePaste(event, rowIndex, colIndex)
+                              }
+                              onBlur={() => {
+                                roundCell(rowIndex, column);
+                                typingKey.current = null;
+                              }}
+                              className={`absolute inset-0 block h-full w-full resize-none overflow-hidden border-0 bg-transparent text-slate-900 placeholder:text-slate-300 focus:bg-white focus:outline-none focus:ring-2 focus:ring-inset focus:ring-sky-500 disabled:cursor-not-allowed disabled:bg-slate-100 ${wrapTextClassName}`}
+                            />
+                          </td>
+                        );
+                      }
                       return (
                         <td
                           key={row.id}
@@ -1946,7 +2037,10 @@ export function OneOffGrid({
             </tr>
             {isCircular ? null : (
               <tr>
-                <th scope="row" className={`${labelCellClassName} h-11`}>
+                <th
+                  scope="row"
+                  className={`${labelCellClassName} h-11 ${wrapRowLabelClassName}`}
+                >
                   Steps
                 </th>
                 {allCell(stepsColumn, null)}
@@ -1957,19 +2051,20 @@ export function OneOffGrid({
                     <td
                       key={row.id}
                       onClick={() => onActiveRowChange?.(row.id)}
-                      className={`${structureCellClass(rowIndex)} relative focus-within:ring-2 focus-within:ring-inset focus-within:ring-sky-500`}
+                      className={`${structureCellClass(rowIndex)} relative align-top focus-within:ring-2 focus-within:ring-inset focus-within:ring-sky-500`}
                     >
-                      {/* Native dropdowns can't wrap, so the two-line label
-                          sits under a transparent select, like Template. */}
-                      <div className="flex h-11 items-start gap-0.5 px-1 py-1">
+                      {/* Native dropdowns can't wrap, so the label sits
+                          under a transparent select, like Template. */}
+                      <div
+                        className={`${wrapLabelClassName} ${steps ? "text-slate-900" : "text-slate-400"}`}
+                      >
                         <span
-                          className={`line-clamp-2 min-w-0 flex-1 break-words text-2xs leading-[1.25] ${steps ? "text-slate-900" : "text-slate-400"}`}
+                          aria-hidden="true"
+                          className={`${wrapLabelArrowClassName} text-slate-400`}
                         >
-                          {label || "None"}
-                        </span>
-                        <span aria-hidden="true" className="mt-0.5 text-4xs text-slate-400">
                           ▼
                         </span>
+                        {label || "None"}
                       </div>
                       <select
                         value={steps ?? ""}
