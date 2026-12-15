@@ -121,13 +121,17 @@ describe("top-of-wall clearance uses the drilled hole", () => {
     expect(result.sections.map((s) => s.heightFeet)).toEqual([1.5]);
   });
 
-  it("still fails once the printed rise leaves less than the minimum", () => {
+  it("warns once the printed rise leaves less than the minimum", () => {
     // Invert 0.21 centers 2.52" up and prints @ +3": top at 15", 3" clear.
+    // No taller wall fits under this rim, so the 18" wall stays and the
+    // short clearance is a warning (an error until 2026-12-07).
     const result = sheet(2.25, [0, 0.21]);
     expect(result.openings[1].baseTopToOpeningBottomInches).toBe(3);
-    // The message quotes the drilled top: floor -0.33' + 15".
-    expect(result.errorMessage).toBe(
-      "Will not work under this rim. The highest pipe opening tops out at 0.92', only 3\" under the top of the wall (1.17'), and the template asks for 4\". It takes a 2.00' wall and the tallest that fits is 1.50' with 1.08\" of brick. Raise the rim 0.41' or lower the pipe.",
+    expect(result.wallHeightFeet).toBe(1.5);
+    expect(result.errorMessage).toBeNull();
+    // Judged at the drilled top: floor -0.33' + 15", 3" under the wall top.
+    expect(result.warnings).toContain(
+      'Only 3" of wall is over the highest pipe opening. The template asks for 4", and a taller wall does not fit under this rim.',
     );
   });
 
