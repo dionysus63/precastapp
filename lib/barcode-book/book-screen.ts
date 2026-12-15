@@ -92,7 +92,11 @@ function currentContents(
     );
     contents.set(chapter.groupId, {
       name: chapter.name,
-      content: printedChapterContent(chapter, pages?.pageCount ?? 1),
+      content: printedChapterContent(
+        chapter,
+        pages?.pageCount ?? 1,
+        book.hideCodes,
+      ),
     });
   }
   return contents;

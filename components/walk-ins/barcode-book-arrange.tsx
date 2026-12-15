@@ -7,6 +7,7 @@ import {
   renderBarcodeBookChapterPreviewAction,
   resetBarcodeBookChapterOrderAction,
   saveBarcodeBookChapterAction,
+  setBarcodeBookHideCodesAction,
   type BarcodeBookArrangeRefused,
 } from "@/app/walk-ins/barcode-book/actions";
 import {
@@ -76,9 +77,13 @@ function landings(rows: readonly BarcodeBookArrangeRow[]): {
   return { byMember, pageCount: pagesForColumns(columns.length) };
 }
 
-const previewRequestKey = (chapter: BarcodeBookArrangeChapter) =>
+const previewRequestKey = (
+  chapter: BarcodeBookArrangeChapter,
+  hideCodes: boolean,
+) =>
   JSON.stringify({
     groupId: chapter.groupId,
+    hideCodes,
     rows: chapter.rows.map((row) => ({
       memberId: row.memberId,
       newPage: row.newPage,
@@ -86,15 +91,16 @@ const previewRequestKey = (chapter: BarcodeBookArrangeChapter) =>
   });
 
 function loadChapterPreview(requestKey: string) {
-  const { groupId, rows } = JSON.parse(requestKey);
-  return renderBarcodeBookChapterPreviewAction(groupId, rows);
+  const { groupId, rows, hideCodes } = JSON.parse(requestKey);
+  return renderBarcodeBookChapterPreviewAction(groupId, rows, hideCodes);
 }
 
 /**
  * Walk-Ins → Barcode Book → Arrange: the chapters in binder order, the
  * picked chapter's products in the order they print, and that chapter's PDF.
  * Asked for by Nick on 2026-12-14: change the order, start a new page where
- * he chooses, no sub-group headings.
+ * he chooses, no sub-group headings, and a tick that leaves the product
+ * codes off the pages.
  *
  * Every change shows at once and saves by itself. Each save answers with the
  * book as the database holds it, which then replaces what is on screen (only
@@ -128,7 +134,7 @@ export function BarcodeBookArrangePanel({
     return () => window.removeEventListener("keydown", closeOnEscape);
   }, [previewDrawerOpen]);
 
-  const { chapters } = arrange;
+  const { chapters, hideCodes } = arrange;
   const picked =
     chapters.find((chapter) => chapter.groupId === pickedId) ??
     chapters[0] ??
@@ -185,6 +191,7 @@ export function BarcodeBookArrangePanel({
     const groupId = picked.groupId;
     void change(
       {
+        ...arrange,
         chapters: chapters.map((chapter) =>
           chapter.groupId === groupId
             ? { ...chapter, rows: nextRows, hasOwnOrder: true }
@@ -228,8 +235,15 @@ export function BarcodeBookArrangePanel({
     }
     const next = [...chapters];
     [next[from], next[to]] = [next[to]!, next[from]!];
-    void change({ chapters: next }, () =>
+    void change({ ...arrange, chapters: next }, () =>
       moveBarcodeBookChapterAction(groupId, direction),
+    );
+  }
+
+  function toggleHideCodes() {
+    const hide = !hideCodes;
+    void change({ ...arrange, hideCodes: hide }, () =>
+      setBarcodeBookHideCodesAction(hide),
     );
   }
 
@@ -301,6 +315,20 @@ export function BarcodeBookArrangePanel({
         >
           Show chapter PDF
         </button>
+        <label className="flex cursor-pointer items-center gap-1.5 text-xs font-medium text-slate-900">
+          <input
+            type="checkbox"
+            checked={hideCodes}
+            onChange={toggleHideCodes}
+            className={tickBoxClassName}
+          />
+          Hide product codes
+        </label>
+        <span className="text-xs text-slate-500">
+          {hideCodes
+            ? "The whole book prints without codes, the price where the code was."
+            : "The whole book prints the code under each barcode."}
+        </span>
         <span className="text-xs text-slate-500" aria-live="polite">
           {savesRunning > 0 ? "Saving…" : "Changes save by themselves."}
         </span>
@@ -561,7 +589,7 @@ export function BarcodeBookArrangePanel({
           <LivePdfPreview
             title="Chapter PDF"
             subject={picked.name}
-            requestKey={previewRequestKey(picked)}
+            requestKey={previewRequestKey(picked, hideCodes)}
             load={loadChapterPreview}
             emptyNote="Pick a chapter to see its pages here."
             loadingNote="Drawing the chapter…"

@@ -157,6 +157,17 @@ describe("barcode book: what changed in a chapter since it was printed", () => {
     expect(chapterChangesSincePrint(ticked, ticked)).toEqual([]);
   });
 
+  it("tells when the product codes were hidden or brought back", () => {
+    const hidden = { ...printed, hideCodes: true };
+    expect(chapterChangesSincePrint(printed, hidden)).toEqual([
+      "Product codes are no longer printed",
+    ]);
+    expect(chapterChangesSincePrint(hidden, printed)).toEqual([
+      "Product codes are printed again",
+    ]);
+    expect(chapterChangesSincePrint(hidden, hidden)).toEqual([]);
+  });
+
   it("mentions the page count only along with a real change", () => {
     const grown = chapter([[null, [entry("A"), entry("B"), entry("C"), entry("D")]]], 2);
     expect(chapterChangesSincePrint(printed, grown)).toEqual([
@@ -215,6 +226,9 @@ describe("barcode book: what a printing keeps", () => {
         },
       ],
     });
+    // Hidden codes are kept only when they are hidden.
+    expect(printedChapterContent(book, 2, true).hideCodes).toBe(true);
+    expect("hideCodes" in printedChapterContent(book, 2, false)).toBe(false);
   });
 });
 

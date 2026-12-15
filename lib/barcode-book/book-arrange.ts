@@ -6,11 +6,13 @@ import {
   loadBookGroups,
   type BarcodeBookData,
 } from "@/lib/barcode-book/book-data";
+import { getAppSettings } from "@/lib/app-settings";
 import { withDatabaseRetry } from "@/lib/prisma";
 
 /**
  * Walk-Ins → Barcode Book → Arrange: the order of the chapters, the order of
- * the products inside a chapter, and the products that start a new page.
+ * the products inside a chapter, the products that start a new page, and
+ * whether the pages print the product codes.
  *
  * A chapter's order here is the book's own. It starts as the order set on
  * Settings → Product Groups and stops following it the first time the
@@ -43,6 +45,8 @@ export type BarcodeBookArrangeChapter = {
 /** Everything the Arrange tab shows; every save answers with it afresh. */
 export type BarcodeBookArrange = {
   chapters: BarcodeBookArrangeChapter[];
+  /** Ticked "Hide product codes": the whole book prints without them. */
+  hideCodes: boolean;
 };
 
 /** What the Arrange tab sends for one row of a chapter. */
@@ -56,6 +60,7 @@ const GROUP_GONE =
 
 export function arrangeFromBook(book: BarcodeBookData): BarcodeBookArrange {
   return {
+    hideCodes: book.hideCodes,
     chapters: book.chapters.map((chapter) => ({
       groupId: chapter.groupId,
       name: chapter.name,
@@ -198,6 +203,21 @@ export async function moveBarcodeBookChapter(
       ),
     );
   });
+}
+
+/**
+ * The "Hide product codes" tick: the whole book prints with or without the
+ * code under each barcode. One value for the app, kept with its settings.
+ */
+export async function setBarcodeBookHideCodes(hide: boolean): Promise<void> {
+  // Makes sure the settings row is there before it is changed.
+  await getAppSettings();
+  await withDatabaseRetry((client) =>
+    client.appSettings.update({
+      where: { id: "default" },
+      data: { barcodeBookHideCodes: hide },
+    }),
+  );
 }
 
 /**

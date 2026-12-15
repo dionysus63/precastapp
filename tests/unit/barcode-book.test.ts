@@ -267,6 +267,7 @@ describe("barcode book HTML", () => {
     layout: layOutBook(chapters),
     companyName: "Test Precast",
     priceListName: "Standard",
+    hideCodes: false,
     printedOn: new Date(2026, 11, 12),
   };
 
@@ -282,6 +283,23 @@ describe("barcode book HTML", () => {
     expect(html).toContain("List prices from Standard. Printed 12-12-2026.");
     expect(html).toContain("$10.00 / EA");
     expect(html).not.toContain("continued");
+  });
+
+  it("leaves the codes off and puts the price first when codes are hidden", () => {
+    const shown = buildBarcodeBookHtml({ ...base, includeCover: false, onlyGroupIds: null });
+    expect(shown).toContain(
+      '<div class="meta"><span class="code">Rings-1</span><span class="price">',
+    );
+    const hidden = buildBarcodeBookHtml({
+      ...base,
+      hideCodes: true,
+      includeCover: false,
+      onlyGroupIds: null,
+    });
+    expect(hidden).not.toContain('class="code"');
+    expect(hidden).toContain('<div class="meta"><span class="price">$10.00 / EA</span>');
+    // The barcode still holds the code.
+    expect(hidden).toContain('data-code="Rings-1"');
   });
 
   it("prints only the ticked chapters", () => {

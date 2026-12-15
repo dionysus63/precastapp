@@ -10,6 +10,7 @@ import {
   moveBarcodeBookChapter,
   resetBarcodeBookChapterOrder,
   saveBarcodeBookChapterArrangement,
+  setBarcodeBookHideCodes,
   type BarcodeBookArrange,
   type BarcodeBookArrangeRowInput,
 } from "@/lib/barcode-book/book-arrange";
@@ -148,14 +149,23 @@ export async function moveBarcodeBookChapterAction(
   );
 }
 
+/** The "Hide product codes" tick, for the whole book. */
+export async function setBarcodeBookHideCodesAction(
+  hide: boolean,
+): Promise<{ arrange: BarcodeBookArrange } | BarcodeBookArrangeRefused> {
+  return changeArrangement(() => setBarcodeBookHideCodes(hide === true));
+}
+
 /**
  * One chapter as a PDF with the rows arranged as given, for the Arrange
- * tab's preview. Nothing is saved: the preview shows the order on screen
- * even while its save is still on its way.
+ * tab's preview. Nothing is saved: the preview shows the order and the
+ * "Hide product codes" tick on screen even while their save is still on
+ * its way.
  */
 export async function renderBarcodeBookChapterPreviewAction(
   groupId: string,
   rows: BarcodeBookArrangeRowInput[],
+  hideCodes: boolean,
 ): Promise<{ pdfBase64: string } | { error: string }> {
   return returnActionError(async () => {
     await requirePermission(AppPermission.DELIVERY_VIEW);
@@ -173,6 +183,7 @@ export async function renderBarcodeBookChapterPreviewAction(
       onlyGroupIds: new Set([String(groupId)]),
       companyName: book.companyName,
       priceListName: book.priceListName,
+      hideCodes: hideCodes === true,
       printedOn: new Date(),
     });
     const pdfBytes = await renderPdfBytesFromHtml(html, BOOK_PDF_MARGINS);

@@ -45,6 +45,7 @@ export async function GET(request: Request) {
       onlyGroupIds: picked ? groupIds : null,
       companyName: book.companyName,
       priceListName: book.priceListName,
+      hideCodes: book.hideCodes,
       printedOn,
     });
     const pdfBytes = await renderPdfBytesFromHtml(html, BOOK_PDF_MARGINS);

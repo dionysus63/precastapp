@@ -40,6 +40,11 @@ export type BarcodeBookHtmlInput = {
   companyName: string;
   /** The price list the prices come from, null when there is none. */
   priceListName: string | null;
+  /**
+   * Print no product code under the barcodes; the price moves to where the
+   * code was (Nick, 2026-12-14). The barcode still holds the code.
+   */
+  hideCodes: boolean;
   printedOn: Date;
 };
 
@@ -71,7 +76,7 @@ function barcodeSvg(code: string, heightIn: number): string {
   return `<svg class="bars" viewBox="0 0 ${modules} 1" preserveAspectRatio="none" shape-rendering="crispEdges" style="width:${widthIn.toFixed(3)}in;height:${heightIn}in" data-code="${escapeHtml(code)}"><path d="${code128SvgPath(widths)}"/></svg>`;
 }
 
-function entryHtml(entry: BookEntry): string {
+function entryHtml(entry: BookEntry, hideCodes: boolean): string {
   const bars =
     entry.problem == null
       ? barcodeSvg(entry.code, 0.42)
@@ -80,7 +85,10 @@ function entryHtml(entry: BookEntry): string {
     entry.listPrice != null
       ? `<span class="price">${escapeHtml(formatUsd(entry.listPrice))} / ${escapeHtml(entry.unit)}</span>`
       : "";
-  return `<div class="entry"><div class="name">${escapeHtml(entry.name || entry.code)}</div>${bars}<div class="meta"><span class="code">${escapeHtml(entry.code)}</span>${price}</div></div>`;
+  const code = hideCodes
+    ? ""
+    : `<span class="code">${escapeHtml(entry.code)}</span>`;
+  return `<div class="entry"><div class="name">${escapeHtml(entry.name || entry.code)}</div>${bars}<div class="meta">${code}${price}</div></div>`;
 }
 
 function footerHtml(input: BarcodeBookHtmlInput, left: string): string {
@@ -94,7 +102,9 @@ function chapterPageHtml(input: BarcodeBookHtmlInput, page: BookPage): string {
   const columns = [0, 1]
     .map(
       (index) =>
-        `<div class="col">${(page.columns[index] ?? []).map(entryHtml).join("")}</div>`,
+        `<div class="col">${(page.columns[index] ?? [])
+          .map((entry) => entryHtml(entry, input.hideCodes))
+          .join("")}</div>`,
     )
     .join("");
   return `<section class="page"><div class="head"><span class="chapter">${escapeHtml(page.chapterName)}</span><span class="book">${escapeHtml(BOOK_TITLE)}</span></div><div class="cols">${columns}</div>${footerHtml(

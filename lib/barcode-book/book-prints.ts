@@ -35,6 +35,11 @@ export type PrintedChapterContent = {
   kind: "chapter";
   pageCount: number;
   /**
+   * Printed without the product codes ("Hide product codes" on the Arrange
+   * tab). Absent when the codes were printed, and in older printings.
+   */
+  hideCodes?: boolean;
+  /**
    * The products in print order. Since sub-group headings left the book
    * (2026-12-14) a chapter is kept as one section with no title; a printing
    * from before that holds one section per sub-group, each with its title.
@@ -53,10 +58,12 @@ export type PrintedContent = PrintedChapterContent | PrintedCoverContent;
 export function printedChapterContent(
   chapter: BookChapter,
   pageCount: number,
+  hideCodes = false,
 ): PrintedChapterContent {
   return {
     kind: "chapter",
     pageCount,
+    ...(hideCodes ? { hideCodes: true } : {}),
     sections: [
       {
         title: null,
@@ -193,6 +200,14 @@ export function chapterChangesSincePrint(
 
   if (pageBreaksOf(printed) !== pageBreaksOf(current)) {
     changes.push("The page breaks changed");
+  }
+
+  if ((printed.hideCodes === true) !== (current.hideCodes === true)) {
+    changes.push(
+      current.hideCodes
+        ? "Product codes are no longer printed"
+        : "Product codes are printed again",
+    );
   }
 
   if (changes.length > 0 && printed.pageCount !== current.pageCount) {

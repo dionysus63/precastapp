@@ -18,6 +18,7 @@ import {
   moveBarcodeBookChapterAction,
   resetBarcodeBookChapterOrderAction,
   saveBarcodeBookChapterAction,
+  setBarcodeBookHideCodesAction,
   type BarcodeBookArrangeRefused,
 } from "@/app/walk-ins/barcode-book/actions";
 import type {
@@ -114,6 +115,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  await prisma.appSettings.updateMany({ data: { barcodeBookHideCodes: false } });
   await prisma.productGroup.deleteMany({ where: { name: { startsWith: tag } } });
   await prisma.product.deleteMany({ where: { id: { in: productIds } } });
   await prisma.productCategory.delete({ where: { id: categoryId } });
@@ -205,6 +207,18 @@ describe("barcode book Arrange saves", () => {
 
     const down = saved(await moveBarcodeBookChapterAction(valvesId, "down"));
     expect(myChapters(down)).toEqual(["Rings", "Valves"]);
+  });
+
+  it("hides the product codes for the whole book and brings them back", async () => {
+    expect((await loadBarcodeBookArrange()).hideCodes).toBe(false);
+    const hidden = saved(await setBarcodeBookHideCodesAction(true));
+    expect(hidden.hideCodes).toBe(true);
+    expect((await loadBarcodeBookData()).hideCodes).toBe(true);
+    // The order and ticks are untouched.
+    expect(myChapters(hidden)).toEqual(["Rings", "Valves"]);
+    const shown = saved(await setBarcodeBookHideCodesAction(false));
+    expect(shown.hideCodes).toBe(false);
+    expect((await loadBarcodeBookData()).hideCodes).toBe(false);
   });
 
   it("refuses a chapter whose group is gone and answers with the book as it is", async () => {

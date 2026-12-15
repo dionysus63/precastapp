@@ -2412,6 +2412,9 @@ model AppSettings {
   deliveryTicketCopy2Title   String?
   deliveryTicketCopy3Title   String?
   deliveryTicketFooterText   String?
+  /// Walk-in barcode book: print no product code under the barcodes; the
+  /// price takes its place (Walk-Ins → Barcode Book → Arrange).
+  barcodeBookHideCodes       Boolean @default(false)
   /// Silent ticket printing from the server host; null = browser print dialog.
   ticketPrinterName          String?
   /// "color" | "monochrome"; null = color.
