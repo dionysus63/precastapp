@@ -123,13 +123,17 @@ describe("wall raised into the brick for a pipe opening", () => {
   });
 
   it("still fails, and says by how much, when no brick is left to take", () => {
-    // Rim 29.50: 2.8234' under the casting even without the key, so the
-    // usual 2'-0" wall stays (2'-6" would leave 3.88" of brick).
+    // Rim 29.50: 2.8234' under the casting even without the key. No wall
+    // holds the hole, so the sheet shows the tallest one that fits (2'-6",
+    // the brick under the minimum) and says how far off it is.
     const result = sheet({ rimElevation: 29.5 });
-    expect(result.wallHeightFeet).toBe(2);
+    expect(result.wallHeightFeet).toBe(2.5);
+    expect(result.brickFeet).toBeCloseTo(0.3234, 4);
     expect(result.errorMessage).toBe(
-      "Highest pipe opening top (28.43') is too close to the top of the wall (27.68'). Minimum clearance is 0\". The wall would have to be 3.00', 2.12\" more than fits under this rim even with no brick.",
+      "Will not work under this rim. The highest pipe opening tops out at 28.43', 3\" above the top of the wall (28.18'). It takes a 3.00' wall and the tallest that fits is 2.50' with 3.88\" of brick. Raise the rim 0.18' or lower the pipe.",
     );
+    // The error says where the brick went; no second note about it.
+    expect(result.warnings).toEqual([]);
   });
 
   it("leaves a wall that already clears the hole as it was", () => {
@@ -180,5 +184,71 @@ describe("wall raised by hand that only fits without the key", () => {
     expect(tooTall.errorMessage).toMatch(
       /Wall raised 12" by hand is .* too tall/,
     );
+  });
+});
+
+describe("a pipe no wall under the rim can hold", () => {
+  // Nick's CB-1 (2026-12-15, 4'Ø Storm Manhole - 24" Sump): rim 418.50, one
+  // 24" PVC at 415.50 in a 34" hole that drills @ +19" (top at 417.92). The
+  // casting and the keyless slab leave 4.0067' for the wall: the sheet used
+  // to show the usual 3'-6" wall with 6" of brick as if it were fine.
+  function cb1(overrides: Partial<DrillSheetInput> = {}) {
+    return computeDrillSheet({
+      rimElevation: 418.5,
+      castingHeightFeet: 0.3333,
+      diameter,
+      template: { ...template, sumpMode: "FIXED", sumpFixedInches: 24 },
+      pipeOpeningSizes: [
+        {
+          pipeMaterial: "PVC",
+          pipeSizeInches: 24,
+          pipeType: "",
+          hasBoot: false,
+          holeDiameterInches: 34,
+          pipeWallThicknessInches: 0.9,
+          bootModel: null,
+          pricePerBoot: 0,
+        },
+      ],
+      openings: [
+        {
+          label: "A",
+          pipeMaterial: "PVC",
+          pipeSizeInches: 24,
+          invertElevation: 415.5,
+          angleDegrees: 0,
+        },
+      ],
+      ...overrides,
+    });
+  }
+
+  it("shows the tallest wall, with no brick, and the error", () => {
+    const result = cb1();
+    expect(result.openings[0].baseTopToOpeningBottomInches).toBe(19);
+    expect(result.hasKey).toBe(false);
+    expect(result.wallHeightFeet).toBe(4);
+    expect(result.brickFeet).toBeLessThan(0.01);
+    expect(result.sections.map((s) => s.heightFeet)).toEqual([4]);
+    expect(result.errorMessage).toBe(
+      "Will not work under this rim. The highest pipe opening tops out at 417.92', 5\" above the top of the wall (417.50'). It takes a 4.50' wall and the tallest that fits is 4.00' with no brick. Raise the rim 0.49' or lower the pipe.",
+    );
+    expect(result.warnings).toEqual([]);
+  });
+
+  it("works once the rim is raised by what the error asks for", () => {
+    const result = cb1({ rimElevation: 418.5 + 0.4933 });
+    expect(result.wallHeightFeet).toBe(4.5);
+    expect(result.errorMessage).toBeNull();
+  });
+
+  it("counts a change made by hand from the wall it shows", () => {
+    const lowered = cb1({ wallHeightAdjustInches: -6 });
+    expect(lowered.wallHeightFeet).toBe(3.5);
+    expect(lowered.errorMessage).toMatch(
+      /11" above the top of the wall \(417\.00'\)/,
+    );
+    const raised = cb1({ wallHeightAdjustInches: 6 });
+    expect(raised.errorMessage).toMatch(/Wall raised 6" by hand is .* too tall/);
   });
 });

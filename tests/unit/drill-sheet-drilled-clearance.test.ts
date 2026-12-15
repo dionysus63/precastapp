@@ -125,9 +125,10 @@ describe("top-of-wall clearance uses the drilled hole", () => {
     // Invert 0.21 centers 2.52" up and prints @ +3": top at 15", 3" clear.
     const result = sheet(2.25, [0, 0.21]);
     expect(result.openings[1].baseTopToOpeningBottomInches).toBe(3);
-    expect(result.errorMessage).toMatch(/too close to the top of the wall/);
     // The message quotes the drilled top: floor -0.33' + 15".
-    expect(result.errorMessage).toContain("(0.92')");
+    expect(result.errorMessage).toBe(
+      "Will not work under this rim. The highest pipe opening tops out at 0.92', only 3\" under the top of the wall (1.17'), and the template asks for 4\". It takes a 2.00' wall and the tallest that fits is 1.50' with 1.08\" of brick. Raise the rim 0.41' or lower the pipe.",
+    );
   });
 
   it("keeps the key at exactly the minimum when nothing rounds", () => {

@@ -365,6 +365,43 @@ function formatInchesShort(feet: number): string {
   return `${inches}"`;
 }
 
+/** The tallest 6" wall step that fits in the space under the top slab. */
+function tallestWallFeet(spaceFeet: number): number {
+  return round4(
+    Math.max(
+      Math.floor((spaceFeet + FEET_ROUNDING_SLACK) / SIX_INCHES_FEET) *
+        SIX_INCHES_FEET,
+      0,
+    ),
+  );
+}
+
+/**
+ * Error for a structure no wall can save: even with all the brick given up,
+ * the highest pipe opening does not stay inside the wall under this rim.
+ * `wallTopFeet` is the top of the wall the sheet shows.
+ */
+function openingDoesNotFitError(args: {
+  highestOpening: number;
+  wallTopFeet: number;
+  minTopInches: number;
+  neededWallFeet: number;
+  tallestWallFeet: number;
+  spaceFeet: number;
+}): string {
+  const overFeet = args.highestOpening - args.wallTopFeet;
+  const where =
+    overFeet > EPSILON
+      ? `${formatInchesShort(overFeet)} above the top of the wall (${args.wallTopFeet.toFixed(2)}')`
+      : `only ${formatInchesShort(-overFeet)} under the top of the wall (${args.wallTopFeet.toFixed(2)}'), and the template asks for ${args.minTopInches}"`;
+  const brickFeet = Math.max(args.spaceFeet - args.tallestWallFeet, 0);
+  const brick =
+    brickFeet < inchesToFeet(0.5)
+      ? "no brick"
+      : `${formatInchesShort(brickFeet)} of brick`;
+  return `Will not work under this rim. The highest pipe opening tops out at ${args.highestOpening.toFixed(2)}', ${where}. It takes a ${args.neededWallFeet.toFixed(2)}' wall and the tallest that fits is ${args.tallestWallFeet.toFixed(2)}' with ${brick}. Raise the rim ${(args.neededWallFeet - args.spaceFeet).toFixed(2)}' or lower the pipe.`;
+}
+
 /**
  * Picks the one opening that is the outlet (drawn as the template's up
  * arrow, angle 0). It is the lowest invert; when several openings share the
@@ -1411,6 +1448,8 @@ export function computeDrillSheet(input: DrillSheetInput): DrillSheetResult {
 
   // Set when the automatic wall was raised into the brick for an opening.
   let raisedForOpeningFeet: number | null = null;
+  // Set when no wall under this rim holds the highest opening.
+  let noWallFits = false;
 
   if (
     floorElevation != null &&
@@ -1461,15 +1500,29 @@ export function computeDrillSheet(input: DrillSheetInput): DrillSheetResult {
             raisedForOpeningFeet = neededWallFeet;
           }
         }
+        if (!fits) {
+          // No wall under this rim holds the hole. Show the tallest one
+          // that fits (all the brick given up), so the sheet and its
+          // elevations say how far off the structure is; a change made by
+          // hand counts from that wall too.
+          heights = computeHeights(false, tallestWallFeet(spaceFeet));
+          noWallFits = true;
+        }
         if (!clearsOpening(heights.wallHeightFeet)) {
           const wallTopNoKey = wallTopElevation(
             floorElevation,
             heights.wallHeightFeet,
           );
-          errorMessage = `Highest pipe opening top (${highestOpening.toFixed(2)}') is too close to the top of the wall (${wallTopNoKey.toFixed(2)}'). Minimum clearance is ${template.openingToJointMinTopInches}".`;
-          if (!fits) {
-            errorMessage += ` The wall would have to be ${neededWallFeet.toFixed(2)}', ${formatInchesShort(neededWallFeet - spaceFeet)} more than fits under this rim even with no brick.`;
-          }
+          errorMessage = fits
+            ? `Highest pipe opening top (${highestOpening.toFixed(2)}') is too close to the top of the wall (${wallTopNoKey.toFixed(2)}'). Minimum clearance is ${template.openingToJointMinTopInches}".`
+            : openingDoesNotFitError({
+                highestOpening,
+                wallTopFeet: wallTopNoKey,
+                minTopInches: template.openingToJointMinTopInches,
+                neededWallFeet,
+                tallestWallFeet: tallestWallFeet(spaceFeet),
+                spaceFeet,
+              });
         }
       }
     }
@@ -1490,8 +1543,9 @@ export function computeDrillSheet(input: DrillSheetInput): DrillSheetResult {
     warnings.push(
       `Wall raised to ${raisedForOpeningFeet.toFixed(2)}' so the highest pipe opening stays inside the wall. Brick (${formatInchesShort(heights.brickFeet)}) is below the ${template.minimumBrickInches}" minimum.`,
     );
-  } else if (brickBelowMinimum && wallHeightAdjustInches <= 0) {
+  } else if (brickBelowMinimum && wallHeightAdjustInches <= 0 && !noWallFits) {
     // A wall raised by hand is short on brick on purpose; say nothing then.
+    // Nor when no wall fits: the error already says the brick is all gone.
     warnings.push(
       `Brick (${heights.brickFeet.toFixed(2)}') is below the ${minBrickFeet.toFixed(2)}' minimum.`,
     );

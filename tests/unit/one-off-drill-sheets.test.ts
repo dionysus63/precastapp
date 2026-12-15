@@ -317,6 +317,30 @@ describe("one-off row calculation", () => {
     });
   });
 
+  it("marks a structure that will not work apart from a row still being typed", () => {
+    const [row] = buildRowsFromSetup(filledSetup({ quantity: "1" }), 2);
+    // Nothing typed yet: waiting, not failed.
+    const waiting = computeCircularOneOffRow(row, circularOptions);
+    expect(waiting.ready).toBe(false);
+    expect(waiting.failed ?? false).toBe(false);
+
+    // An 8" pipe in a 14" hole one foot under the rim: the casting and the
+    // top slab take that foot, so no wall holds the hole.
+    row.rimElevation = "100";
+    row.openings[0].invert = "99";
+    const failed = computeCircularOneOffRow(row, circularOptions);
+    expect(failed.ready).toBe(false);
+    expect(failed.failed).toBe(true);
+    expect(failed.status).toMatch(/^Will not work under this rim\./);
+    // The sheet behind it still calculates, so the preview can show why.
+    expect(failed.circularSheet?.errorMessage).toBe(failed.status);
+
+    row.openings[0].invert = "92";
+    const ready = computeCircularOneOffRow(row, circularOptions);
+    expect(ready.ready).toBe(true);
+    expect(ready.failed).toBe(false);
+  });
+
   it("gives each inlet its own pipe type and size on the saved sheet", () => {
     const [row] = buildRowsFromSetup(filledSetup({ quantity: "1" }), 2);
     row.rimElevation = "100";
