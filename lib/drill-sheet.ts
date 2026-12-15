@@ -159,6 +159,13 @@ export type DrillSheetResult = {
   bootsPrice: number;
   totalPrice: number;
   errorMessage: string | null;
+  /**
+   * Set with `errorMessage` when the structure will not work under its rim:
+   * the pipe is over the bottom of the top slab with no brick. The sheet is
+   * complete all the same (the tallest wall, no brick, the error printed on
+   * it), so it can be made and sent to the contractor to review.
+   */
+  doesNotFitUnderRim?: boolean;
   warnings: string[];
 };
 
@@ -1574,6 +1581,8 @@ function computeDrillSheetWithSump(
   let shortCoverFeet: number | null = null;
   // Set when nothing under this rim holds the highest pipe.
   let noWallFits = false;
+  // Set when the error is that one: the pipe is over the top slab.
+  let doesNotFitUnderRim = false;
   // Set when holes with no boot are drilled lower than centered on their
   // pipes, so they stay inside a wall that cannot go any higher.
   let holesSlideUnderWall = false;
@@ -1712,6 +1721,7 @@ function computeDrillSheetWithSump(
               errorMessage = reach
                 ? pipeDoesNotFitError(reach, slabBottomNoBrickFeet)
                 : `Highest pipe opening top (${feet2(highestOpening)}') is above the bottom of the top slab with no brick (${feet2(slabBottomNoBrickFeet)}').`;
+              doesNotFitUnderRim = true;
             }
           }
         }
@@ -1908,6 +1918,9 @@ function computeDrillSheetWithSump(
     bootsPrice: pricing.bootsPrice,
     totalPrice: pricing.totalPrice,
     errorMessage,
+    ...(doesNotFitUnderRim && errorMessage != null
+      ? { doesNotFitUnderRim: true }
+      : {}),
     warnings,
   };
 }

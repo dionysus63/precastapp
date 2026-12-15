@@ -2231,7 +2231,12 @@ export function OneOffGrid({
               </th>
               {allCell(null, null, "grey")}
               {rows.map((row, rowIndex) => {
-                const { statusText, tone } = summaries[rowIndex];
+                const { statusText, tone, result, isDuplicate } =
+                  summaries[rowIndex];
+                // A structure that will not work under its rim still gets
+                // its drill sheet, to send for review: say so with the error.
+                const sheetWithError =
+                  !isDuplicate && !editMode && result?.sheetWithError === true;
                 const dot =
                   tone === "ok"
                     ? "bg-emerald-500"
@@ -2259,7 +2264,9 @@ export function OneOffGrid({
                     title={
                       tone === "estimate"
                         ? "Priced from the depth and pipe count. Type the rim and inverts to make its drill sheet."
-                        : statusText
+                        : sheetWithError
+                          ? `${statusText} Its drill sheet can still be created, with this error printed on it, to send for review.`
+                          : statusText
                     }
                     data-status-tone={tone}
                     className={`${structureCellClass(

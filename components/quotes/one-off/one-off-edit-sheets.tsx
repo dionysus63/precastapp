@@ -34,6 +34,7 @@ import {
   openingCountForRows,
   rectPipeTypeChoices,
   resizeRowOpenings,
+  rowMakesSheet,
   type OneOffCircularOptions,
   type OneOffRectOptions,
   type OneOffRow,
@@ -186,7 +187,8 @@ export function OneOffEditSheets({
 
   const changedNotReady = [
     ...circular.rows.filter(
-      (row, index) => changedIds.has(row.id) && !circularResults[index].ready,
+      (row, index) =>
+        changedIds.has(row.id) && !rowMakesSheet(circularResults[index]),
     ),
     ...rect.rows.filter(
       (row, index) => changedIds.has(row.id) && !rectResults[index].ready,

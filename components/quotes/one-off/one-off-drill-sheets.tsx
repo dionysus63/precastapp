@@ -66,6 +66,7 @@ import {
   openingCountForRows,
   rectPipeTypeChoices,
   resizeRowOpenings,
+  rowMakesSheet,
   type OneOffCircularOptions,
   type OneOffRectOptions,
   type OneOffRow,
@@ -567,11 +568,11 @@ export function OneOffDrillSheets({
         ? awaitingSheetsStatus(awaiting, [
             ...circularRows.map((row, index) => ({
               structureNumber: row.structureNumber,
-              ready: circularResults[index]?.ready === true,
+              ready: rowMakesSheet(circularResults[index]),
             })),
             ...rectRows.map((row, index) => ({
               structureNumber: row.structureNumber,
-              ready: rectResults[index]?.ready === true,
+              ready: rowMakesSheet(rectResults[index]),
             })),
           ])
         : null,
@@ -733,6 +734,15 @@ export function OneOffDrillSheets({
   const readyCount =
     circularResults.filter((entry) => entry.ready).length +
     rectResults.filter((entry) => entry.ready).length;
+  /**
+   * Rows whose drill sheet can be made on the job: the ready ones, and the
+   * ones that will not work under their rim, which are made with that error
+   * printed on the sheet so it can go to the contractor to review.
+   */
+  const sheetCount =
+    circularResults.filter(rowMakesSheet).length +
+    rectResults.filter(rowMakesSheet).length;
+  const errorSheetCount = sheetCount - readyCount;
   /** Priced from a depth and a pipe count: no drill sheet to make yet. */
   const estimateCount =
     circularResults.filter((entry) => entry.estimate).length +
@@ -763,7 +773,7 @@ export function OneOffDrillSheets({
   const canCreate =
     allBuilt &&
     duplicateNumbers.size === 0 &&
-    (keepsOnJob ? readyCount > 0 : totalRows > 0 && readyCount === totalRows);
+    (keepsOnJob ? sheetCount > 0 : totalRows > 0 && readyCount === totalRows);
 
   /**
    * Saves the given grids on the job. Resolves to whether it worked; a
@@ -807,7 +817,7 @@ export function OneOffDrillSheets({
       rows.filter(
         (row, index) =>
           changedSheetIds.has(row.id) &&
-          results[index]?.ready === true &&
+          rowMakesSheet(results[index]) &&
           !duplicateNumbers.has(numberKey(row.structureNumber)),
       );
     // A sheet turned down last time is tried again: its status is the
@@ -959,7 +969,7 @@ export function OneOffDrillSheets({
     // On the job's tab only the structures with their full numbers are made.
     const sheets: OneOffCreateInput["sheets"] = [
       ...circularRows.flatMap((row, index) =>
-        !keepsOnJob || circularResults[index].ready
+        !keepsOnJob || rowMakesSheet(circularResults[index])
           ? [
               {
                 shape: "CIRCULAR" as const,
@@ -970,7 +980,7 @@ export function OneOffDrillSheets({
           : [],
       ),
       ...rectRows.flatMap((row, index) =>
-        !keepsOnJob || rectResults[index].ready
+        !keepsOnJob || rowMakesSheet(rectResults[index])
           ? [
               {
                 shape: "RECTANGULAR" as const,
@@ -1345,6 +1355,13 @@ export function OneOffDrillSheets({
   }
 
   const notReady = totalRows - readyCount;
+  // On the job's tab: the rows that stay in the grid, and a word about the
+  // sheets that are made with their error on them.
+  const notMade = totalRows - sheetCount;
+  const errorSheetNote =
+    errorSheetCount === 0
+      ? ""
+      : ` ${errorSheetCount === 1 ? (sheetCount === 1 ? "It" : "1") : errorSheetCount === sheetCount ? (sheetCount === 2 ? "Both" : `All ${sheetCount}`) : errorSheetCount} will not work as typed, and ${errorSheetCount === 1 ? "its drill sheet is" : "their drill sheets are"} made with the error printed on ${errorSheetCount === 1 ? "it" : "them"}, to send for review.`;
   const createStatus = !anyBuilt
     ? "Pick a structure type and build the rows."
     : !allBuilt
@@ -1356,13 +1373,13 @@ export function OneOffDrillSheets({
         : duplicateNumbers.size > 0
           ? "Fix the structure numbers marked in red."
           : keepsOnJob
-            ? notReady === 0
-              ? `${totalRows === 1 ? "The structure has" : `All ${totalRows} have`} the full rim and inverts for a drill sheet.`
-              : `${readyCount} of ${totalRows} ${readyCount === 1 ? "has" : "have"} the full rim and inverts for a drill sheet.${
-                  readyCount > 0
-                    ? ` The other ${notReady === 1 ? "one stays" : `${notReady} stay`} ${hasAnySheets ? "right of the line" : "here"} until ${notReady === 1 ? "its" : "their"} numbers are typed.`
+            ? notMade === 0
+              ? `${totalRows === 1 ? "The structure has" : `All ${totalRows} have`} the full rim and inverts for a drill sheet.${errorSheetNote}`
+              : `${sheetCount} of ${totalRows} ${sheetCount === 1 ? "has" : "have"} the full rim and inverts for a drill sheet.${
+                  sheetCount > 0
+                    ? ` The other ${notMade === 1 ? "one stays" : `${notMade} stay`} ${hasAnySheets ? "right of the line" : "here"} until ${notMade === 1 ? "its" : "their"} numbers are typed.`
                     : ""
-                }`
+                }${errorSheetNote}`
             : notReady > 0
               ? estimateCount === notReady
                 ? `${estimateCount} ${estimateCount === 1 ? "structure is" : "structures are"} priced from a depth. Type ${estimateCount === 1 ? "its" : "their"} rim and inverts to make ${estimateCount === 1 ? "its drill sheet" : "the drill sheets"}.`
@@ -1390,7 +1407,7 @@ export function OneOffDrillSheets({
     allPriceTotals.counted > 0 &&
     (forQuote != null || (usesCircular && usesRect));
   const busy = creating || saving || leavingForJob;
-  const createCount = keepsOnJob ? readyCount : totalRows;
+  const createCount = keepsOnJob ? sheetCount : totalRows;
   const createBar = (
     <>
       {keepsOnJob ? (

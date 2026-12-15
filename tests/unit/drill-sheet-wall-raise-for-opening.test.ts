@@ -450,6 +450,18 @@ describe("a pipe no wall under the rim can hold", () => {
       "Will not work under this rim. The top of pipe A (417.58') is 0.82\" above the bottom of the top slab with no brick (417.51'). Raise the rim 0.07' or lower the pipe.",
     );
     expect(result.warnings).toEqual([]);
+    // Marked as the error a sheet can still be made with, to send out.
+    expect(result.doesNotFitUnderRim).toBe(true);
+  });
+
+  it("marks only that error as one a sheet can be made with", () => {
+    expect(cb1({ rimElevation: 418.57 }).doesNotFitUnderRim).toBeUndefined();
+    const tooTall = cb1({ rimElevation: 418.57, wallHeightAdjustInches: 6 });
+    expect(tooTall.errorMessage).toMatch(/too tall/);
+    expect(tooTall.doesNotFitUnderRim).toBeUndefined();
+    const lowered = cb1({ rimElevation: 418.57, wallHeightAdjustInches: -6 });
+    expect(lowered.errorMessage).toMatch(/Wall lowered 6" by hand/);
+    expect(lowered.doesNotFitUnderRim).toBeUndefined();
   });
 
   it("works at the rim the error names: deeper sump, pipe at the top of the hole", () => {
