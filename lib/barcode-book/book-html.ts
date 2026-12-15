@@ -1,7 +1,7 @@
 /**
  * Draws the walk-in barcode book as HTML for the PDF renderer
- * (`renderPdfBytesFromHtml`: Letter, half-inch margins, so 7.5 x 10 in to
- * draw on). The look follows the mockup Nick approved on 2026-12-12: two
+ * (`renderPdfBytesFromHtml` with `BOOK_PDF_MARGINS`: Letter, half-inch side
+ * margins and quarter-inch top and bottom ones, so 7.5 x 10.5 in to draw on). The look follows the mockup Nick approved on 2026-12-12: two
  * columns, the description large and bold above its barcode, the code and
  * price under it, striped barcodes with 13 mil bars.
  *
@@ -135,13 +135,25 @@ function coverPageHtml(input: BarcodeBookHtmlInput): string {
 </div>${footerHtml(input, "Inside cover")}</section>`;
 }
 
+/**
+ * The page margins the book's PDF is rendered with. Top and bottom are a
+ * quarter inch (Nick, 2026-12-14: smaller margins, more room between the
+ * barcodes); office printers print to within about 0.17 in of the edge.
+ */
+export const BOOK_PDF_MARGINS = { top: "0.25in", bottom: "0.25in" } as const;
+
+const HEAD_HEIGHT = 40;
+const FOOT_HEIGHT = 30;
+/** Head, columns and footer: 0.1 in less than the 10.5 in between the margins. */
+const PAGE_HEIGHT = HEAD_HEIGHT + BOOK_COLUMN_HEIGHT + FOOT_HEIGHT;
+
 const STYLES = `
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
 body { font-family: Arial, Helvetica, sans-serif; color: #000; }
-.page { height: 9.9in; display: flex; flex-direction: column; overflow: hidden; break-after: page; }
+.page { height: ${inches(PAGE_HEIGHT)}; display: flex; flex-direction: column; overflow: hidden; break-after: page; }
 .page:last-child { break-after: auto; }
-.head { height: 0.4in; display: flex; align-items: baseline; justify-content: space-between; border-bottom: 1.5pt solid #000; }
+.head { height: ${inches(HEAD_HEIGHT)}; display: flex; align-items: baseline; justify-content: space-between; border-bottom: 1.5pt solid #000; }
 .chapter { font-size: 18pt; font-weight: bold; }
 .book { font-size: 10pt; color: #444; }
 .cols { height: ${inches(BOOK_COLUMN_HEIGHT)}; display: flex; }
@@ -154,8 +166,8 @@ body { font-family: Arial, Helvetica, sans-serif; color: #000; }
 .no-bars { height: 0.42in; flex: none; display: flex; align-items: center; padding: 0 6pt; border: 0.75pt dashed #666; font-size: 9pt; font-style: italic; }
 .meta { height: 0.2in; flex: none; display: flex; align-items: flex-end; gap: 0.25in; font-size: 10pt; white-space: nowrap; }
 .price { font-weight: bold; }
-.foot { height: 0.3in; display: flex; align-items: flex-end; justify-content: space-between; font-size: 9pt; color: #333; }
-.cover-body { height: 9.6in; overflow: hidden; }
+.foot { height: ${inches(FOOT_HEIGHT)}; display: flex; align-items: flex-end; justify-content: space-between; font-size: 9pt; color: #333; }
+.cover-body { height: ${inches(PAGE_HEIGHT - FOOT_HEIGHT)}; overflow: hidden; }
 .cover-title { font-size: 28pt; font-weight: bold; }
 .cover-company { font-size: 12pt; color: #333; margin-top: 2pt; }
 .new-ticket { margin-top: 0.35in; padding: 0.3in 0.3in 0.25in; border: 1.5pt solid #000; }

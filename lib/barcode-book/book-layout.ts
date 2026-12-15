@@ -14,16 +14,22 @@
 
 import type { BookChapter, BookEntry } from "@/lib/barcode-book/book";
 
-/** Height of a column of products. */
-export const BOOK_COLUMN_HEIGHT = 920;
+/**
+ * Height of a column of products. The page prints with quarter-inch top and
+ * bottom margins (`BOOK_PDF_MARGINS` in `book-html.ts`; Nick, 2026-12-14,
+ * asked for smaller ones to spread the barcodes out), which leaves 10.5 in:
+ * 0.4 in of chapter heading, this column, 0.3 in of footer and 0.1 in spare.
+ */
+export const BOOK_COLUMN_HEIGHT = 970;
 /**
  * Height of one product: seven fit a column (Nick, 2026-12-14; it was 145,
- * six a column). The barcode is 0.42 in tall and sits at the same place in
- * every entry, so two barcodes are always 0.89 in apart, still more than the
- * 0.7 in gap of test block C that Nick picked. The description gets two
- * lines above the barcode at this height, not three (`book-html.ts`).
+ * six a column, on a 9.2 in column). The barcode is 0.42 in tall and sits at
+ * the same place in every entry, so two barcodes are always 0.96 in apart,
+ * more than the 0.7 in gap of test block C that Nick picked. The description
+ * gets two lines above the barcode at this height, not three
+ * (`book-html.ts`).
  */
-export const BOOK_ENTRY_HEIGHT = 131;
+export const BOOK_ENTRY_HEIGHT = 138;
 export const BOOK_COLUMNS_PER_PAGE = 2;
 
 export type BookPage = {

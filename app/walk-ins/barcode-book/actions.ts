@@ -14,7 +14,10 @@ import {
   type BarcodeBookArrangeRowInput,
 } from "@/lib/barcode-book/book-arrange";
 import { loadBarcodeBookData } from "@/lib/barcode-book/book-data";
-import { buildBarcodeBookHtml } from "@/lib/barcode-book/book-html";
+import {
+  BOOK_PDF_MARGINS,
+  buildBarcodeBookHtml,
+} from "@/lib/barcode-book/book-html";
 import { layOutBook } from "@/lib/barcode-book/book-layout";
 import {
   forgetRemovedBarcodeBookChapter,
@@ -172,7 +175,7 @@ export async function renderBarcodeBookChapterPreviewAction(
       priceListName: book.priceListName,
       printedOn: new Date(),
     });
-    const pdfBytes = await renderPdfBytesFromHtml(html);
+    const pdfBytes = await renderPdfBytesFromHtml(html, BOOK_PDF_MARGINS);
     return { pdfBase64: Buffer.from(pdfBytes).toString("base64") };
   });
 }
