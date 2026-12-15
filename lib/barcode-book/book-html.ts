@@ -1,16 +1,16 @@
 /**
  * Draws the walk-in barcode book as HTML for the PDF renderer
- * (`renderPdfBytesFromHtml`: Letter, half-inch margins, so 7.5 x 10 in to
- * draw on). The look follows the mockup Nick approved on 2026-12-12: two
+ * (`renderPdfBytesFromHtml` with `BOOK_PDF_MARGINS`: Letter, half-inch side
+ * margins and quarter-inch top and bottom ones, so 7.5 x 10.5 in to draw on). The look follows the mockup Nick approved on 2026-12-12: two
  * columns, the description large and bold above its barcode, the code and
  * price under it, striped barcodes with 13 mil bars.
  *
  * Every size here is fixed, and `book-layout.ts` counts on it: change an
- * entry's or a heading's height in both places.
+ * entry's height in both places. Sub-groups get no heading (Nick,
+ * 2026-12-14): a chapter's products run on in the order set for the book.
  */
 
 import {
-  CODE128_QUIET_ZONE_MODULES,
   code128ModuleCount,
   code128SvgPath,
   encodeCode128,
@@ -24,8 +24,6 @@ import {
 import {
   BOOK_COLUMN_HEIGHT,
   BOOK_ENTRY_HEIGHT,
-  BOOK_HEADING_HEIGHT,
-  type BookColumnItem,
   type BookLayout,
   type BookPage,
 } from "@/lib/barcode-book/book-layout";
@@ -42,6 +40,11 @@ export type BarcodeBookHtmlInput = {
   companyName: string;
   /** The price list the prices come from, null when there is none. */
   priceListName: string | null;
+  /**
+   * Print no product code under the barcodes; the price moves to where the
+   * code was (Nick, 2026-12-14). The barcode still holds the code.
+   */
+  hideCodes: boolean;
   printedOn: Date;
 };
 
@@ -73,7 +76,7 @@ function barcodeSvg(code: string, heightIn: number): string {
   return `<svg class="bars" viewBox="0 0 ${modules} 1" preserveAspectRatio="none" shape-rendering="crispEdges" style="width:${widthIn.toFixed(3)}in;height:${heightIn}in" data-code="${escapeHtml(code)}"><path d="${code128SvgPath(widths)}"/></svg>`;
 }
 
-function entryHtml(entry: BookEntry): string {
+function entryHtml(entry: BookEntry, hideCodes: boolean): string {
   const bars =
     entry.problem == null
       ? barcodeSvg(entry.code, 0.42)
@@ -82,14 +85,10 @@ function entryHtml(entry: BookEntry): string {
     entry.listPrice != null
       ? `<span class="price">${escapeHtml(formatUsd(entry.listPrice))} / ${escapeHtml(entry.unit)}</span>`
       : "";
-  return `<div class="entry"><div class="name">${escapeHtml(entry.name || entry.code)}</div>${bars}<div class="meta"><span class="code">${escapeHtml(entry.code)}</span>${price}</div></div>`;
-}
-
-function columnItemHtml(item: BookColumnItem): string {
-  if (item.kind === "heading") {
-    return `<div class="heading">${escapeHtml(item.title)}${item.continued ? ' <span class="continued">continued</span>' : ""}</div>`;
-  }
-  return entryHtml(item.entry);
+  const code = hideCodes
+    ? ""
+    : `<span class="code">${escapeHtml(entry.code)}</span>`;
+  return `<div class="entry"><div class="name">${escapeHtml(entry.name || entry.code)}</div>${bars}<div class="meta">${code}${price}</div></div>`;
 }
 
 function footerHtml(input: BarcodeBookHtmlInput, left: string): string {
@@ -103,7 +102,9 @@ function chapterPageHtml(input: BarcodeBookHtmlInput, page: BookPage): string {
   const columns = [0, 1]
     .map(
       (index) =>
-        `<div class="col">${(page.columns[index] ?? []).map(columnItemHtml).join("")}</div>`,
+        `<div class="col">${(page.columns[index] ?? [])
+          .map((entry) => entryHtml(entry, input.hideCodes))
+          .join("")}</div>`,
     )
     .join("");
   return `<section class="page"><div class="head"><span class="chapter">${escapeHtml(page.chapterName)}</span><span class="book">${escapeHtml(BOOK_TITLE)}</span></div><div class="cols">${columns}</div>${footerHtml(
@@ -144,31 +145,39 @@ function coverPageHtml(input: BarcodeBookHtmlInput): string {
 </div>${footerHtml(input, "Inside cover")}</section>`;
 }
 
-const quietZoneIn = (CODE128_QUIET_ZONE_MODULES * BOOK_BAR_WIDTH_IN).toFixed(2);
+/**
+ * The page margins the book's PDF is rendered with. Top and bottom are a
+ * quarter inch (Nick, 2026-12-14: smaller margins, more room between the
+ * barcodes); office printers print to within about 0.17 in of the edge.
+ */
+export const BOOK_PDF_MARGINS = { top: "0.25in", bottom: "0.25in" } as const;
+
+const HEAD_HEIGHT = 40;
+const FOOT_HEIGHT = 30;
+/** Head, columns and footer: 0.1 in less than the 10.5 in between the margins. */
+const PAGE_HEIGHT = HEAD_HEIGHT + BOOK_COLUMN_HEIGHT + FOOT_HEIGHT;
 
 const STYLES = `
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
 body { font-family: Arial, Helvetica, sans-serif; color: #000; }
-.page { height: 9.9in; display: flex; flex-direction: column; overflow: hidden; break-after: page; }
+.page { height: ${inches(PAGE_HEIGHT)}; display: flex; flex-direction: column; overflow: hidden; break-after: page; }
 .page:last-child { break-after: auto; }
-.head { height: 0.4in; display: flex; align-items: baseline; justify-content: space-between; border-bottom: 1.5pt solid #000; }
+.head { height: ${inches(HEAD_HEIGHT)}; display: flex; align-items: baseline; justify-content: space-between; border-bottom: 1.5pt solid #000; }
 .chapter { font-size: 18pt; font-weight: bold; }
 .book { font-size: 10pt; color: #444; }
 .cols { height: ${inches(BOOK_COLUMN_HEIGHT)}; display: flex; }
 .col { width: 3.75in; height: ${inches(BOOK_COLUMN_HEIGHT)}; overflow: hidden; }
 .col:first-child { padding-right: 0.2in; }
 .col + .col { padding-left: 0.2in; border-left: 0.5pt solid #bbb; }
-.heading { height: ${inches(BOOK_HEADING_HEIGHT)}; display: flex; align-items: flex-end; gap: 6pt; padding: 0 0 2pt ${quietZoneIn}in; font-size: 12pt; font-weight: bold; border-bottom: 0.75pt solid #000; white-space: nowrap; overflow: hidden; }
-.continued { font-size: 9pt; font-weight: normal; color: #444; }
 .entry { height: ${inches(BOOK_ENTRY_HEIGHT)}; padding: 0 0 0.12in 0.15in; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; }
-.name { font-size: 13pt; font-weight: bold; line-height: 1.15; margin-bottom: 4pt; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.name { font-size: 13pt; font-weight: bold; line-height: 1.15; margin-bottom: 4pt; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .bars { display: block; flex: none; }
 .no-bars { height: 0.42in; flex: none; display: flex; align-items: center; padding: 0 6pt; border: 0.75pt dashed #666; font-size: 9pt; font-style: italic; }
 .meta { height: 0.2in; flex: none; display: flex; align-items: flex-end; gap: 0.25in; font-size: 10pt; white-space: nowrap; }
 .price { font-weight: bold; }
-.foot { height: 0.3in; display: flex; align-items: flex-end; justify-content: space-between; font-size: 9pt; color: #333; }
-.cover-body { height: 9.6in; overflow: hidden; }
+.foot { height: ${inches(FOOT_HEIGHT)}; display: flex; align-items: flex-end; justify-content: space-between; font-size: 9pt; color: #333; }
+.cover-body { height: ${inches(PAGE_HEIGHT - FOOT_HEIGHT)}; overflow: hidden; }
 .cover-title { font-size: 28pt; font-weight: bold; }
 .cover-company { font-size: 12pt; color: #333; margin-top: 2pt; }
 .new-ticket { margin-top: 0.35in; padding: 0.3in 0.3in 0.25in; border: 1.5pt solid #000; }

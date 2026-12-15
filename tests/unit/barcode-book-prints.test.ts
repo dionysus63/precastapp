@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
+import type { BookChapter } from "@/lib/barcode-book/book";
 import {
   chapterChangesSincePrint,
   coverChangesSincePrint,
   parsePrintedContent,
+  printedChapterContent,
   type PrintedChapterContent,
   type PrintedEntry,
 } from "@/lib/barcode-book/book-prints";
@@ -100,30 +102,70 @@ describe("barcode book: what changed in a chapter since it was printed", () => {
     ).toEqual(["Now has a barcode: Ring A (A)"]);
   });
 
-  it("tells a new order, new headings, and products moved between sub-groups", () => {
+  it("tells a new order", () => {
     expect(
       chapterChangesSincePrint(
         printed,
         chapter([[null, [entry("B"), entry("A"), entry("C")]]]),
       ),
     ).toEqual(["The order of the products changed"]);
+  });
 
-    const bySize = chapter([
+  it("tells that a printing from before 2026-12-14 still has sub-group headings", () => {
+    const withHeadings = chapter([
       ["8 ft", [entry("A"), entry("B")]],
       ["10 ft", [entry("C")]],
     ]);
-    expect(chapterChangesSincePrint(printed, bySize)).toEqual([
-      "The sub-group headings changed",
+    expect(chapterChangesSincePrint(withHeadings, printed)).toEqual([
+      "Sub-group headings are no longer printed",
+    ]);
+    // A chapter that never had sub-groups printed the same before and after.
+    expect(chapterChangesSincePrint(printed, printed)).toEqual([]);
+    expect(
+      chapterChangesSincePrint(
+        withHeadings,
+        chapter([[null, [entry("C"), entry("A"), entry("B")]]]),
+      ),
+    ).toEqual([
+      "Sub-group headings are no longer printed",
+      "The order of the products changed",
+    ]);
+  });
+
+  it("tells when a New page tick was added, taken away or moved", () => {
+    const ticked = chapter(
+      [[null, [entry("A"), entry("B", { newPage: true }), entry("C")]]],
+      2,
+    );
+    expect(chapterChangesSincePrint(printed, ticked)).toEqual([
+      "The page breaks changed",
+      "The chapter is now 2 pages, it was 1 page",
+    ]);
+    expect(chapterChangesSincePrint(ticked, printed)).toEqual([
+      "The page breaks changed",
+      "The chapter is now 1 page, it was 2 pages",
     ]);
     expect(
       chapterChangesSincePrint(
-        bySize,
-        chapter([
-          ["8 ft", [entry("A")]],
-          ["10 ft", [entry("B"), entry("C")]],
-        ]),
+        ticked,
+        chapter(
+          [[null, [entry("A"), entry("B"), entry("C", { newPage: true })]]],
+          2,
+        ),
       ),
-    ).toEqual(["Products moved between sub-groups"]);
+    ).toEqual(["The page breaks changed"]);
+    expect(chapterChangesSincePrint(ticked, ticked)).toEqual([]);
+  });
+
+  it("tells when the product codes were hidden or brought back", () => {
+    const hidden = { ...printed, hideCodes: true };
+    expect(chapterChangesSincePrint(printed, hidden)).toEqual([
+      "Product codes are no longer printed",
+    ]);
+    expect(chapterChangesSincePrint(hidden, printed)).toEqual([
+      "Product codes are printed again",
+    ]);
+    expect(chapterChangesSincePrint(hidden, hidden)).toEqual([]);
   });
 
   it("mentions the page count only along with a real change", () => {
@@ -152,6 +194,41 @@ describe("barcode book: what changed on the inside cover", () => {
       "Chapter removed: Pipe",
       "The order of the chapters changed",
     ]);
+  });
+});
+
+describe("barcode book: what a printing keeps", () => {
+  it("keeps the products in print order with their New page ticks", () => {
+    const entryOf = (code: string, newPage: boolean) => ({
+      memberId: `m-${code}`,
+      productId: `p-${code}`,
+      code,
+      name: `Ring ${code}`,
+      unit: "EA",
+      listPrice: 100,
+      problem: null,
+      newPage,
+    });
+    const book: BookChapter = {
+      groupId: "g",
+      name: "Rings",
+      // The tick on the first product does nothing, so it is not kept.
+      entries: [entryOf("A", true), entryOf("B", false), entryOf("C", true)],
+      entryCount: 3,
+    };
+    expect(printedChapterContent(book, 2)).toEqual({
+      kind: "chapter",
+      pageCount: 2,
+      sections: [
+        {
+          title: null,
+          entries: [entry("A"), entry("B"), entry("C", { newPage: true })],
+        },
+      ],
+    });
+    // Hidden codes are kept only when they are hidden.
+    expect(printedChapterContent(book, 2, true).hideCodes).toBe(true);
+    expect("hideCodes" in printedChapterContent(book, 2, false)).toBe(false);
   });
 });
 

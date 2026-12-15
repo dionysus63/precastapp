@@ -2,7 +2,10 @@ import { NextResponse } from "next/server";
 import { AppPermission } from "@/app/generated/prisma/client";
 import { requirePermission } from "@/lib/auth/session";
 import { loadBarcodeBookData } from "@/lib/barcode-book/book-data";
-import { buildBarcodeBookHtml } from "@/lib/barcode-book/book-html";
+import {
+  BOOK_PDF_MARGINS,
+  buildBarcodeBookHtml,
+} from "@/lib/barcode-book/book-html";
 import { layOutBook } from "@/lib/barcode-book/book-layout";
 import { formatSheetDate } from "@/lib/date-only";
 import { contentDisposition, fileRouteErrorResponse } from "@/lib/http-responses";
@@ -42,9 +45,10 @@ export async function GET(request: Request) {
       onlyGroupIds: picked ? groupIds : null,
       companyName: book.companyName,
       priceListName: book.priceListName,
+      hideCodes: book.hideCodes,
       printedOn,
     });
-    const pdfBytes = await renderPdfBytesFromHtml(html);
+    const pdfBytes = await renderPdfBytesFromHtml(html, BOOK_PDF_MARGINS);
 
     return new NextResponse(Buffer.from(pdfBytes), {
       status: 200,

@@ -131,7 +131,7 @@ export function BarcodeBookPanel({ initial }: { initial: BarcodeBookScreen }) {
     <>
       <SectionCard
         title="Print the book"
-        description="One chapter for every product group, in the order set on Settings, Product Groups. Prices are list prices. The book is built from what is in the app right now."
+        description="One chapter for every product group. Prices are list prices. The book is built from what is in the app right now."
       >
         {!hasChapters ? (
           <p className="text-xs text-slate-600">

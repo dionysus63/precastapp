@@ -5,18 +5,18 @@ import {
   buildBookChapters,
   productsOutsideBook,
   type BookChapter,
+  type BookGroupInput,
+  type BookMemberInput,
   type BookProductInput,
 } from "@/lib/barcode-book/book";
 import { buildBarcodeBookHtml } from "@/lib/barcode-book/book-html";
 import {
   BOOK_COLUMN_HEIGHT,
   BOOK_ENTRY_HEIGHT,
-  BOOK_HEADING_HEIGHT,
   layOutBook,
   layOutChapterColumns,
-  type BookColumnItem,
+  layOutColumns,
 } from "@/lib/barcode-book/book-layout";
-import type { ProductGroupSnapshot } from "@/lib/product-groups/group-editing";
 
 function product(code: string, extra: Partial<BookProductInput> = {}): BookProductInput {
   return {
@@ -29,40 +29,53 @@ function product(code: string, extra: Partial<BookProductInput> = {}): BookProdu
   };
 }
 
-function chapterOf(name: string, sectionSizes: [string | null, number][]): BookChapter {
-  let counter = 0;
-  const sections = sectionSizes.map(([title, size]) => ({
-    title,
-    entries: Array.from({ length: size }, () => {
-      counter += 1;
-      const code = `${name}-${counter}`;
-      return {
-        productId: `p-${code}`,
-        code,
-        name: `Product ${code}`,
-        unit: "EA",
-        listPrice: 10,
-        problem: null,
-      };
-    }),
-  }));
-  return { groupId: `g-${name}`, name, sections, entryCount: counter };
+/** A chapter of `size` products; `newPageAt` are the places (from 0) ticked "New page". */
+function chapterOf(name: string, size: number, newPageAt: number[] = []): BookChapter {
+  const entries = Array.from({ length: size }, (_, index) => {
+    const code = `${name}-${index + 1}`;
+    return {
+      memberId: `m-${code}`,
+      productId: `p-${code}`,
+      code,
+      name: `Product ${code}`,
+      unit: "EA",
+      listPrice: 10,
+      problem: null,
+      newPage: newPageAt.includes(index),
+    };
+  });
+  return { groupId: `g-${name}`, name, entries, entryCount: size };
 }
 
-const heightOf = (column: BookColumnItem[]) =>
-  column.reduce(
-    (total, item) =>
-      total + (item.kind === "entry" ? BOOK_ENTRY_HEIGHT : BOOK_HEADING_HEIGHT),
-    0,
-  );
+/** A group whose members are the given product ids, not arranged for the book. */
+function group(
+  id: string,
+  name: string,
+  parentId: string | null,
+  productIds: string[],
+  arranged: Record<string, Partial<BookMemberInput>> = {},
+): BookGroupInput {
+  return {
+    id,
+    name,
+    parentId,
+    members: productIds.map((productId) => ({
+      id: `${id}:${productId}`,
+      productId,
+      bookSortOrder: null,
+      bookPageBreak: false,
+      ...arranged[productId],
+    })),
+  };
+}
 
 describe("barcode book chapters", () => {
-  const groups: ProductGroupSnapshot[] = [
-    { id: "rings", name: "Drain Rings", parentId: null, productIds: ["p-R-TOP"] },
-    { id: "empty", name: "Empty", parentId: null, productIds: [] },
-    { id: "r10", name: "10 ft", parentId: "rings", productIds: ["p-R10-2", "p-R10-1", "p-GONE"] },
-    { id: "r8", name: "8 ft", parentId: "rings", productIds: ["p-R8-1"] },
-    { id: "valves", name: "Valve Boxes", parentId: null, productIds: ["p-V-1", "p-R-TOP"] },
+  const groups: BookGroupInput[] = [
+    group("rings", "Drain Rings", null, ["p-R-TOP"]),
+    group("empty", "Empty", null, []),
+    group("r10", "10 ft", "rings", ["p-R10-2", "p-R10-1", "p-GONE"]),
+    group("r8", "8 ft", "rings", ["p-R8-1"]),
+    group("valves", "Valve Boxes", null, ["p-V-1", "p-R-TOP"]),
   ];
   const products = [
     product("R-TOP"),
@@ -73,32 +86,78 @@ describe("barcode book chapters", () => {
     product("LOOSE"),
   ];
 
-  it("makes a chapter per group with its sub-groups as sections, in saved order", () => {
+  it("makes a chapter per group, its own products then each sub-group's, with no headings", () => {
     const chapters = buildBookChapters(groups, products);
     expect(chapters.map((chapter) => chapter.name)).toEqual([
       "Drain Rings",
       "Valve Boxes",
     ]);
-    expect(
-      chapters[0].sections.map((section) => [
-        section.title,
-        section.entries.map((entry) => entry.code),
-      ]),
-    ).toEqual([
-      [null, ["R-TOP"]],
-      ["10 ft", ["R10-2", "R10-1"]],
-      ["8 ft", ["R8-1"]],
+    expect(chapters[0].entries.map((entry) => entry.code)).toEqual([
+      "R-TOP",
+      "R10-2",
+      "R10-1",
+      "R8-1",
     ]);
     expect(chapters[0].entryCount).toBe(4);
+    expect(chapters[0].entries.map((entry) => entry.memberId)).toEqual([
+      "rings:p-R-TOP",
+      "r10:p-R10-2",
+      "r10:p-R10-1",
+      "r8:p-R8-1",
+    ]);
   });
 
   it("prints a product in every group it is in, with a trimmed code", () => {
     const valves = buildBookChapters(groups, products)[1];
-    expect(valves.sections[0].entries.map((entry) => entry.code)).toEqual([
-      "V-1",
+    expect(valves.entries.map((entry) => entry.code)).toEqual(["V-1", "R-TOP"]);
+    expect(valves.entries[0].unit).toBe("EA");
+  });
+
+  it("follows the order set for the book, across sub-groups, and carries the New page ticks", () => {
+    const arranged = [
+      group("rings", "Drain Rings", null, ["p-R-TOP"], {
+        "p-R-TOP": { bookSortOrder: 2 },
+      }),
+      group("r10", "10 ft", "rings", ["p-R10-2", "p-R10-1"], {
+        "p-R10-1": { bookSortOrder: 0 },
+        "p-R10-2": { bookSortOrder: 3, bookPageBreak: true },
+      }),
+      group("r8", "8 ft", "rings", ["p-R8-1"], {
+        "p-R8-1": { bookSortOrder: 1 },
+      }),
+    ];
+    const [chapter] = buildBookChapters(arranged, products);
+    expect(chapter.entries.map((entry) => entry.code)).toEqual([
+      "R10-1",
+      "R8-1",
       "R-TOP",
+      "R10-2",
     ]);
-    expect(valves.sections[0].entries[0].unit).toBe("EA");
+    expect(chapter.entries.map((entry) => entry.newPage)).toEqual([
+      false,
+      false,
+      false,
+      true,
+    ]);
+  });
+
+  it("prints a product added after the chapter was arranged at its end", () => {
+    const arranged = [
+      group("rings", "Drain Rings", null, ["p-R-TOP"]),
+      group("r10", "10 ft", "rings", ["p-R10-2", "p-R10-1"], {
+        "p-R10-1": { bookSortOrder: 0 },
+        "p-R10-2": { bookSortOrder: 1 },
+      }),
+      group("r8", "8 ft", "rings", ["p-R8-1"]),
+    ];
+    const [chapter] = buildBookChapters(arranged, products);
+    // The two with no place yet keep the group order between them.
+    expect(chapter.entries.map((entry) => entry.code)).toEqual([
+      "R10-1",
+      "R10-2",
+      "R-TOP",
+      "R8-1",
+    ]);
   });
 
   it("lists the products that are in no group", () => {
@@ -116,7 +175,7 @@ describe("barcode book chapters", () => {
     expect(bookEntryProblem("X".repeat(26))).toBeNull();
 
     const chapters = buildBookChapters(
-      [{ id: "g", name: "G", parentId: null, productIds: ["p-A1", "p-OK-1"] }],
+      [group("g", "G", null, ["p-A1", "p-OK-1"])],
       [product("A1"), product("OK-1")],
     );
     expect(
@@ -126,10 +185,15 @@ describe("barcode book chapters", () => {
 });
 
 describe("barcode book pages", () => {
-  it("puts six products in a column and twelve on a page", () => {
-    const columns = layOutChapterColumns(chapterOf("A", [[null, 14]]));
-    expect(columns.map((column) => column.length)).toEqual([6, 6, 2]);
-    const layout = layOutBook([chapterOf("A", [[null, 14]])]);
+  it("puts seven products in a column and fourteen on a page", () => {
+    const columns = layOutChapterColumns(chapterOf("A", 16));
+    expect(columns.map((column) => column.length)).toEqual([7, 7, 2]);
+    expect(7 * BOOK_ENTRY_HEIGHT).toBeLessThanOrEqual(BOOK_COLUMN_HEIGHT);
+    expect(8 * BOOK_ENTRY_HEIGHT).toBeGreaterThan(BOOK_COLUMN_HEIGHT);
+    // Two barcodes (0.42 in tall) stay further apart than the 0.7 in gap the
+    // scanner test was happy with.
+    expect(BOOK_ENTRY_HEIGHT - 42).toBeGreaterThanOrEqual(70);
+    const layout = layOutBook([chapterOf("A", 16)]);
     expect(
       layout.pages.map((page) => [page.pageInChapter, page.pagesInChapter]),
     ).toEqual([
@@ -140,40 +204,42 @@ describe("barcode book pages", () => {
     expect(layout.pageCount).toBe(3);
   });
 
-  it("never overfills a column, headings included", () => {
-    const chapter = chapterOf("A", [
-      [null, 3],
-      ["One", 7],
-      ["Two", 1],
-      ["Three", 9],
-    ]);
-    const columns = layOutChapterColumns(chapter);
-    for (const column of columns) {
-      expect(heightOf(column)).toBeLessThanOrEqual(BOOK_COLUMN_HEIGHT);
-      // A heading is always followed by a product.
-      expect(column.at(-1)?.kind).toBe("entry");
-    }
-    const codes = columns.flatMap((column) =>
-      column.flatMap((item) => (item.kind === "entry" ? [item.entry.code] : [])),
-    );
-    expect(codes).toEqual(
-      chapter.sections.flatMap((section) =>
-        section.entries.map((entry) => entry.code),
-      ),
-    );
+  it("starts a new page at a product ticked New page", () => {
+    // Ticked in the left column: the right column of that page stays empty.
+    const early = layOutChapterColumns(chapterOf("A", 11, [3]));
+    expect(early.map((column) => column.length)).toEqual([3, 0, 7, 1]);
+    expect(early[2][0].code).toBe("A-4");
+    // Ticked in the right column: the next page starts at once.
+    const late = layOutChapterColumns(chapterOf("A", 11, [9]));
+    expect(late.map((column) => column.length)).toEqual([7, 2, 2]);
+    // Where a page starts anyway, the tick changes nothing.
+    expect(
+      layOutChapterColumns(chapterOf("A", 16, [14])).map((column) => column.length),
+    ).toEqual([7, 7, 2]);
+    // A chapter starts a page already, so a tick on its first product is idle.
+    expect(
+      layOutChapterColumns(chapterOf("A", 3, [0])).map((column) => column.length),
+    ).toEqual([3]);
+
+    const layout = layOutBook([chapterOf("A", 11, [3])]);
+    expect(layout.chapters[0].pageCount).toBe(2);
+    expect(layout.pages[0].columns.map((column) => column.length)).toEqual([3, 0]);
+    expect(layout.pages[1].columns.map((column) => column.length)).toEqual([7, 1]);
   });
 
-  it("repeats a sub-group's heading when it runs into the next column", () => {
-    const columns = layOutChapterColumns(chapterOf("A", [["Big", 8]]));
-    expect(columns[0][0]).toEqual({ kind: "heading", title: "Big", continued: false });
-    expect(columns[1][0]).toEqual({ kind: "heading", title: "Big", continued: true });
+  it("keeps every product, in order, whatever is ticked", () => {
+    const chapter = chapterOf("A", 20, [1, 2, 9, 19]);
+    const codes = layOutColumns(chapter.entries).flatMap((column) =>
+      column.map((entry) => entry.code),
+    );
+    expect(codes).toEqual(chapter.entries.map((entry) => entry.code));
   });
 
   it("starts every chapter on its own page and numbers its pages on their own", () => {
     const layout = layOutBook([
-      chapterOf("A", [[null, 13]]),
-      chapterOf("B", [[null, 1]]),
-      chapterOf("C", [[null, 30]]),
+      chapterOf("A", 15),
+      chapterOf("B", 1),
+      chapterOf("C", 30),
     ]);
     expect(
       layout.chapters.map((chapter) => [chapter.name, chapter.pageCount]),
@@ -195,15 +261,13 @@ describe("barcode book pages", () => {
 });
 
 describe("barcode book HTML", () => {
-  const chapters = [
-    chapterOf("Rings", [[null, 2]]),
-    chapterOf("Valves <&>", [[null, 1]]),
-  ];
-  chapters[0].sections[0].entries[1].problem = "characters";
+  const chapters = [chapterOf("Rings", 2), chapterOf("Valves <&>", 1)];
+  chapters[0].entries[1].problem = "characters";
   const base = {
     layout: layOutBook(chapters),
     companyName: "Test Precast",
     priceListName: "Standard",
+    hideCodes: false,
     printedOn: new Date(2026, 11, 12),
   };
 
@@ -218,6 +282,24 @@ describe("barcode book HTML", () => {
     expect(html).toContain("Rings, page 1 of 1");
     expect(html).toContain("List prices from Standard. Printed 12-12-2026.");
     expect(html).toContain("$10.00 / EA");
+    expect(html).not.toContain("continued");
+  });
+
+  it("leaves the codes off and puts the price first when codes are hidden", () => {
+    const shown = buildBarcodeBookHtml({ ...base, includeCover: false, onlyGroupIds: null });
+    expect(shown).toContain(
+      '<div class="meta"><span class="code">Rings-1</span><span class="price">',
+    );
+    const hidden = buildBarcodeBookHtml({
+      ...base,
+      hideCodes: true,
+      includeCover: false,
+      onlyGroupIds: null,
+    });
+    expect(hidden).not.toContain('class="code"');
+    expect(hidden).toContain('<div class="meta"><span class="price">$10.00 / EA</span>');
+    // The barcode still holds the code.
+    expect(hidden).toContain('data-code="Rings-1"');
   });
 
   it("prints only the ticked chapters", () => {
