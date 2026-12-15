@@ -377,28 +377,114 @@ function tallestWallFeet(spaceFeet: number): number {
 }
 
 /**
- * Error for a structure no wall can save: even with all the brick given up,
- * the highest pipe opening does not stay inside the wall under this rim.
- * `wallTopFeet` is the top of the wall the sheet shows; `holdWallFeet` the
- * first 6" step with the whole hole inside it.
+ * An elevation to two places for a message. Elevations are kept to four
+ * places of a foot, so 417.575 must read 417.58, not the 417.57 a plain
+ * toFixed makes of the float under it.
  */
-function openingDoesNotFitError(args: {
-  highestOpening: number;
-  wallTopFeet: number;
-  holdWallFeet: number;
-  spaceFeet: number;
-}): string {
-  const tallestFeet = tallestWallFeet(args.spaceFeet);
-  const brickFeet = Math.max(args.spaceFeet - tallestFeet, 0);
-  const brick =
-    brickFeet < inchesToFeet(0.5)
-      ? "no brick"
-      : `${formatInchesShort(brickFeet)} of brick`;
+function feet2(valueFeet: number): string {
+  return (Math.round(valueFeet * 100 + 1e-7) / 100).toFixed(2);
+}
+
+/**
+ * What an opening needs kept under the top slab, and so inside the wall.
+ * With no boot the hole can be drilled lower than centered, down to where
+ * the pipe sits at the very top of it, so only the outside top of the pipe
+ * counts. A boot keeps the pipe centered: the whole drilled hole counts.
+ */
+function openingReachFeet(
+  opening: ComputedOpening,
+  floorElevation: number,
+): number | null {
+  if (opening.hasBoot) {
+    return drilledOpeningSpanFeet(opening, floorElevation)?.hi ?? null;
+  }
+  return opening.topOfPipeFeet;
+}
+
+/** The opening that reaches highest (see openingReachFeet). */
+function highestReach(
+  openings: ComputedOpening[],
+  floorElevation: number,
+): { feet: number; opening: ComputedOpening } | null {
+  let highest: { feet: number; opening: ComputedOpening } | null = null;
+  for (const opening of openings) {
+    const feet = openingReachFeet(opening, floorElevation);
+    if (feet != null && (highest == null || feet > highest.feet)) {
+      highest = { feet, opening };
+    }
+  }
+  return highest;
+}
+
+function openingLabel(opening: ComputedOpening): string {
+  return opening.label?.trim() || "?";
+}
+
+/** "the top of pipe A" or, with a boot, "the top of the booted hole for pipe A". */
+function reachName(opening: ComputedOpening): string {
+  return opening.hasBoot
+    ? `the top of the booted hole for pipe ${openingLabel(opening)}`
+    : `the top of pipe ${openingLabel(opening)}`;
+}
+
+/**
+ * Error for a structure nothing can save: even with all the brick given up
+ * and the sump deepened to the next 6" wall, the pipe (or a hole its boot
+ * keeps centered on it) is higher than the bottom of the top slab.
+ */
+function pipeDoesNotFitError(
+  reach: { feet: number; opening: ComputedOpening },
+  slabBottomNoBrickFeet: number,
+): string {
+  const overFeet = reach.feet - slabBottomNoBrickFeet;
+  const name = reachName(reach.opening);
+  const subject = `${name.charAt(0).toUpperCase()}${name.slice(1)} (${feet2(reach.feet)}')`;
+  const slab = `the bottom of the top slab with no brick (${feet2(slabBottomNoBrickFeet)}')`;
+  if (overFeet <= FEET_ROUNDING_SLACK) {
+    // A booted hole is drilled on a whole inch above the floor, and the
+    // deeper sump moved the floor: it no longer stays under the slab.
+    return `Will not work under this rim. ${subject} does not stay under ${slab} once the sump is deepened to the next 6" wall. Raise the rim or lower the pipe.`;
+  }
   // Rims are typed to two places: the first one that fits.
-  const raiseRimFeet =
-    Math.ceil((args.holdWallFeet - args.spaceFeet - FEET_ROUNDING_SLACK) * 100) /
-    100;
-  return `Will not work under this rim. The highest pipe opening tops out at ${args.highestOpening.toFixed(2)}', ${formatInchesShort(args.highestOpening - args.wallTopFeet)} above the top of the wall (${args.wallTopFeet.toFixed(2)}'). It takes a ${args.holdWallFeet.toFixed(2)}' wall and the tallest that fits is ${tallestFeet.toFixed(2)}' with ${brick}. Raise the rim ${raiseRimFeet.toFixed(2)}' or lower the pipe.`;
+  const raiseRimFeet = Math.ceil((overFeet - FEET_ROUNDING_SLACK) * 100) / 100;
+  return `Will not work under this rim. ${subject} is ${formatInchesShort(overFeet)} above ${slab}. Raise the rim ${raiseRimFeet.toFixed(2)}' or lower the pipe.`;
+}
+
+/**
+ * A hole with no boot that would run out of the top of the wall, drilled
+ * lower instead: its top at the top of the wall, on a whole inch above the
+ * floor as the sheet prints it. Null when the hole is taller than the wall.
+ */
+function slideOpeningUnderWall(
+  opening: ComputedOpening,
+  floorElevation: number,
+  wallHeightFeet: number,
+): ComputedOpening | null {
+  const holeInches = opening.holeDiameterInches ?? opening.pipeSizeInches ?? 0;
+  const wallInches = wallHeightFeet * 12;
+  if (holeInches > wallInches + 1e-6) {
+    return null;
+  }
+  // Whole inches above the floor, never past the top of the wall; the exact
+  // spot when a whole inch would leave the pipe sticking out of the hole.
+  let riseInches = Math.floor(wallInches - holeInches + 1e-6);
+  if (
+    opening.topOfPipeFeet != null &&
+    floorElevation + inchesToFeet(riseInches + holeInches) <
+      opening.topOfPipeFeet - EPSILON
+  ) {
+    riseInches = wallInches - holeInches;
+  }
+  const bottomOfOpeningFeet = round4(floorElevation + inchesToFeet(riseInches));
+  return {
+    ...opening,
+    bottomOfOpeningFeet,
+    topOfOpeningFeet: round4(bottomOfOpeningFeet + inchesToFeet(holeInches)),
+    baseTopToOpeningBottomInches: computeBaseTopToOpeningBottomInches(
+      bottomOfOpeningFeet,
+      floorElevation,
+    ),
+  };
 }
 
 /**
@@ -907,7 +993,9 @@ function segmentAllows(
         hole.pipeSpan.lo,
         clearHi - hole.holeDiaFeet,
       );
-      if (placeMin > placeMax + EPSILON) {
+      // Elevations are kept to four places of a foot: a pipe drawn at the
+      // very top of its hole must not fail on that rounding.
+      if (placeMin > placeMax + FEET_ROUNDING_SLACK) {
         return false;
       }
     }
@@ -1331,6 +1419,19 @@ function computePricing(
  * Computes a full drill sheet from rim/invert inputs.
  */
 export function computeDrillSheet(input: DrillSheetInput): DrillSheetResult {
+  return computeDrillSheetWithSump(input, 0);
+}
+
+/**
+ * The calculation, with the sump `deepenSumpFeet` deeper than the template
+ * or the lowest pipe makes it. Only the calculation itself asks for that,
+ * once: when the pipe fits under the top slab with no brick but under no 6"
+ * wall, it runs again with the floor lowered to the next 6" wall.
+ */
+function computeDrillSheetWithSump(
+  input: DrillSheetInput,
+  deepenSumpFeet: number,
+): DrillSheetResult {
   const warnings: string[] = [];
   const template = input.template;
   const diameter = input.diameter;
@@ -1366,6 +1467,8 @@ export function computeDrillSheet(input: DrillSheetInput): DrillSheetResult {
       lowInvertOpening.pipeSizeInches,
     );
   }
+
+  sumpFeet = round4(sumpFeet + deepenSumpFeet);
 
   const invertToTopFeet = computeInvertToTopFeet(
     input.rimElevation,
@@ -1469,8 +1572,11 @@ export function computeDrillSheet(input: DrillSheetInput): DrillSheetResult {
   // Set when the hole is inside the wall with less wall over it than the
   // template's minimum, because no taller wall fits under this rim.
   let shortCoverFeet: number | null = null;
-  // Set when no wall under this rim holds the highest opening.
+  // Set when nothing under this rim holds the highest pipe.
   let noWallFits = false;
+  // Set when holes with no boot are drilled lower than centered on their
+  // pipes, so they stay inside a wall that cannot go any higher.
+  let holesSlideUnderWall = false;
 
   if (
     floorElevation != null &&
@@ -1546,34 +1652,136 @@ export function computeDrillSheet(input: DrillSheetInput): DrillSheetResult {
             }
           }
         } else {
-          // No wall under this rim holds the hole. Show the tallest one
-          // that fits (all the brick given up), so the sheet and its
-          // elevations say how far off the structure is; a change made by
-          // hand counts from that wall too.
-          heights = computeHeights(false, tallestWallFeet(spaceFeet));
-          noWallFits = true;
+          // No 6" wall under this rim holds the hole where it is centered
+          // on its pipe. What decides whether the structure can be made is
+          // the pipe: a hole with no boot is drilled lower, the pipe at the
+          // top of it, and the sump goes deeper to reach the next 6" wall
+          // with no brick. Only a pipe (or a booted hole) higher than the
+          // bottom of the top slab with no brick cannot be made.
+          const tallestFeet = tallestWallFeet(spaceFeet);
+          const reach = highestReach(openings, floorElevation);
+          const slabBottomNoBrickFeet = round4(floorElevation + spaceFeet);
+          const reachFeet = reach?.feet ?? highestOpening;
+          if (
+            reachFeet <=
+            wallTopElevation(floorElevation, tallestFeet) + FEET_ROUNDING_SLACK
+          ) {
+            // The tallest wall that fits holds the pipe. A change made by
+            // hand counts from that wall.
+            heights = computeHeights(false, tallestFeet);
+            const wallTopFeet = wallTopElevation(
+              floorElevation,
+              heights.wallHeightFeet,
+            );
+            if (reachFeet <= wallTopFeet + FEET_ROUNDING_SLACK) {
+              holesSlideUnderWall = true;
+              if (tallestFeet > usualWallFeet) {
+                raisedForOpeningFeet = tallestFeet;
+              }
+            } else if (heights.shortByFeet === 0 && reach) {
+              // Only a wall lowered by hand gets here.
+              const name = reachName(reach.opening);
+              errorMessage = `Wall lowered ${-wallHeightAdjustInches}" by hand leaves ${name} (${feet2(reachFeet)}') above the top of the wall (${feet2(wallTopFeet)}'). Raise the wall.`;
+            }
+          } else if (
+            deepenSumpFeet === 0 &&
+            reachFeet <= slabBottomNoBrickFeet + FEET_ROUNDING_SLACK
+          ) {
+            // The pipe fits under the top slab with no brick, but not under
+            // the tallest 6" wall. Lower the floor to the next 6" wall: the
+            // sump takes what the brick cannot give.
+            const deeperWallFeet = round4(tallestFeet + SIX_INCHES_FEET);
+            const deepenFeet = round4(deeperWallFeet - spaceFeet);
+            // (Should a booted hole, drilled on a whole inch above the new
+            // floor, no longer fit, that run reports it.)
+            const deeper = computeDrillSheetWithSump(input, deepenFeet);
+            return {
+              ...deeper,
+              warnings: [
+                `Sump deepened ${formatInchesShort(deepenFeet)} to ${formatInchesShort(deeper.sumpFeet)}, so a ${deeperWallFeet.toFixed(2)}' wall with no brick holds the pipe under the top slab.`,
+                ...deeper.warnings,
+              ],
+            };
+          } else {
+            // Show the tallest wall that fits (the brick given up), so the
+            // sheet and its elevations say how far off the structure is; a
+            // change made by hand counts from that wall too.
+            heights = computeHeights(false, tallestFeet);
+            noWallFits = true;
+            if (heights.shortByFeet === 0) {
+              errorMessage = reach
+                ? pipeDoesNotFitError(reach, slabBottomNoBrickFeet)
+                : `Highest pipe opening top (${feet2(highestOpening)}') is above the bottom of the top slab with no brick (${feet2(slabBottomNoBrickFeet)}').`;
+            }
+          }
         }
         if (
           shortCoverFeet == null &&
+          !holesSlideUnderWall &&
+          errorMessage == null &&
           heights.shortByFeet === 0 &&
           !clearsOpening(heights.wallHeightFeet)
         ) {
+          // Only a wall lowered by hand gets here.
           const wallTopNoKey = wallTopElevation(
             floorElevation,
             heights.wallHeightFeet,
           );
-          if (holdFits) {
-            // Only a wall lowered by hand gets here.
-            errorMessage = `Highest pipe opening top (${highestOpening.toFixed(2)}') is too close to the top of the wall (${wallTopNoKey.toFixed(2)}'). Minimum clearance is ${template.openingToJointMinTopInches}".`;
-          } else {
-            // No wall that fits under this rim holds the hole.
-            errorMessage = openingDoesNotFitError({
-              highestOpening,
-              wallTopFeet: wallTopNoKey,
-              holdWallFeet,
-              spaceFeet,
-            });
-          }
+          errorMessage = `Highest pipe opening top (${highestOpening.toFixed(2)}') is too close to the top of the wall (${wallTopNoKey.toFixed(2)}'). Minimum clearance is ${template.openingToJointMinTopInches}".`;
+        }
+      }
+    }
+
+    if (holesSlideUnderWall && heights.shortByFeet === 0) {
+      // Drill each hole that would run out of the wall lower, its top at the
+      // top of the wall. A booted hole stays where it is; it is under the
+      // wall top already, and the wall over it may be short of the minimum.
+      const wallTopFeet = wallTopElevation(floorElevation, heights.wallHeightFeet);
+      let bootedTopFeet: number | null = null;
+      const placed: ComputedOpening[] = [];
+      for (const opening of openings) {
+        const span = drilledOpeningSpanFeet(opening, floorElevation);
+        if (span == null) {
+          placed.push(opening);
+          continue;
+        }
+        if (opening.hasBoot) {
+          bootedTopFeet = Math.max(bootedTopFeet ?? span.hi, span.hi);
+          placed.push(opening);
+          continue;
+        }
+        if (span.hi <= wallTopFeet + EPSILON) {
+          placed.push(opening);
+          continue;
+        }
+        const slid = slideOpeningUnderWall(
+          opening,
+          floorElevation,
+          heights.wallHeightFeet,
+        );
+        const holeInches =
+          opening.holeDiameterInches ?? opening.pipeSizeInches ?? 0;
+        if (slid == null || slid.bottomOfOpeningFeet == null) {
+          errorMessage ??= `The ${holeInches}" hole for pipe ${openingLabel(opening)} is taller than the ${heights.wallHeightFeet.toFixed(2)}' wall that fits under this rim. Raise the rim or lower the pipe.`;
+          placed.push(opening);
+          continue;
+        }
+        // Say the pipe is at the top of the hole only when it is (within
+        // the half inch a whole-inch drill mark can leave).
+        const pipeAtTop =
+          opening.topOfPipeFeet != null &&
+          slid.topOfOpeningFeet != null &&
+          slid.topOfOpeningFeet - opening.topOfPipeFeet < inchesToFeet(0.5);
+        warnings.push(
+          `The ${holeInches}" hole for pipe ${openingLabel(opening)} is drilled ${formatInchesShort(span.lo - slid.bottomOfOpeningFeet)} lower than centered on the pipe, so it stays inside the wall.${pipeAtTop ? " The pipe sits at the top of the hole." : ""}`,
+        );
+        placed.push(slid);
+      }
+      openings = placed;
+      if (bootedTopFeet != null) {
+        const bootCoverFeet = wallTopFeet - bootedTopFeet;
+        if (bootCoverFeet < minTopFt - EPSILON) {
+          shortCoverFeet = Math.max(bootCoverFeet, 0);
         }
       }
     }
@@ -1588,7 +1796,9 @@ export function computeDrillSheet(input: DrillSheetInput): DrillSheetResult {
 
   const brickBelowMinimum =
     heights.brickFeet < minBrickFeet - FEET_ROUNDING_SLACK;
-  if (raisedForOpeningFeet != null && wallHeightAdjustInches === 0) {
+  if (deepenSumpFeet > 0) {
+    // The note about the deeper sump already says the brick is gone.
+  } else if (raisedForOpeningFeet != null && wallHeightAdjustInches === 0) {
     // The usual wall is the tallest that keeps the minimum brick, so a wall
     // raised past it is always under the minimum: one note says both.
     warnings.push(

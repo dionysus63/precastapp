@@ -19,7 +19,7 @@ const NO_KEY_NOTE_Y = CIRCLE_TOP + 130 * (87.5 / 87);
 const APPROVED_BY_Y = 728;
 
 const CB1_ERROR =
-  "Will not work under this rim. The highest pipe opening tops out at 417.92', 5\" above the top of the wall (417.50'). It takes a 4.50' wall and the tallest that fits is 4.00' with no brick. Raise the rim 0.50' or lower the pipe.";
+  "Will not work under this rim. The top of pipe A (417.58') is 0.82\" above the bottom of the top slab with no brick (417.51'). Raise the rim 0.07' or lower the pipe.";
 
 async function templateWithRiserCircle(): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
