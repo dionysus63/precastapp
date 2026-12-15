@@ -222,6 +222,12 @@ export type OneOffRowResult = {
    * Never set together with `ready`.
    */
   estimate?: boolean;
+  /**
+   * The row calculated and the structure will not work as typed (the
+   * calculation's own error is the status), as opposed to a row still
+   * waiting for a value. Never set together with `ready` or `estimate`.
+   */
+  failed?: boolean;
   config: QuoteStructureConfig | RectQuoteStructureConfig | null;
   /**
    * The structure's price from the price list, the same number a quote line
@@ -978,6 +984,7 @@ export function computeCircularOneOffRow(
           : quoted.status,
         ready: false,
         estimate: priced,
+        failed: Boolean(quotedConfig?.errorMessage),
         config: quotedConfig,
         unitPrice: priced ? quoted.unitPrice : null,
       };
@@ -1002,6 +1009,7 @@ export function computeCircularOneOffRow(
     brickFeet: computed.drillSheetResult?.brickFeet ?? null,
     status: ready ? firstWarningOr(config, "Ready") : computed.status,
     ready,
+    failed: Boolean(config?.errorMessage),
     config,
     unitPrice: ready ? computed.unitPrice : null,
     circularSheet: computed.drillSheetResult ?? null,
@@ -1124,6 +1132,7 @@ export function computeRectOneOffRow(
         : quoted.status,
       ready: false,
       estimate: priced,
+      failed: Boolean(quotedConfig?.errorMessage),
       config: quotedConfig,
       unitPrice: priced ? quoted.unitPrice : null,
     };
@@ -1142,6 +1151,7 @@ export function computeRectOneOffRow(
     brickFeet: rectSheet?.brickFeet ?? null,
     status: ready ? firstWarningOr(config, "Ready") : computed.status,
     ready,
+    failed: Boolean(config?.errorMessage),
     config,
     unitPrice: ready ? computed.unitPrice : null,
     rectSheet,

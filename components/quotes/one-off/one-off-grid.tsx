@@ -1444,7 +1444,9 @@ export function OneOffGrid({
           ? statusText === DEPTH_QUOTE_STATUS
             ? "estimate"
             : "warn"
-          : "idle";
+          : result?.failed
+            ? "error"
+            : "idle";
     return {
       result,
       isDuplicate,
@@ -2259,7 +2261,13 @@ export function OneOffGrid({
                         ? "Priced from the depth and pipe count. Type the rim and inverts to make its drill sheet."
                         : statusText
                     }
-                    className={`${structureCellClass(rowIndex)} h-8 px-1 ${text}`}
+                    data-status-tone={tone}
+                    className={`${structureCellClass(
+                      rowIndex,
+                      // A structure that will not work stands out from the
+                      // rows still waiting for a value.
+                      tone === "error" ? "!bg-red-50" : "",
+                    )} h-8 px-1 ${text}`}
                   >
                     <span
                       className={`flex items-center overflow-hidden ${
@@ -2274,7 +2282,10 @@ export function OneOffGrid({
                           tone === "estimate" ? "tracking-tighter" : ""
                         }`}
                       >
-                        {statusText || "—"}
+                        {/* The whole reason never fits the 64px column: the
+                            cell says Error, the reason is the tooltip and
+                            prints on the previewed sheet. */}
+                        {tone === "error" ? "Error" : statusText || "—"}
                       </span>
                     </span>
                   </td>

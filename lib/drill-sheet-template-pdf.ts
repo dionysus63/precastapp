@@ -128,6 +128,20 @@ const ELEV_FONT_SIZE_PT = DIAGRAM_TEXT_FONT_SIZE_PT;
 const NO_KEY_NOTE_FONT_SIZE_PT = 14;
 /** Note sits high above the riser circle, level with the header block. */
 const NO_KEY_NOTE_ABOVE_CIRCLE_PT = 130;
+// The error box: a structure that will not work says so in red on its own
+// sheet, in the blank strip between "Approved By" and the no-key note.
+const ERROR_NOTE_COLOR = rgb(0.8, 0, 0);
+/** Bottom edge of the box, above the riser circle (clear of the no-key note). */
+const ERROR_NOTE_ABOVE_CIRCLE_PT =
+  NO_KEY_NOTE_ABOVE_CIRCLE_PT + NO_KEY_NOTE_FONT_SIZE_PT + 4;
+const ERROR_NOTE_WIDTH_PT = 290;
+/** Room up to the "Approved By" line; the text shrinks to stay under it. */
+const ERROR_NOTE_MAX_HEIGHT_PT = 62;
+const ERROR_NOTE_PADDING_PT = 6;
+const ERROR_NOTE_FONT_SIZE_PT = 8.5;
+const ERROR_NOTE_MIN_FONT_SIZE_PT = 6;
+const ERROR_NOTE_LINE_STEP = 1.22;
+const ERROR_NOTE_BORDER_PT = 1.25;
 /** AcroForm field names expected in uploaded drill sheet PDF templates. */
 export const DRILL_SHEET_TEMPLATE_FIELD_NAMES = [
   "contractor",
@@ -1065,6 +1079,98 @@ function drawNoKeyNote(
   });
 }
 
+/** Breaks text into lines no wider than `maxWidth` at this font size. */
+function wrapTextToWidth(
+  text: string,
+  font: PDFFont,
+  fontSize: number,
+  maxWidth: number,
+): string[] {
+  const lines: string[] = [];
+  let line = "";
+  for (const word of text.split(/\s+/).filter(Boolean)) {
+    const candidate = line ? `${line} ${word}` : word;
+    if (line && font.widthOfTextAtSize(candidate, fontSize) > maxWidth) {
+      lines.push(line);
+      line = word;
+    } else {
+      line = candidate;
+    }
+  }
+  if (line) {
+    lines.push(line);
+  }
+  return lines;
+}
+
+/**
+ * Red box with the calculation's error, so a sheet for a structure that
+ * will not work cannot be mistaken for a good one. It sits above the riser
+ * circle (the plan circle on a sheet with no riser circle), over the no-key
+ * note and under the "Approved By" line.
+ */
+function drawErrorNote(
+  riserCircle: PlanCircleLayout | null,
+  planCircle: PlanCircleLayout | null,
+  result: DrillSheetResult,
+  font: PDFFont,
+): void {
+  const layout = riserCircle ?? planCircle;
+  const message = result.errorMessage?.trim();
+  if (!layout || !message) {
+    return;
+  }
+
+  const { page } = layout;
+  const scale = layout.radius / REFERENCE_RADIUS_PT;
+  const padding = ERROR_NOTE_PADDING_PT * scale;
+  const pageWidth = page.getSize().width;
+  // Centered on the circle, pulled in where that would run off the page.
+  const width = Math.min(ERROR_NOTE_WIDTH_PT * scale, pageWidth - 2 * 24);
+  const x = Math.min(
+    Math.max(layout.center.x - width / 2, 24),
+    pageWidth - 24 - width,
+  );
+  const bottom =
+    layout.center.y + layout.radius + ERROR_NOTE_ABOVE_CIRCLE_PT * scale;
+  const text = toWinAnsiText(`ERROR: ${message}`);
+
+  // Shrink the text until the box stays under the "Approved By" line.
+  let fontSize = ERROR_NOTE_FONT_SIZE_PT * scale;
+  let lines = wrapTextToWidth(text, font, fontSize, width - 2 * padding);
+  const heightAt = (size: number, count: number) =>
+    count * size * ERROR_NOTE_LINE_STEP + 2 * padding;
+  while (
+    heightAt(fontSize, lines.length) > ERROR_NOTE_MAX_HEIGHT_PT * scale &&
+    fontSize > ERROR_NOTE_MIN_FONT_SIZE_PT * scale
+  ) {
+    fontSize -= 0.25 * scale;
+    lines = wrapTextToWidth(text, font, fontSize, width - 2 * padding);
+  }
+
+  const lineStep = fontSize * ERROR_NOTE_LINE_STEP;
+  const height = heightAt(fontSize, lines.length);
+  page.drawRectangle({
+    x,
+    y: bottom,
+    width,
+    height,
+    color: rgb(1, 1, 1),
+    borderColor: ERROR_NOTE_COLOR,
+    borderWidth: ERROR_NOTE_BORDER_PT * scale,
+  });
+  lines.forEach((line, index) => {
+    page.drawText(line, {
+      x: x + padding,
+      // Baseline of each line, the first one a cap height under the top.
+      y: bottom + height - padding - fontSize * 0.78 - index * lineStep,
+      size: fontSize,
+      font,
+      color: ERROR_NOTE_COLOR,
+    });
+  });
+}
+
 export async function fillDrillSheetTemplatePdf(
   bytes: Uint8Array,
   fieldMap: Record<string, string>,
@@ -1157,6 +1263,14 @@ export async function fillDrillSheetTemplatePdf(
       drawSectionStack(sectionStack, result, font);
     }
     drawNoKeyNote(riserCircle, planCircle, result, font);
+    if (result.errorMessage) {
+      drawErrorNote(
+        riserCircle,
+        planCircle,
+        result,
+        await doc.embedFont(StandardFonts.HelveticaBold),
+      );
+    }
   }
 
   if (scanCode) {
