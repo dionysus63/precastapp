@@ -149,7 +149,7 @@ body { font-family: Arial, Helvetica, sans-serif; color: #000; }
 .col:first-child { padding-right: 0.2in; }
 .col + .col { padding-left: 0.2in; border-left: 0.5pt solid #bbb; }
 .entry { height: ${inches(BOOK_ENTRY_HEIGHT)}; padding: 0 0 0.12in 0.15in; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; }
-.name { font-size: 13pt; font-weight: bold; line-height: 1.15; margin-bottom: 4pt; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.name { font-size: 13pt; font-weight: bold; line-height: 1.15; margin-bottom: 4pt; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .bars { display: block; flex: none; }
 .no-bars { height: 0.42in; flex: none; display: flex; align-items: center; padding: 0 6pt; border: 0.75pt dashed #666; font-size: 9pt; font-style: italic; }
 .meta { height: 0.2in; flex: none; display: flex; align-items: flex-end; gap: 0.25in; font-size: 10pt; white-space: nowrap; }

@@ -17,11 +17,13 @@ import type { BookChapter, BookEntry } from "@/lib/barcode-book/book";
 /** Height of a column of products. */
 export const BOOK_COLUMN_HEIGHT = 920;
 /**
- * Height of one product. The barcode is 0.42 in tall and sits at the same
- * place in every entry, so two barcodes are always 1.03 in apart, more than
- * the 0.7 in gap of test block C that Nick picked.
+ * Height of one product: seven fit a column (Nick, 2026-12-14; it was 145,
+ * six a column). The barcode is 0.42 in tall and sits at the same place in
+ * every entry, so two barcodes are always 0.89 in apart, still more than the
+ * 0.7 in gap of test block C that Nick picked. The description gets two
+ * lines above the barcode at this height, not three (`book-html.ts`).
  */
-export const BOOK_ENTRY_HEIGHT = 145;
+export const BOOK_ENTRY_HEIGHT = 131;
 export const BOOK_COLUMNS_PER_PAGE = 2;
 
 export type BookPage = {

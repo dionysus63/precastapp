@@ -185,12 +185,15 @@ describe("barcode book chapters", () => {
 });
 
 describe("barcode book pages", () => {
-  it("puts six products in a column and twelve on a page", () => {
-    const columns = layOutChapterColumns(chapterOf("A", 14));
-    expect(columns.map((column) => column.length)).toEqual([6, 6, 2]);
-    expect(6 * BOOK_ENTRY_HEIGHT).toBeLessThanOrEqual(BOOK_COLUMN_HEIGHT);
-    expect(7 * BOOK_ENTRY_HEIGHT).toBeGreaterThan(BOOK_COLUMN_HEIGHT);
-    const layout = layOutBook([chapterOf("A", 14)]);
+  it("puts seven products in a column and fourteen on a page", () => {
+    const columns = layOutChapterColumns(chapterOf("A", 16));
+    expect(columns.map((column) => column.length)).toEqual([7, 7, 2]);
+    expect(7 * BOOK_ENTRY_HEIGHT).toBeLessThanOrEqual(BOOK_COLUMN_HEIGHT);
+    expect(8 * BOOK_ENTRY_HEIGHT).toBeGreaterThan(BOOK_COLUMN_HEIGHT);
+    // Two barcodes (0.42 in tall) stay further apart than the 0.7 in gap the
+    // scanner test was happy with.
+    expect(BOOK_ENTRY_HEIGHT - 42).toBeGreaterThanOrEqual(70);
+    const layout = layOutBook([chapterOf("A", 16)]);
     expect(
       layout.pages.map((page) => [page.pageInChapter, page.pagesInChapter]),
     ).toEqual([
@@ -203,25 +206,25 @@ describe("barcode book pages", () => {
 
   it("starts a new page at a product ticked New page", () => {
     // Ticked in the left column: the right column of that page stays empty.
-    const early = layOutChapterColumns(chapterOf("A", 10, [3]));
-    expect(early.map((column) => column.length)).toEqual([3, 0, 6, 1]);
+    const early = layOutChapterColumns(chapterOf("A", 11, [3]));
+    expect(early.map((column) => column.length)).toEqual([3, 0, 7, 1]);
     expect(early[2][0].code).toBe("A-4");
     // Ticked in the right column: the next page starts at once.
-    const late = layOutChapterColumns(chapterOf("A", 10, [8]));
-    expect(late.map((column) => column.length)).toEqual([6, 2, 2]);
+    const late = layOutChapterColumns(chapterOf("A", 11, [9]));
+    expect(late.map((column) => column.length)).toEqual([7, 2, 2]);
     // Where a page starts anyway, the tick changes nothing.
     expect(
-      layOutChapterColumns(chapterOf("A", 14, [12])).map((column) => column.length),
-    ).toEqual([6, 6, 2]);
+      layOutChapterColumns(chapterOf("A", 16, [14])).map((column) => column.length),
+    ).toEqual([7, 7, 2]);
     // A chapter starts a page already, so a tick on its first product is idle.
     expect(
       layOutChapterColumns(chapterOf("A", 3, [0])).map((column) => column.length),
     ).toEqual([3]);
 
-    const layout = layOutBook([chapterOf("A", 10, [3])]);
+    const layout = layOutBook([chapterOf("A", 11, [3])]);
     expect(layout.chapters[0].pageCount).toBe(2);
     expect(layout.pages[0].columns.map((column) => column.length)).toEqual([3, 0]);
-    expect(layout.pages[1].columns.map((column) => column.length)).toEqual([6, 1]);
+    expect(layout.pages[1].columns.map((column) => column.length)).toEqual([7, 1]);
   });
 
   it("keeps every product, in order, whatever is ticked", () => {
@@ -234,7 +237,7 @@ describe("barcode book pages", () => {
 
   it("starts every chapter on its own page and numbers its pages on their own", () => {
     const layout = layOutBook([
-      chapterOf("A", 13),
+      chapterOf("A", 15),
       chapterOf("B", 1),
       chapterOf("C", 30),
     ]);
