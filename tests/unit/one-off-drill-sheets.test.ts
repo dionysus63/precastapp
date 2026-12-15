@@ -28,6 +28,7 @@ import {
   largestPipeCount,
   rowHasDepthEntry,
   rowQuotesByDepth,
+  rowMakesSheet,
 } from "@/lib/quotes/one-off-drill-sheets";
 import type { RectSheetFormValues } from "@/components/drill-sheets/rect-sheet-form";
 import type { DrillSheetFormValues } from "@/lib/drill-sheet-detail";
@@ -339,6 +340,47 @@ describe("one-off row calculation", () => {
     const ready = computeCircularOneOffRow(row, circularOptions);
     expect(ready.ready).toBe(true);
     expect(ready.failed).toBe(false);
+  });
+
+  it("lets a structure that will not work under its rim still get its drill sheet", () => {
+    // Nick, 2026-12-15: the sheet with the error on it goes to the
+    // contractor to review, so the error must not hold the sheet back.
+    const [row] = buildRowsFromSetup(filledSetup({ quantity: "1" }), 2);
+    expect(rowMakesSheet(computeCircularOneOffRow(row, circularOptions))).toBe(
+      false,
+    );
+
+    row.rimElevation = "100";
+    row.openings[0].invert = "98.4";
+    const failed = computeCircularOneOffRow(row, circularOptions);
+    expect(failed.status).toMatch(/^Will not work under this rim\./);
+    expect(failed.sheetWithError).toBe(true);
+    expect(rowMakesSheet(failed)).toBe(true);
+    // It is not ready for anything else: no price, not for a quote.
+    expect(failed.ready).toBe(false);
+    expect(failed.unitPrice ?? null).toBeNull();
+    // What the server needs to make the sheet is all there, error included.
+    const parsed = parseStructureConfigJson(
+      JSON.parse(JSON.stringify(failed.config)),
+    );
+    expect(parsed?.detailLevel).toBe("DRILL_SHEET");
+    expect(parsed?.openings?.length).toBe(1);
+    expect(parsed?.errorMessage).toBe(failed.status);
+
+    // Any other error still holds the sheet back: a wall raised by hand
+    // past what fits is a mistake to fix, not something to send out.
+    row.openings[0].invert = "92";
+    row.wallHeightAdjustInches = 12;
+    const tooTall = computeCircularOneOffRow(row, circularOptions);
+    expect(tooTall.failed).toBe(true);
+    expect(tooTall.status).toMatch(/by hand/);
+    expect(tooTall.sheetWithError).toBe(false);
+    expect(rowMakesSheet(tooTall)).toBe(false);
+
+    row.wallHeightAdjustInches = 0;
+    const ready = computeCircularOneOffRow(row, circularOptions);
+    expect(ready.sheetWithError).toBe(false);
+    expect(rowMakesSheet(ready)).toBe(true);
   });
 
   it("gives each inlet its own pipe type and size on the saved sheet", () => {

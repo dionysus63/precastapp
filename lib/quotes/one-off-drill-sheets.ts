@@ -228,6 +228,14 @@ export type OneOffRowResult = {
    * waiting for a value. Never set together with `ready` or `estimate`.
    */
   failed?: boolean;
+  /**
+   * A failed row whose drill sheet can be made all the same: the structure
+   * will not work under its rim, and the sheet says so in red, with the
+   * tallest wall and no brick, to send to the contractor to review (Nick,
+   * 2026-12-15). Only set together with `failed`. It is never ready: no
+   * price, and it does not go on a quote.
+   */
+  sheetWithError?: boolean;
   config: QuoteStructureConfig | RectQuoteStructureConfig | null;
   /**
    * The structure's price from the price list, the same number a quote line
@@ -1010,10 +1018,26 @@ export function computeCircularOneOffRow(
     status: ready ? firstWarningOr(config, "Ready") : computed.status,
     ready,
     failed: Boolean(config?.errorMessage),
+    sheetWithError:
+      config != null &&
+      config.detailLevel === "DRILL_SHEET" &&
+      Boolean(config.errorMessage) &&
+      computed.drillSheetResult?.doesNotFitUnderRim === true &&
+      computed.drillSheetResult.sections.length > 0,
     config,
     unitPrice: ready ? computed.unitPrice : null,
     circularSheet: computed.drillSheetResult ?? null,
   };
+}
+
+/**
+ * Whether the row's drill sheet can be made: it is ready, or it will not
+ * work under its rim and the sheet is made with that error on it.
+ */
+export function rowMakesSheet(
+  result: OneOffRowResult | null | undefined,
+): boolean {
+  return result?.ready === true || result?.sheetWithError === true;
 }
 
 export function computeRectOneOffRow(
