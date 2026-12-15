@@ -122,32 +122,55 @@ describe("wall raised into the brick for a pipe opening", () => {
     expect(result.warnings.join(" ")).toMatch(/Wall raised to 3\.00'/);
   });
 
-  it("still fails, and says by how much, when no brick is left to take", () => {
-    // Rim 29.50: 2.8234' under the casting even without the key. No wall
-    // holds the hole, so the sheet shows the tallest one that fits (2'-6",
-    // the brick under the minimum) and says how far off it is.
+  it("deepens the sump when the brick cannot give the next 6\" wall", () => {
+    // Rim 29.50: 2.8234' under the casting even without the key, so the
+    // tallest wall is 2'-6" and pipe B's top (28.21') is over it. The pipe
+    // is still under the bottom of the top slab with no brick (28.51'), so
+    // the floor goes 2.12" lower and the wall is 3'-0" with no brick
+    // (Nick, 2026-12-15). This was an error before.
     const result = sheet({ rimElevation: 29.5 });
-    expect(result.wallHeightFeet).toBe(2.5);
-    expect(result.brickFeet).toBeCloseTo(0.3234, 4);
-    expect(result.errorMessage).toBe(
-      "Will not work under this rim. The highest pipe opening tops out at 28.43', 3\" above the top of the wall (28.18'). It takes a 3.00' wall and the tallest that fits is 2.50' with 3.88\" of brick. Raise the rim 0.18' or lower the pipe.",
-    );
-    // The error says where the brick went; no second note about it.
-    expect(result.warnings).toEqual([]);
-    // The rim it names is the first one that works.
-    expect(sheet({ rimElevation: 29.68 }).errorMessage).toBeNull();
-    expect(sheet({ rimElevation: 29.67 }).errorMessage).not.toBeNull();
+    expect(result.wallHeightFeet).toBe(3);
+    expect(result.brickFeet).toBeLessThan(0.001);
+    expect(result.sumpFeet).toBeCloseTo(0.5933, 4);
+    expect(result.errorMessage).toBeNull();
+    // One note: it says the brick is gone, no second note about that.
+    expect(result.warnings).toEqual([
+      'Sump deepened 2.12" to 7.12", so a 3.00\' wall with no brick holds the pipe under the top slab.',
+    ]);
+    // The holes are measured from the new floor.
+    expect(result.openings[0].baseTopToOpeningBottomInches).toBe(2);
+    expect(result.openings[1].baseTopToOpeningBottomInches).toBe(21);
   });
 
-  it("says so when there is no brick at all", () => {
-    // Rim 29.1766: 2.5' under the casting, so the tallest wall is 2'-6"
-    // with no brick over it.
+  it("drills the hole lower when the deeper wall still cuts it", () => {
+    // Rim 29.21: the 3'-0" wall on the deeper sump tops out at 28.22',
+    // under the centered hole (28.42') but over the pipe (28.21'). The hole
+    // has no boot, so it is drilled 2" lower and stays inside the wall.
+    const result = sheet({ rimElevation: 29.21 });
+    expect(result.wallHeightFeet).toBe(3);
+    expect(result.errorMessage).toBeNull();
+    expect(result.openings[1].baseTopToOpeningBottomInches).toBe(22);
+    expect(result.openings[1].topOfOpeningFeet).toBeCloseTo(28.2167, 4);
+    expect(result.warnings).toEqual([
+      'Sump deepened 5.6" to 10.6", so a 3.00\' wall with no brick holds the pipe under the top slab.',
+      'The 14" hole for pipe B is drilled 2" lower than centered on the pipe, so it stays inside the wall. The pipe sits at the top of the hole.',
+    ]);
+  });
+
+  it("fails only when the pipe is over the top slab with no brick", () => {
+    // Rim 29.1766: 2.5' under the casting. Pipe B's own top is 0.3" over
+    // the bottom of the top slab, and no sump changes that.
     const result = sheet({ rimElevation: 29.1766 });
     expect(result.wallHeightFeet).toBe(2.5);
     expect(result.brickFeet).toBeLessThan(0.01);
-    expect(result.errorMessage).toMatch(
-      /3" above the top of the wall \(28\.18'\)\. It takes a 3\.00' wall and the tallest that fits is 2\.50' with no brick\. Raise the rim 0\.50' or lower the pipe\.$/,
+    expect(result.sumpFeet).toBeCloseTo(0.4167, 4);
+    expect(result.errorMessage).toBe(
+      "Will not work under this rim. The top of pipe B (28.21') is 0.3\" above the bottom of the top slab with no brick (28.18'). Raise the rim 0.03' or lower the pipe.",
     );
+    expect(result.warnings).toEqual([]);
+    // The rim it names is one that works.
+    expect(sheet({ rimElevation: 29.2066 }).errorMessage).toBeNull();
+    expect(sheet({ rimElevation: 29.19 }).errorMessage).not.toBeNull();
   });
 
   it("leaves a wall that already clears the hole as it was", () => {
@@ -265,15 +288,32 @@ describe("hole the brick cannot hold", () => {
     });
   }
 
-  it("names the brick on the sheet and how far short it falls", () => {
-    // The sheet shows the tallest wall that fits, 7'-0", not the usual
-    // 6'-6" with its 9" of brick (since 2026-12-15).
+  it("deepens the sump for a booted hole too", () => {
+    // The 7'-0" wall leaves B's hole 1" out of it, and the hole is under
+    // the bottom of the top slab with no brick (32.51'). The sump goes
+    // 2.84" deeper for a 7'-6" wall; a boot keeps the hole centered on the
+    // pipe, so it stays where it is, with 2" of wall over it.
     const result = greaseTrap();
-    expect(result.wallHeightFeet).toBe(7);
-    expect(result.brickFeet).toBeCloseTo(0.2633, 4);
+    expect(result.wallHeightFeet).toBe(7.5);
+    expect(result.brickFeet).toBeLessThan(0.001);
+    expect(result.sumpFeet).toBeCloseTo(5.2367, 4);
+    expect(result.errorMessage).toBeNull();
+    expect(result.warnings).toEqual([
+      'Sump deepened 2.84" to 62.84", so a 7.50\' wall with no brick holds the pipe under the top slab.',
+      'Only 2" of wall is over the highest pipe opening. The template asks for 3", and a taller wall does not fit under this rim.',
+    ]);
+  });
+
+  it("judges a booted hole by the top of the hole, not the pipe", () => {
+    // Rim 33.60: the bottom of the top slab with no brick is 32.26'. Pipe
+    // B's own top (32.21') is under it, but the boot keeps the 12" hole
+    // centered on the pipe, and the hole tops out at 32.33'.
+    const result = greaseTrap({ rimElevation: 33.6 });
+    expect(result.sumpFeet).toBe(5);
     expect(result.errorMessage).toBe(
-      "Will not work under this rim. The highest pipe opening tops out at 32.33', 1\" above the top of the wall (32.25'). It takes a 7.50' wall and the tallest that fits is 7.00' with 3.16\" of brick. Raise the rim 0.24' or lower the pipe.",
+      "Will not work under this rim. The top of the booted hole for pipe B (32.33') is 0.84\" above the bottom of the top slab with no brick (32.26'). Raise the rim 0.07' or lower the pipe.",
     );
+    expect(greaseTrap({ rimElevation: 33.67 }).errorMessage).toBeNull();
   });
 
   it("is Ready at the rim the message names", () => {
@@ -395,31 +435,82 @@ describe("a pipe no wall under the rim can hold", () => {
   }
 
   it("shows the tallest wall, with no brick, and the error", () => {
+    // What counts is the pipe, not the 34" hole around it (Nick,
+    // 2026-12-15): its top, 415.50 + 24.9" = 417.58', against the bottom of
+    // the top slab with no brick, 417.51'. It is 0.82" over, so no sump and
+    // no lower hole can make this one.
     const result = cb1();
     expect(result.openings[0].baseTopToOpeningBottomInches).toBe(19);
     expect(result.hasKey).toBe(false);
     expect(result.wallHeightFeet).toBe(4);
     expect(result.brickFeet).toBeLessThan(0.01);
+    expect(result.sumpFeet).toBe(2);
     expect(result.sections.map((s) => s.heightFeet)).toEqual([4]);
     expect(result.errorMessage).toBe(
-      "Will not work under this rim. The highest pipe opening tops out at 417.92', 5\" above the top of the wall (417.50'). It takes a 4.50' wall and the tallest that fits is 4.00' with no brick. Raise the rim 0.50' or lower the pipe.",
+      "Will not work under this rim. The top of pipe A (417.58') is 0.82\" above the bottom of the top slab with no brick (417.51'). Raise the rim 0.07' or lower the pipe.",
     );
     expect(result.warnings).toEqual([]);
   });
 
-  it("works once the rim is raised by what the error asks for", () => {
+  it("works at the rim the error names: deeper sump, pipe at the top of the hole", () => {
+    // Rim 418.57: the pipe is under the slab with no brick. The sump goes
+    // from 24" to 29.08" so the wall is 4'-6" with no brick, and the hole
+    // is drilled 4" lower than centered, the pipe at the very top of it.
+    const result = cb1({ rimElevation: 418.57 });
+    expect(result.errorMessage).toBeNull();
+    expect(result.wallHeightFeet).toBe(4.5);
+    expect(result.brickFeet).toBeLessThan(0.001);
+    expect(result.sumpFeet).toBeCloseTo(2.4233, 4);
+    expect(result.openings[0].baseTopToOpeningBottomInches).toBe(20);
+    expect(result.openings[0].topOfOpeningFeet).toBeCloseTo(417.5767, 4);
+    expect(result.openings[0].topOfPipeFeet).toBeCloseTo(417.575, 4);
+    expect(result.warnings).toEqual([
+      'Sump deepened 5.08" to 29.08", so a 4.50\' wall with no brick holds the pipe under the top slab.',
+      'The 34" hole for pipe A is drilled 4" lower than centered on the pipe, so it stays inside the wall. The pipe sits at the top of the hole.',
+    ]);
+    // One hundredth lower and the pipe is over the slab.
+    expect(cb1({ rimElevation: 418.56 }).errorMessage).toMatch(
+      /^Will not work under this rim\. The top of pipe A/,
+    );
+  });
+
+  it("only drills the hole lower when the tallest wall already holds the pipe", () => {
+    // A 23" sump and rim 418.78: 4.2034' for the wall. The 4'-0" wall tops
+    // out 0.1" over the pipe and 4" under the centered hole. No sump
+    // change: the hole drills @ +14" instead of +18".
+    const result = cb1({
+      rimElevation: 418.78,
+      template: { ...template, sumpMode: "FIXED", sumpFixedInches: 23 },
+    });
+    expect(result.errorMessage).toBeNull();
+    expect(result.wallHeightFeet).toBe(4);
+    expect(result.sumpFeet).toBeCloseTo(1.9167, 4);
+    expect(result.openings[0].baseTopToOpeningBottomInches).toBe(14);
+    expect(result.warnings).toEqual([
+      'The 34" hole for pipe A is drilled 4" lower than centered on the pipe, so it stays inside the wall. The pipe sits at the top of the hole.',
+      'Wall raised to 4.00\' so the highest pipe opening stays inside the wall. Brick (2.44") is below the 4" minimum.',
+    ]);
+  });
+
+  it("leaves the hole centered and the sump alone when a taller wall fits", () => {
     const result = cb1({ rimElevation: 419 });
     expect(result.wallHeightFeet).toBe(4.5);
+    expect(result.sumpFeet).toBe(2);
+    expect(result.openings[0].baseTopToOpeningBottomInches).toBe(19);
     expect(result.errorMessage).toBeNull();
   });
 
   it("counts a change made by hand from the wall it shows", () => {
-    const lowered = cb1({ wallHeightAdjustInches: -6 });
-    expect(lowered.wallHeightFeet).toBe(3.5);
-    expect(lowered.errorMessage).toMatch(
-      /11" above the top of the wall \(417\.00'\)/,
+    const lowered = cb1({ rimElevation: 418.57, wallHeightAdjustInches: -6 });
+    expect(lowered.wallHeightFeet).toBe(4);
+    expect(lowered.errorMessage).toBe(
+      "Wall lowered 6\" by hand leaves the top of pipe A (417.58') above the top of the wall (417.08'). Raise the wall.",
     );
-    const raised = cb1({ wallHeightAdjustInches: 6 });
+    const raised = cb1({ rimElevation: 418.57, wallHeightAdjustInches: 6 });
     expect(raised.errorMessage).toMatch(/Wall raised 6" by hand is .* too tall/);
+    // Nothing by hand saves a pipe that is over the slab.
+    expect(cb1({ wallHeightAdjustInches: -6 }).errorMessage).toMatch(
+      /^Will not work under this rim\./,
+    );
   });
 });
