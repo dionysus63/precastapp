@@ -1,20 +1,23 @@
 import "server-only";
 
 import { listStockProductsForTicket } from "@/app/delivery-tickets/actions";
+import type { PrismaClient } from "@/app/generated/prisma/client";
 import {
   buildBookChapters,
   productsOutsideBook,
   type BookChapter,
+  type BookGroupInput,
   type BookProductInput,
 } from "@/lib/barcode-book/book";
 import { getAppSettings } from "@/lib/app-settings";
 import { getDefaultPriceList } from "@/lib/price-list-service";
 import { withDatabaseRetry } from "@/lib/prisma";
-import { loadProductGroupSnapshots } from "@/lib/product-groups/product-groups-data";
 
 export type BarcodeBookData = {
   companyName: string;
   priceListName: string | null;
+  /** Every group and sub-group, as loaded (`loadBookGroups`). */
+  groups: BookGroupInput[];
   /** Every group that has products, in saved order. */
   chapters: BookChapter[];
   /** Products that can go on a ticket but are in no group. */
@@ -22,15 +25,43 @@ export type BarcodeBookData = {
 };
 
 /**
+ * Every product group in saved order (sort number, then name) with its
+ * products in group order and what the book keeps about each: its place in
+ * the chapter and whether it starts a new page.
+ */
+export async function loadBookGroups(
+  client: PrismaClient,
+): Promise<BookGroupInput[]> {
+  return client.productGroup.findMany({
+    orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+    select: {
+      id: true,
+      name: true,
+      parentId: true,
+      members: {
+        orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+        select: {
+          id: true,
+          productId: true,
+          bookSortOrder: true,
+          bookPageBreak: true,
+        },
+      },
+    },
+  });
+}
+
+/**
  * Everything the barcode book prints, read fresh: the groups as set on
- * Settings → Product Groups and the products a walk-in ticket can take, with
+ * Settings → Product Groups, each chapter in the order set on the Arrange
+ * tab, and the products a walk-in ticket can take, with
  * their list price on the default price list (Nick, 2026-12-12: the book
  * shows the list price). Needs the same permission as the walk-in ticket.
  */
 export async function loadBarcodeBookData(): Promise<BarcodeBookData> {
   const [ticketProducts, groups, priceList, settings] = await Promise.all([
     listStockProductsForTicket(),
-    withDatabaseRetry((client) => loadProductGroupSnapshots(client)),
+    withDatabaseRetry(loadBookGroups),
     withDatabaseRetry((client) => getDefaultPriceList(client)),
     getAppSettings(),
   ]);
@@ -44,6 +75,7 @@ export async function loadBarcodeBookData(): Promise<BarcodeBookData> {
   return {
     companyName: settings.companyName,
     priceListName: priceList?.name ?? null,
+    groups,
     chapters: buildBookChapters(groups, products),
     outsideBook: productsOutsideBook(groups, products),
   };

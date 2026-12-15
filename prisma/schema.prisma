@@ -195,6 +195,13 @@ model ProductGroupMember {
   productId String
   /// Display order inside the group — drives the walk-in picker's ordering.
   sortOrder Int      @default(0)
+  /// Place in its chapter of the walk-in barcode book, set on Walk-Ins →
+  /// Barcode Book → Arrange. Null until the chapter is arranged there (the
+  /// book then follows the group order) and for a product added afterwards,
+  /// which prints after the arranged ones.
+  bookSortOrder Int?
+  /// The barcode book starts a new page at this product.
+  bookPageBreak Boolean @default(false)
   createdAt DateTime @default(now())
 
   group   ProductGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)

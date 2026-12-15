@@ -27,11 +27,18 @@ export type PrintedEntry = {
   unit: string;
   listPrice: number | null;
   hasBarcode: boolean;
+  /** Ticked "New page" on the Arrange tab. Absent in older printings. */
+  newPage?: boolean;
 };
 
 export type PrintedChapterContent = {
   kind: "chapter";
   pageCount: number;
+  /**
+   * The products in print order. Since sub-group headings left the book
+   * (2026-12-14) a chapter is kept as one section with no title; a printing
+   * from before that holds one section per sub-group, each with its title.
+   */
   sections: { title: string | null; entries: PrintedEntry[] }[];
 };
 
@@ -50,17 +57,21 @@ export function printedChapterContent(
   return {
     kind: "chapter",
     pageCount,
-    sections: chapter.sections.map((section) => ({
-      title: section.title,
-      entries: section.entries.map((entry) => ({
-        productId: entry.productId,
-        code: entry.code,
-        name: entry.name,
-        unit: entry.unit,
-        listPrice: entry.listPrice,
-        hasBarcode: entry.problem == null,
-      })),
-    })),
+    sections: [
+      {
+        title: null,
+        entries: chapter.entries.map((entry, index) => ({
+          productId: entry.productId,
+          code: entry.code,
+          name: entry.name,
+          unit: entry.unit,
+          listPrice: entry.listPrice,
+          hasBarcode: entry.problem == null,
+          // A chapter's first product starts its first page anyway.
+          ...(entry.newPage && index > 0 ? { newPage: true } : {}),
+        })),
+      },
+    ],
   };
 }
 
@@ -92,18 +103,26 @@ const priceLabel = (price: number | null) =>
 const sameMoney = (a: number | null, b: number | null) =>
   a == null || b == null ? a === b : Math.abs(a - b) < 0.005;
 
-function entriesBySection(content: PrintedChapterContent) {
-  const byId = new Map<string, { entry: PrintedEntry; section: string | null }>();
+function entriesById(content: PrintedChapterContent) {
+  const byId = new Map<string, PrintedEntry>();
   for (const section of content.sections) {
     for (const entry of section.entries) {
       // A product listed twice in one chapter is compared at its first place.
       if (!byId.has(entry.productId)) {
-        byId.set(entry.productId, { entry, section: section.title });
+        byId.set(entry.productId, entry);
       }
     }
   }
   return byId;
 }
+
+/** The products ticked "New page", in print order. */
+const pageBreaksOf = (content: PrintedChapterContent) =>
+  content.sections
+    .flatMap((section) => section.entries)
+    .filter((entry) => entry.newPage)
+    .map((entry) => entry.productId)
+    .join("\n");
 
 /**
  * What is different in a chapter since it was printed, one plain sentence
@@ -114,77 +133,66 @@ export function chapterChangesSincePrint(
   printed: PrintedChapterContent,
   current: PrintedChapterContent,
 ): string[] {
-  const before = entriesBySection(printed);
-  const after = entriesBySection(current);
+  const before = entriesById(printed);
+  const after = entriesById(current);
   const codes: string[] = [];
   const added: string[] = [];
   const removed: string[] = [];
   const details: string[] = [];
-  let movedSection = false;
 
   for (const [productId, now] of after) {
     const was = before.get(productId);
     if (!was) {
-      added.push(`Added: ${now.entry.name} (${now.entry.code})`);
+      added.push(`Added: ${now.name} (${now.code})`);
       continue;
     }
-    const name = now.entry.name;
-    if (was.entry.code !== now.entry.code) {
+    const name = now.name;
+    if (was.code !== now.code) {
       codes.push(
-        `Code changed, so the barcode did too: ${name} was ${was.entry.code}, now ${now.entry.code}`,
+        `Code changed, so the barcode did too: ${name} was ${was.code}, now ${now.code}`,
       );
-    } else if (was.entry.hasBarcode !== now.entry.hasBarcode) {
+    } else if (was.hasBarcode !== now.hasBarcode) {
       codes.push(
-        now.entry.hasBarcode
-          ? `Now has a barcode: ${name} (${now.entry.code})`
-          : `No longer has a barcode: ${name} (${now.entry.code})`,
+        now.hasBarcode
+          ? `Now has a barcode: ${name} (${now.code})`
+          : `No longer has a barcode: ${name} (${now.code})`,
       );
     }
-    if (was.entry.name !== now.entry.name) {
+    if (was.name !== now.name) {
       details.push(
-        `Description changed: was "${was.entry.name}", now "${now.entry.name}"`,
+        `Description changed: was "${was.name}", now "${now.name}"`,
       );
     }
-    if (!sameMoney(was.entry.listPrice, now.entry.listPrice)) {
+    if (!sameMoney(was.listPrice, now.listPrice)) {
       details.push(
-        `Price changed: ${name} was ${priceLabel(was.entry.listPrice)}, now ${priceLabel(now.entry.listPrice)}`,
+        `Price changed: ${name} was ${priceLabel(was.listPrice)}, now ${priceLabel(now.listPrice)}`,
       );
     }
-    if (was.entry.unit !== now.entry.unit) {
-      details.push(
-        `Unit changed: ${name} was ${was.entry.unit}, now ${now.entry.unit}`,
-      );
-    }
-    if (was.section !== now.section) {
-      movedSection = true;
+    if (was.unit !== now.unit) {
+      details.push(`Unit changed: ${name} was ${was.unit}, now ${now.unit}`);
     }
   }
   for (const [productId, was] of before) {
     if (!after.has(productId)) {
-      removed.push(`Removed: ${was.entry.name} (${was.entry.code})`);
+      removed.push(`Removed: ${was.name} (${was.code})`);
     }
   }
 
   const changes = [...codes, ...added, ...removed, ...details];
 
-  const titles = (content: PrintedChapterContent) =>
-    content.sections.map((section) => section.title ?? "");
-  const headingsChanged =
-    titles(printed).join("\n") !== titles(current).join("\n");
-  if (headingsChanged) {
-    changes.push("The sub-group headings changed");
-  } else if (movedSection) {
-    changes.push("Products moved between sub-groups");
+  // Printed before sub-group headings left the book, with one on its pages.
+  if (printed.sections.some((section) => section.title != null)) {
+    changes.push("Sub-group headings are no longer printed");
   }
 
   const kept = (ids: Iterable<string>, other: Map<string, unknown>) =>
     [...ids].filter((id) => other.has(id)).join("\n");
-  if (
-    !headingsChanged &&
-    !movedSection &&
-    kept(before.keys(), after) !== kept(after.keys(), before)
-  ) {
+  if (kept(before.keys(), after) !== kept(after.keys(), before)) {
     changes.push("The order of the products changed");
+  }
+
+  if (pageBreaksOf(printed) !== pageBreaksOf(current)) {
+    changes.push("The page breaks changed");
   }
 
   if (changes.length > 0 && printed.pageCount !== current.pageCount) {

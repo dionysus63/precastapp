@@ -2,11 +2,12 @@
  * Puts the barcode book's chapters on pages.
  *
  * A page has two columns, filled down the left one first (Nick, 2026-12-12).
- * Every entry is the same height and so is every heading, so where things
- * land is known before anything is drawn. A chapter always starts on a page
- * of its own and numbers its own pages ("Drain Rings, page 1 of 2"), so a
- * chapter that changes or grows can be reprinted without touching the
- * chapters after it.
+ * Every entry is the same height, so where things land is known before
+ * anything is drawn. A chapter always starts on a page of its own and
+ * numbers its own pages ("Drain Rings, page 1 of 2"), so a chapter that
+ * changes or grows can be reprinted without touching the chapters after it.
+ * Inside a chapter a product ticked "New page" on the Arrange tab starts the
+ * next page, whatever room the page before it had left.
  *
  * Heights are in hundredths of an inch to keep the sums exact.
  */
@@ -21,13 +22,7 @@ export const BOOK_COLUMN_HEIGHT = 920;
  * the 0.7 in gap of test block C that Nick picked.
  */
 export const BOOK_ENTRY_HEIGHT = 145;
-/** Height of a sub-group heading. */
-export const BOOK_HEADING_HEIGHT = 40;
 export const BOOK_COLUMNS_PER_PAGE = 2;
-
-export type BookColumnItem =
-  | { kind: "heading"; title: string; continued: boolean }
-  | { kind: "entry"; entry: BookEntry };
 
 export type BookPage = {
   groupId: string;
@@ -35,7 +30,8 @@ export type BookPage = {
   /** 1 for the chapter's first page. */
   pageInChapter: number;
   pagesInChapter: number;
-  columns: BookColumnItem[][];
+  /** Left column, then right; the right one can be empty. */
+  columns: BookEntry[][];
 };
 
 export type BookChapterPages = {
@@ -53,10 +49,17 @@ export type BookLayout = {
   pageCount: number;
 };
 
-/** One chapter as columns, each holding what fits in its height. */
-export function layOutChapterColumns(chapter: BookChapter): BookColumnItem[][] {
-  const columns: BookColumnItem[][] = [];
-  let column: BookColumnItem[] = [];
+/**
+ * One chapter's entries as columns, each holding what fits in its height.
+ * An entry with `newPage` goes to the top of the next page's left column,
+ * which can leave the right column of the page before it empty. Generic so
+ * the Arrange tab can lay out its rows the same way the PDF does.
+ */
+export function layOutColumns<T extends { newPage: boolean }>(
+  entries: readonly T[],
+): T[][] {
+  const columns: T[][] = [];
+  let column: T[] = [];
   let used = 0;
 
   const nextColumn = () => {
@@ -64,37 +67,34 @@ export function layOutChapterColumns(chapter: BookChapter): BookColumnItem[][] {
     column = [];
     used = 0;
   };
-  const addHeading = (title: string, continued: boolean) => {
-    column.push({ kind: "heading", title, continued });
-    used += BOOK_HEADING_HEIGHT;
-  };
 
-  for (const section of chapter.sections) {
-    if (section.title != null) {
-      // A heading never sits alone at the foot of a column.
-      if (
-        used > 0 &&
-        used + BOOK_HEADING_HEIGHT + BOOK_ENTRY_HEIGHT > BOOK_COLUMN_HEIGHT
-      ) {
+  entries.forEach((entry, index) => {
+    if (entry.newPage && index > 0) {
+      if (column.length > 0) {
         nextColumn();
       }
-      addHeading(section.title, false);
-    }
-    for (const entry of section.entries) {
-      if (used + BOOK_ENTRY_HEIGHT > BOOK_COLUMN_HEIGHT) {
-        nextColumn();
-        if (section.title != null) {
-          addHeading(section.title, true);
-        }
+      if (columns.length % BOOK_COLUMNS_PER_PAGE !== 0) {
+        columns.push([]);
       }
-      column.push({ kind: "entry", entry });
-      used += BOOK_ENTRY_HEIGHT;
+    } else if (used + BOOK_ENTRY_HEIGHT > BOOK_COLUMN_HEIGHT) {
+      nextColumn();
     }
-  }
+    column.push(entry);
+    used += BOOK_ENTRY_HEIGHT;
+  });
   if (column.length > 0) {
     columns.push(column);
   }
   return columns;
+}
+
+/** How many pages that many columns take. */
+export const pagesForColumns = (columnCount: number) =>
+  Math.max(1, Math.ceil(columnCount / BOOK_COLUMNS_PER_PAGE));
+
+/** One chapter as columns. */
+export function layOutChapterColumns(chapter: BookChapter): BookEntry[][] {
+  return layOutColumns(chapter.entries);
 }
 
 /** The whole book: every chapter's pages, in chapter order. */
@@ -104,7 +104,7 @@ export function layOutBook(chapters: readonly BookChapter[]): BookLayout {
 
   for (const chapter of chapters) {
     const columns = layOutChapterColumns(chapter);
-    const pagesInChapter = Math.ceil(columns.length / BOOK_COLUMNS_PER_PAGE);
+    const pagesInChapter = pagesForColumns(columns.length);
     for (let page = 0; page < pagesInChapter; page += 1) {
       pages.push({
         groupId: chapter.groupId,

@@ -6,11 +6,11 @@
  * price under it, striped barcodes with 13 mil bars.
  *
  * Every size here is fixed, and `book-layout.ts` counts on it: change an
- * entry's or a heading's height in both places.
+ * entry's height in both places. Sub-groups get no heading (Nick,
+ * 2026-12-14): a chapter's products run on in the order set for the book.
  */
 
 import {
-  CODE128_QUIET_ZONE_MODULES,
   code128ModuleCount,
   code128SvgPath,
   encodeCode128,
@@ -24,8 +24,6 @@ import {
 import {
   BOOK_COLUMN_HEIGHT,
   BOOK_ENTRY_HEIGHT,
-  BOOK_HEADING_HEIGHT,
-  type BookColumnItem,
   type BookLayout,
   type BookPage,
 } from "@/lib/barcode-book/book-layout";
@@ -85,13 +83,6 @@ function entryHtml(entry: BookEntry): string {
   return `<div class="entry"><div class="name">${escapeHtml(entry.name || entry.code)}</div>${bars}<div class="meta"><span class="code">${escapeHtml(entry.code)}</span>${price}</div></div>`;
 }
 
-function columnItemHtml(item: BookColumnItem): string {
-  if (item.kind === "heading") {
-    return `<div class="heading">${escapeHtml(item.title)}${item.continued ? ' <span class="continued">continued</span>' : ""}</div>`;
-  }
-  return entryHtml(item.entry);
-}
-
 function footerHtml(input: BarcodeBookHtmlInput, left: string): string {
   const prices = input.priceListName
     ? `List prices from ${input.priceListName}. `
@@ -103,7 +94,7 @@ function chapterPageHtml(input: BarcodeBookHtmlInput, page: BookPage): string {
   const columns = [0, 1]
     .map(
       (index) =>
-        `<div class="col">${(page.columns[index] ?? []).map(columnItemHtml).join("")}</div>`,
+        `<div class="col">${(page.columns[index] ?? []).map(entryHtml).join("")}</div>`,
     )
     .join("");
   return `<section class="page"><div class="head"><span class="chapter">${escapeHtml(page.chapterName)}</span><span class="book">${escapeHtml(BOOK_TITLE)}</span></div><div class="cols">${columns}</div>${footerHtml(
@@ -144,8 +135,6 @@ function coverPageHtml(input: BarcodeBookHtmlInput): string {
 </div>${footerHtml(input, "Inside cover")}</section>`;
 }
 
-const quietZoneIn = (CODE128_QUIET_ZONE_MODULES * BOOK_BAR_WIDTH_IN).toFixed(2);
-
 const STYLES = `
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
@@ -159,8 +148,6 @@ body { font-family: Arial, Helvetica, sans-serif; color: #000; }
 .col { width: 3.75in; height: ${inches(BOOK_COLUMN_HEIGHT)}; overflow: hidden; }
 .col:first-child { padding-right: 0.2in; }
 .col + .col { padding-left: 0.2in; border-left: 0.5pt solid #bbb; }
-.heading { height: ${inches(BOOK_HEADING_HEIGHT)}; display: flex; align-items: flex-end; gap: 6pt; padding: 0 0 2pt ${quietZoneIn}in; font-size: 12pt; font-weight: bold; border-bottom: 0.75pt solid #000; white-space: nowrap; overflow: hidden; }
-.continued { font-size: 9pt; font-weight: normal; color: #444; }
 .entry { height: ${inches(BOOK_ENTRY_HEIGHT)}; padding: 0 0 0.12in 0.15in; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; }
 .name { font-size: 13pt; font-weight: bold; line-height: 1.15; margin-bottom: 4pt; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .bars { display: block; flex: none; }
