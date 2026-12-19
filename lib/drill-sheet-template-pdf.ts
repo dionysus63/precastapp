@@ -33,7 +33,6 @@ import {
   CALLOUT_ABOVE_TIP_GAP_PT,
   CALLOUT_FONT_SIZE_PT,
   CALLOUT_MASK_PADDING_PT,
-  CALLOUT_RADIAL_OUTSIDE_PT,
   GLYPH_HALF_WIDTH_PT,
   GLYPH_INNER_OFFSET_PT,
   GLYPH_OUTER_OFFSET_PT,
@@ -44,6 +43,7 @@ import {
   type PenetrationLabelPlacement,
   badgeSideTangentUnit,
   calloutLineHeight,
+  calloutRadialOutsidePt,
   layoutPenetrationLabels,
   outwardRadialUnit,
 } from "@/lib/drill-sheet-label-layout";
@@ -56,6 +56,7 @@ import {
 import {
   type ComputedOpening,
   type DrillSheetResult,
+  drilledOpeningSpanFeet,
   formatBootCell,
   formatFeetInches,
   formatPipeDescription,
@@ -112,6 +113,10 @@ const STACK_TICK_HALF_PT = 2.45;
 const STACK_EXT_HALF_PT = 4.3;
 const STACK_EXT_WALL_GAP_PT = 3.5;
 const STACK_LABEL_GAP_PT = 4.3;
+// "RISER 2" box left of a riser's height label (structures with 2+ risers).
+const STACK_RISER_BOX_GAP_PT = 4;
+const STACK_RISER_BOX_PAD_X_PT = 2.5;
+const STACK_RISER_BOX_PAD_Y_PT = 2.2;
 /** Drawn top-slab band height in the static artwork (shell top - cavity top). */
 const STACK_SLAB_BAND_PT = 17.6;
 // Fallback rail-tick offsets above the cavity top when elevation marker fields
@@ -624,6 +629,10 @@ function getCalloutLines(opening: ComputedOpening): string[] {
       rise <= 0 ? "@ Bottom" : `@ +${formatCalloutInches(rise)}"`,
     );
   }
+  // With more than one riser, say which one the hole is drilled in.
+  if (opening.containingRiserNumber != null) {
+    lines.push(`RISER ${opening.containingRiserNumber}`);
+  }
   return lines;
 }
 
@@ -650,7 +659,17 @@ function drawPenetrationCallout(
   const fontSize = CALLOUT_FONT_SIZE_PT * scale;
   const lineHeight = calloutLineHeight(fontSize, scale);
 
-  const anchorRadial = radius + CALLOUT_RADIAL_OUTSIDE_PT * scale;
+  // Reference-size widths, the same the label layout judged overlaps with.
+  const outsidePt = calloutRadialOutsidePt(
+    {
+      angleDegrees: angleDeg,
+      calloutLineWidthsPt: lines.map((line) =>
+        font.widthOfTextAtSize(line, CALLOUT_FONT_SIZE_PT),
+      ),
+    },
+    placement,
+  );
+  const anchorRadial = radius + outsidePt * scale;
   const tangentOffset =
     placement.calloutTangentOffsetPt * scale * placement.calloutSide;
   const blockCenter = {
@@ -995,6 +1014,8 @@ function drawSectionStack(
     });
   }
 
+  const riserCount = sections.filter((s) => s.role === "RISER").length;
+  let riserNumber = 0;
   let cumulativeFeet = 0;
   for (let i = 0; i < sections.length; i += 1) {
     const section = sections[i];
@@ -1008,13 +1029,50 @@ function drawSectionStack(
     const label = formatFeetInches(section.heightFeet);
     const fontSize = DIAGRAM_TEXT_FONT_SIZE_PT * scale;
     const labelWidth = font.widthOfTextAtSize(label, fontSize);
+    const labelX = railLeftX - STACK_LABEL_GAP_PT * scale - labelWidth;
+    const labelMidY = (bandLo + bandHi) / 2;
     page.drawText(label, {
-      x: railLeftX - STACK_LABEL_GAP_PT * scale - labelWidth,
-      y: (bandLo + bandHi) / 2 - fontSize * HALF_CAP_HEIGHT_RATIO,
+      x: labelX,
+      y: labelMidY - fontSize * HALF_CAP_HEIGHT_RATIO,
       size: fontSize,
       font,
       color: black,
     });
+
+    // With more than one riser each is numbered from the bottom, in a box
+    // left of its height: the number a hole's callout names on the riser
+    // circle. The box keeps the number apart from the height beside it.
+    if (section.role === "RISER") {
+      riserNumber += 1;
+      if (riserCount > 1) {
+        const name = `RISER ${riserNumber}`;
+        const nameWidth = font.widthOfTextAtSize(name, fontSize);
+        const padX = STACK_RISER_BOX_PAD_X_PT * scale;
+        const boxHeight = Math.min(
+          fontSize * 2 * HALF_CAP_HEIGHT_RATIO +
+            2 * STACK_RISER_BOX_PAD_Y_PT * scale,
+          // Short risers on a tall structure: boxes must not run together.
+          bandHi - bandLo - thickness,
+        );
+        const boxRight = labelX - STACK_RISER_BOX_GAP_PT * scale;
+        const boxLeft = boxRight - nameWidth - 2 * padX;
+        page.drawRectangle({
+          x: boxLeft,
+          y: labelMidY - boxHeight / 2,
+          width: boxRight - boxLeft,
+          height: boxHeight,
+          borderWidth: thickness,
+          borderColor: black,
+        });
+        page.drawText(name, {
+          x: boxLeft + padX,
+          y: labelMidY - fontSize * HALF_CAP_HEIGHT_RATIO,
+          size: fontSize,
+          font,
+          color: black,
+        });
+      }
+    }
 
     if (isTop) {
       // Bottom of the top slab (left off the template artwork): keyed slab
@@ -1030,6 +1088,97 @@ function drawSectionStack(
       slashTick(bandHi);
       drawJointElevation(bandHi, cumulativeFeet);
     }
+  }
+}
+
+/**
+ * The holes in the cross-section, each a circle to scale at the height it
+ * is drilled, with its letter: which riser a hole belongs to shows at a
+ * glance. Only on a structure with a hole in a riser; with every hole in
+ * the base the base circle already says it all. The side view has no
+ * angles, so the holes are spread across the cavity in letter order.
+ */
+function drawSectionStackHoles(
+  marker: MarkerRect,
+  result: DrillSheetResult,
+  openings: ComputedOpening[],
+  font: PDFFont,
+): void {
+  if (!openings.some((opening) => opening.containingSectionRole === "RISER")) {
+    return;
+  }
+  const floorElevation =
+    getStructureElevations(result).find((entry) => entry.key === "floor")
+      ?.elevation ?? null;
+  if (
+    floorElevation == null ||
+    result.sections.length === 0 ||
+    result.wallHeightFeet <= 0
+  ) {
+    return;
+  }
+
+  // The same vertical scale as drawSectionStack.
+  const scale = marker.width / STACK_REF_CAVITY_WIDTH_PT;
+  const topKeyed =
+    result.sections[result.sections.length - 1]?.hasTopKey ?? false;
+  const topJointY =
+    marker.y + marker.height - (topKeyed ? STACK_SEAM_RISE_PT * scale : 0);
+  const feetToPt = (topJointY - marker.y) / result.wallHeightFeet;
+
+  const holes: { label: string; lo: number; hi: number }[] = [];
+  openings.forEach((opening, index) => {
+    const span = drilledOpeningSpanFeet(opening, floorElevation);
+    if (span != null && span.hi > span.lo) {
+      holes.push({
+        label: opening.label?.trim() || String.fromCharCode(65 + index),
+        lo: span.lo,
+        hi: span.hi,
+      });
+    }
+  });
+
+  const black = rgb(0, 0, 0);
+  const placed = holes.map((hole, index) => {
+    const radius = ((hole.hi - hole.lo) / 2) * feetToPt;
+    // Evenly across the cavity, and never out through a wall.
+    const slotX = marker.x + ((index + 0.5) * marker.width) / holes.length;
+    const x =
+      radius * 2 >= marker.width
+        ? marker.x + marker.width / 2
+        : Math.min(
+            Math.max(slotX, marker.x + radius),
+            marker.x + marker.width - radius,
+          );
+    const y = marker.y + ((hole.lo + hole.hi) / 2 - floorElevation) * feetToPt;
+    return { ...hole, x, y, radius };
+  });
+
+  // Every circle first, then the letters, so a big hole never hides the
+  // letter of the one next to it.
+  for (const hole of placed) {
+    marker.page.drawCircle({
+      x: hole.x,
+      y: hole.y,
+      size: hole.radius,
+      borderWidth: STACK_LINE_WIDTH_PT * scale,
+      borderColor: black,
+      color: rgb(1, 1, 1),
+    });
+  }
+  for (const hole of placed) {
+    const fontSize = Math.min(
+      DIAGRAM_TEXT_FONT_SIZE_PT * scale,
+      hole.radius * 1.5,
+    );
+    const width = font.widthOfTextAtSize(hole.label, fontSize);
+    marker.page.drawText(hole.label, {
+      x: hole.x - width / 2,
+      y: hole.y - fontSize * HALF_CAP_HEIGHT_RATIO,
+      size: fontSize,
+      font,
+      color: black,
+    });
   }
 }
 
@@ -1261,6 +1410,7 @@ export async function fillDrillSheetTemplatePdf(
     const font = await doc.embedFont(StandardFonts.Helvetica);
     if (sectionStack) {
       drawSectionStack(sectionStack, result, font);
+      drawSectionStackHoles(sectionStack, result, openings, font);
     }
     drawNoKeyNote(riserCircle, planCircle, result, font);
     if (result.errorMessage) {

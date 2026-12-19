@@ -59,6 +59,13 @@ export const CALLOUT_MASK_PADDING_PT = 2;
 const CALLOUT_SHAFT_GAP_PT = 4;
 /** Gap between the badge and a callout stacked beyond it on the same side. */
 const CALLOUT_BADGE_GAP_PT = 3;
+/** Lines of the usual callout: the hole size over its rise. */
+const USUAL_CALLOUT_LINES = 2;
+/**
+ * Gap kept between a taller callout's white mask and the wall circle, so
+ * the mask never wipes out a stretch of the circle's line.
+ */
+const CALLOUT_CIRCLE_CLEARANCE_PT = 1;
 /** Labels closer than this to another label or arrow count as overlapping. */
 const LABEL_CLEARANCE_PT = 2.5;
 
@@ -178,6 +185,49 @@ function calloutTangentReach(inlet: PenetrationLabelInput): number {
   );
 }
 
+/**
+ * How far outside the wall circle a callout's block center sits. Normally
+ * CALLOUT_RADIAL_OUTSIDE_PT; a block with a third line (`RISER 2`) is wider
+ * and taller than that spot allows beside some pipes, and moves out just
+ * far enough that its white mask stays off the circle's line.
+ */
+export function calloutRadialOutsidePt(
+  inlet: PenetrationLabelInput,
+  placement: Pick<
+    PenetrationLabelPlacement,
+    "calloutSide" | "calloutTangentOffsetPt"
+  >,
+): number {
+  // The usual one- and two-line callouts stay exactly where they always
+  // printed; only the taller block with a riser line is checked.
+  if (inlet.calloutLineWidthsPt.length <= USUAL_CALLOUT_LINES) {
+    return CALLOUT_RADIAL_OUTSIDE_PT;
+  }
+  const { halfWidth, halfHeight } = calloutHalfExtents(
+    inlet.calloutLineWidthsPt,
+  );
+  let outside = CALLOUT_RADIAL_OUTSIDE_PT;
+  // The gap to the circle grows by less than the move when the box sits off
+  // to one side, so close in on it; a few rounds land within a hair.
+  for (let round = 0; round < 6; round += 1) {
+    const center = polar(
+      inlet.angleDegrees,
+      REFERENCE_RADIUS_PT + outside,
+      placement.calloutSide * placement.calloutTangentOffsetPt,
+    );
+    const nearest = Math.hypot(
+      Math.max(Math.abs(center.x) - halfWidth, 0),
+      Math.max(Math.abs(center.y) - halfHeight, 0),
+    );
+    const short = REFERENCE_RADIUS_PT + CALLOUT_CIRCLE_CLEARANCE_PT - nearest;
+    if (short <= 0.01) {
+      break;
+    }
+    outside += short;
+  }
+  return outside;
+}
+
 /** The shapes an arrow's two labels occupy under a placement. */
 function labelsFor(
   inlet: PenetrationLabelInput,
@@ -187,7 +237,7 @@ function labelsFor(
   if (inlet.calloutLineWidthsPt.length > 0) {
     const center = polar(
       inlet.angleDegrees,
-      REFERENCE_RADIUS_PT + CALLOUT_RADIAL_OUTSIDE_PT,
+      REFERENCE_RADIUS_PT + calloutRadialOutsidePt(inlet, placement),
       placement.calloutSide * placement.calloutTangentOffsetPt,
     );
     callout = {
