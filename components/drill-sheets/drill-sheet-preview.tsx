@@ -252,7 +252,14 @@ export function DrillSheetPreview({ meta, result }: DrillSheetPreviewProps) {
           </PreviewPanel>
 
           <PreviewPanel title="Quote">
-            <CalcRow label="Wall Price" value={formatCurrency(result.wallPrice)} />
+            <CalcRow
+              label={
+                result.minPricingApplied
+                  ? "Wall Price (minimum height applied)"
+                  : "Wall Price"
+              }
+              value={formatCurrency(result.wallPrice)}
+            />
             <CalcRow label="Boots Price" value={formatCurrency(result.bootsPrice)} />
             <CalcRow
               label="Total Price"

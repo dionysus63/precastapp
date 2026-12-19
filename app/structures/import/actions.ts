@@ -194,6 +194,11 @@ async function importTemplates(
             where: { id: existing.id },
             data: {
               ...nested,
+              // The round template columns carry no minimum billed height:
+              // keep the one typed on the template or on the Pricing screen.
+              ...(shape === "CIRCULAR"
+                ? { rectMinPricingHeightFeet: undefined }
+                : {}),
               // Import columns never carry a Sheet PDF: keep the assigned
               // one, unless the imported slabs no longer match what it is
               // drawn for.

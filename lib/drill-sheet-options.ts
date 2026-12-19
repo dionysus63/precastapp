@@ -132,6 +132,10 @@ export async function loadDrillSheetFormOptions(
         insideDiameterFeet: Number(diameter.insideDiameterFeet),
       })),
       ...circularTemplatePriceFields(pricing.circularTemplates.get(template.id)),
+      minPricingHeightFeet:
+        template.rectMinPricingHeightFeet != null
+          ? Number(template.rectMinPricingHeightFeet)
+          : 0,
     }),
   );
 

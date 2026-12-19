@@ -16,6 +16,9 @@ const NO_PRICES = { wallPricePerFoot: null, basePrice: null };
 
 const NO_DISCOUNTS = { deliveredDiscountPercent: null, pickupDiscountPercent: null };
 
+/** The numbers a round template row keeps on the template itself, all blank. */
+const NO_ROUND_SHARED = { minPricingHeightFeet: null, ...NO_DISCOUNTS };
+
 describe("what a round template row is saved as", () => {
   it("saves the prices typed", () => {
     expect(
@@ -27,7 +30,7 @@ describe("what a round template row is saved as", () => {
     ).toEqual({
       ok: true,
       prices: { wallPricePerFoot: "185.00", basePrice: "1620.50" },
-      shared: NO_DISCOUNTS,
+      shared: NO_ROUND_SHARED,
     });
   });
 
@@ -42,7 +45,7 @@ describe("what a round template row is saved as", () => {
           disabledColumns: [],
         },
       ),
-    ).toEqual({ ok: true, prices: null, shared: NO_DISCOUNTS });
+    ).toEqual({ ok: true, prices: null, shared: NO_ROUND_SHARED });
   });
 
   it("saves the template's two discounts apart from the list's prices", () => {
@@ -60,7 +63,11 @@ describe("what a round template row is saved as", () => {
     ).toEqual({
       ok: true,
       prices: { wallPricePerFoot: "185.00", basePrice: "620.00" },
-      shared: { deliveredDiscountPercent: "10", pickupDiscountPercent: "12.5" },
+      shared: {
+        minPricingHeightFeet: null,
+        deliveredDiscountPercent: "10",
+        pickupDiscountPercent: "12.5",
+      },
     });
   });
 
@@ -83,7 +90,11 @@ describe("what a round template row is saved as", () => {
     ).toEqual({
       ok: true,
       prices: null,
-      shared: { deliveredDiscountPercent: null, pickupDiscountPercent: "20" },
+      shared: {
+        minPricingHeightFeet: null,
+        deliveredDiscountPercent: null,
+        pickupDiscountPercent: "20",
+      },
     });
   });
 
@@ -101,6 +112,49 @@ describe("what a round template row is saved as", () => {
     ).toMatchObject({
       shared: { deliveredDiscountPercent: "10", pickupDiscountPercent: "20" },
     });
+  });
+
+  it("saves the minimum feet billed apart from the list's prices", () => {
+    expect(
+      resolveStructurePriceRow(
+        "roundTemplates",
+        { wallPricePerFoot: "185", minPricingHeightFeet: "4", basePrice: "620" },
+        { values: NO_PRICES, inherited: null, disabledColumns: [] },
+      ),
+    ).toEqual({
+      ok: true,
+      prices: { wallPricePerFoot: "185.00", basePrice: "620.00" },
+      shared: { ...NO_DISCOUNTS, minPricingHeightFeet: "4.00" },
+    });
+  });
+
+  it("saves a minimum on a row with no prices on the list, and clears one", () => {
+    const row = {
+      values: { ...NO_PRICES, minPricingHeightFeet: "4.00" },
+      inherited: null,
+      disabledColumns: [],
+    };
+    expect(
+      resolveStructurePriceRow("roundTemplates", { minPricingHeightFeet: "2.5" }, row),
+    ).toMatchObject({ prices: null, shared: { minPricingHeightFeet: "2.50" } });
+    expect(
+      resolveStructurePriceRow("roundTemplates", { minPricingHeightFeet: "" }, row),
+    ).toMatchObject({ prices: null, shared: { minPricingHeightFeet: null } });
+  });
+
+  it("leaves the minimum alone when the save does not carry its box", () => {
+    // A Pricing screen left open from before the column existed.
+    expect(
+      resolveStructurePriceRow(
+        "roundTemplates",
+        { wallPricePerFoot: "185", basePrice: "620" },
+        {
+          values: { ...NO_PRICES, minPricingHeightFeet: "4.00" },
+          inherited: null,
+          disabledColumns: [],
+        },
+      ),
+    ).toMatchObject({ shared: { minPricingHeightFeet: "4.00" } });
   });
 
   it("turns down a discount over 100 or one it cannot read", () => {

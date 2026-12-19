@@ -369,6 +369,7 @@ describe("a template's discounts on the Pricing screen", () => {
     expect((await rowOf("roundTemplates", manholeId)).values).toEqual({
       wallPricePerFoot: "150.00",
       basePrice: "580.00",
+      minPricingHeightFeet: null,
       deliveredDiscountPercent: "5",
       pickupDiscountPercent: "15",
     });

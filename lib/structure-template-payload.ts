@@ -55,6 +55,10 @@ export type TemplatePayload = {
   circularWallPricePerFoot: number | null;
   circularBasePrice: number | null;
   rectWallPricePerFoot: number | null;
+  /**
+   * Both shapes, despite the name: the fewest feet of wall a structure of
+   * this template is billed for. Null = no minimum.
+   */
   rectMinPricingHeightFeet: number | null;
   /** Rectangular only: default top-slab access opening, inherited by structures. */
   rectTopSlabOpeningLengthInches: number | null;
@@ -295,10 +299,11 @@ export function parseTemplateData(data: Record<string, unknown>): TemplatePayloa
       shape === "RECTANGULAR"
         ? optionalNonNegativeNumber(data.rectWallPricePerFoot)
         : null,
-    rectMinPricingHeightFeet:
-      shape === "RECTANGULAR"
-        ? optionalNonNegativeNumber(data.rectMinPricingHeightFeet)
-        : null,
+    // Both shapes, despite the name: a round template has a minimum billed
+    // height too.
+    rectMinPricingHeightFeet: optionalNonNegativeNumber(
+      data.rectMinPricingHeightFeet,
+    ),
     ...parseRectTopSlabOpening(data, shape),
     rectStepsOffsetInches: parseRectStepsOffset(data, shape),
     rectTopSlabPrice:

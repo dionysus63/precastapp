@@ -260,6 +260,41 @@ describe("saving a round template's prices", () => {
     });
   });
 
+  it("saves the template's minimum feet billed, the same on every list", async () => {
+    const result = await save("roundTemplates", roundTemplateId, {
+      wallPricePerFoot: "200",
+      minPricingHeightFeet: "4",
+      basePrice: "620",
+    });
+    expect(result).toMatchObject({
+      rows: [{ id: roundTemplateId, values: { minPricingHeightFeet: "4.00" } }],
+    });
+    const template = await prisma.structureTemplate.findUniqueOrThrow({
+      where: { id: roundTemplateId },
+    });
+    expect(Number(template.rectMinPricingHeightFeet)).toBe(4);
+    // It belongs to the template, so the default list shows it too.
+    expect(await rowOf("roundTemplates", roundTemplateId, defaultListId)).toMatchObject({
+      values: { minPricingHeightFeet: "4.00" },
+    });
+
+    // A save from a screen opened before the column existed leaves it alone.
+    await save("roundTemplates", roundTemplateId, { wallPricePerFoot: "200", basePrice: "620" });
+    expect(await rowOf("roundTemplates", roundTemplateId)).toMatchObject({
+      values: { minPricingHeightFeet: "4.00" },
+    });
+
+    // Clearing the box takes the minimum off.
+    await save("roundTemplates", roundTemplateId, {
+      wallPricePerFoot: "200",
+      minPricingHeightFeet: "",
+      basePrice: "620",
+    });
+    expect(await rowOf("roundTemplates", roundTemplateId)).toMatchObject({
+      values: { minPricingHeightFeet: null },
+    });
+  });
+
   it("puts the row back on the default list when its prices are cleared", async () => {
     await save("roundTemplates", roundTemplateId, { wallPricePerFoot: "", basePrice: "" });
     expect(

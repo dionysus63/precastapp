@@ -744,6 +744,7 @@ function templateToConfig(template: DrillSheetTemplateOption): TemplateConfig {
     openingToJointMinBottomInches: template.openingToJointMinBottomInches,
     wallPricePerFoot: template.wallPricePerFoot,
     basePrice: template.basePrice,
+    minPricingHeightFeet: template.minPricingHeightFeet,
   };
 }
 

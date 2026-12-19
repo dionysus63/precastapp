@@ -114,6 +114,7 @@ export function computeCircularPreview(
       openingToJointMinBottomInches: template.openingToJointMinBottomInches,
       wallPricePerFoot: template.wallPricePerFoot,
       basePrice: template.basePrice,
+      minPricingHeightFeet: template.minPricingHeightFeet,
     },
     pipeOpeningSizes: options.pipeOpeningSizes,
     openings: values.openings.map((opening) => ({
