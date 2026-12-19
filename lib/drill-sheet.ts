@@ -127,6 +127,12 @@ export type ComputedOpening = DrillSheetOpeningInput & {
   containingSectionRole: SectionRole | null;
   /** Bottom of opening above the containing section's bottom, whole inches. */
   sectionBottomToOpeningBottomInches: number | null;
+  /**
+   * Which riser holds the hole, counted from the bottom (1 = the riser on
+   * the base). Null in the base, and when the structure has one riser only:
+   * there is nothing to tell apart then.
+   */
+  containingRiserNumber?: number | null;
 };
 
 export type DrillSheetResult = {
@@ -591,13 +597,25 @@ export function annotateOpeningSections(
     return openings;
   }
 
-  const bounds: { role: SectionRole; lo: number; hi: number }[] = [];
+  const riserCount = sections.filter((s) => s.role === "RISER").length;
+  const bounds: {
+    role: SectionRole;
+    lo: number;
+    hi: number;
+    riserNumber: number | null;
+  }[] = [];
   let cursor = floorElevation;
+  let risersSoFar = 0;
   for (const section of sections) {
+    if (section.role === "RISER") {
+      risersSoFar += 1;
+    }
     bounds.push({
       role: section.role,
       lo: cursor,
       hi: round4(cursor + section.heightFeet),
+      riserNumber:
+        section.role === "RISER" && riserCount > 1 ? risersSoFar : null,
     });
     cursor = round4(cursor + section.heightFeet);
   }
@@ -620,6 +638,7 @@ export function annotateOpeningSections(
     return {
       ...opening,
       containingSectionRole: holder.role,
+      containingRiserNumber: holder.riserNumber,
       sectionBottomToOpeningBottomInches: Math.round(
         (bottom - holder.lo) * 12,
       ),
