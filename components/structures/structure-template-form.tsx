@@ -1062,6 +1062,22 @@ export function StructureTemplateForm({
                       className={fieldBoxClassName("sm")}
                     />
                   </Field>
+                  <Field
+                    label="Minimum Billed Height"
+                    htmlFor="template-min-billed-height"
+                    suffix="ft"
+                  >
+                    <input
+                      id="template-min-billed-height"
+                      type="number"
+                      min="0"
+                      step="0.5"
+                      value={rectMinPricingHeightFeet}
+                      onChange={(e) => setRectMinPricingHeightFeet(e.target.value)}
+                      placeholder="4"
+                      className={fieldBoxClassName("xs")}
+                    />
+                  </Field>
                   <Field label="Base" htmlFor="template-base-price" prefix="$">
                     <input
                       id="template-base-price"
@@ -1088,8 +1104,13 @@ export function StructureTemplateForm({
                       className={fieldBoxClassName("sm")}
                     />
                   </Field>
-                  <Field label="Minimum Billed Height" suffix="ft">
+                  <Field
+                    label="Minimum Billed Height"
+                    htmlFor="template-min-billed-height"
+                    suffix="ft"
+                  >
                     <input
+                      id="template-min-billed-height"
                       type="number"
                       min="0"
                       step="0.5"

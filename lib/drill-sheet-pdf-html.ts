@@ -135,7 +135,7 @@ function buildQuotePanel(result: DrillSheetResult) {
     <div ${panelWrap}>
       <h3 ${panelTitle}>Quote</h3>
       <table style="width:100%;font-size:9px;border-collapse:collapse;">
-        <tr><td style="padding:2px 0;">Wall (${formatFeetInches(result.wallHeightFeet)})</td><td style="padding:2px 0;text-align:right;font-variant-numeric:tabular-nums;">${escapeHtml(formatCurrency(result.wallPrice))}</td></tr>
+        <tr><td style="padding:2px 0;">Wall (${formatFeetInches(result.wallHeightFeet)}${result.minPricingApplied ? ", minimum height applied" : ""})</td><td style="padding:2px 0;text-align:right;font-variant-numeric:tabular-nums;">${escapeHtml(formatCurrency(result.wallPrice))}</td></tr>
         <tr><td style="padding:2px 0;">Boots (Kor-N-Seal)</td><td style="padding:2px 0;text-align:right;font-variant-numeric:tabular-nums;">${escapeHtml(formatCurrency(result.bootsPrice))}</td></tr>
         <tr style="border-top:1px solid #111827;font-weight:700;"><td style="padding:4px 0 0;">Total</td><td style="padding:4px 0 0;text-align:right;font-variant-numeric:tabular-nums;">${escapeHtml(formatCurrency(result.totalPrice))}</td></tr>
       </table>

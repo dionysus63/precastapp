@@ -653,9 +653,11 @@ model StructureTemplate {
   /// Rectangular templates: inside corner to the middle of off-center steps,
   /// in inches. Structures pick the spot; this sets how far from the corner.
   rectStepsOffsetInches          Decimal?             @db.Decimal(6, 2)
-  /// Rectangular templates: minimum billed height in feet (e.g. 4' minimum
-  /// wall pricing even when the structure is only 2' tall). Wall/slab prices
-  /// live in RectTemplatePriceListEntry, per price list.
+  /// Both shapes, despite the name (it began on rectangular templates):
+  /// minimum billed height in feet (e.g. 4' minimum wall pricing even when
+  /// the structure is only 2' tall). The same on every price list; the
+  /// prices themselves live in RectTemplatePriceListEntry and
+  /// CircularTemplatePriceListEntry.
   rectMinPricingHeightFeet    Decimal?                @db.Decimal(6, 2)
   /// The standard discount off list price for this template's structures,
   /// as a percent (10 = 10%): one when the company delivers the load, one

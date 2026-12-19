@@ -65,6 +65,11 @@ export type TemplateConfig = {
    */
   wallPricePerFoot: number;
   basePrice: number;
+  /**
+   * Minimum billed wall height in feet: a shorter wall is billed as this
+   * many feet. 0 or missing = no minimum.
+   */
+  minPricingHeightFeet?: number;
   /** No price entry on any list — prices are 0 until the template is priced. */
   priceMissing?: boolean;
   /** Prices came from the default price list, not the requested one. */
@@ -158,6 +163,8 @@ export type DrillSheetResult = {
   wallPrice: number;
   bootsPrice: number;
   totalPrice: number;
+  /** True when the template's minimum billed height set the wall price. */
+  minPricingApplied?: boolean;
   errorMessage: string | null;
   /**
    * Set with `errorMessage` when the structure will not work under its rim:
@@ -1394,13 +1401,47 @@ function solveSections(
   };
 }
 
+/**
+ * The feet of wall a round structure is billed for: its wall height, or the
+ * template's minimum billed height when the wall is shorter. The same rule
+ * as a rectangular structure's (computeRectPricing): the note that the
+ * minimum applied is only raised once a wall height has been worked out.
+ */
+export function billedWallHeightFeet(
+  wallHeightFeet: number,
+  minPricingHeightFeet: number | null | undefined,
+): { billedHeightFeet: number; minPricingApplied: boolean } {
+  const minimum =
+    minPricingHeightFeet != null && Number.isFinite(minPricingHeightFeet)
+      ? minPricingHeightFeet
+      : 0;
+  const billedHeightFeet = Math.max(wallHeightFeet, minimum);
+  return {
+    billedHeightFeet,
+    minPricingApplied:
+      wallHeightFeet > EPSILON && billedHeightFeet > wallHeightFeet + EPSILON,
+  };
+}
+
 function computePricing(
   wallHeightFeet: number,
-  template: Pick<TemplateConfig, "wallPricePerFoot" | "basePrice">,
+  template: Pick<
+    TemplateConfig,
+    "wallPricePerFoot" | "basePrice" | "minPricingHeightFeet"
+  >,
   openings: ComputedOpening[],
-): { wallPrice: number; bootsPrice: number; totalPrice: number } {
+): {
+  wallPrice: number;
+  bootsPrice: number;
+  totalPrice: number;
+  minPricingApplied: boolean;
+} {
+  const { billedHeightFeet, minPricingApplied } = billedWallHeightFeet(
+    wallHeightFeet,
+    template.minPricingHeightFeet,
+  );
   const wallPrice = round2(
-    template.basePrice + wallHeightFeet * template.wallPricePerFoot,
+    template.basePrice + billedHeightFeet * template.wallPricePerFoot,
   );
   // Only a boot is charged for. An opening with no boot costs nothing, also
   // when its catalog row still carries a price from before that rule.
@@ -1419,6 +1460,7 @@ function computePricing(
     wallPrice,
     bootsPrice,
     totalPrice: round2(wallPrice + bootsPrice),
+    minPricingApplied,
   };
 }
 
@@ -1917,6 +1959,7 @@ function computeDrillSheetWithSump(
     wallPrice: pricing.wallPrice,
     bootsPrice: pricing.bootsPrice,
     totalPrice: pricing.totalPrice,
+    ...(pricing.minPricingApplied ? { minPricingApplied: true } : {}),
     errorMessage,
     ...(doesNotFitUnderRim && errorMessage != null
       ? { doesNotFitUnderRim: true }
