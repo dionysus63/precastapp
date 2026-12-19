@@ -76,6 +76,30 @@ function templateDiscountValues(template: {
   };
 }
 
+/** A template's minimum billed height as a row holds it ("4.00"); null for none. */
+function templateMinPricingHeightValue(template: {
+  rectMinPricingHeightFeet: Prisma.Decimal | null;
+}): string | null {
+  return template.rectMinPricingHeightFeet != null
+    ? money(template.rectMinPricingHeightFeet)
+    : null;
+}
+
+/**
+ * The template columns kept on the row itself, as it was saved: the minimum
+ * billed height (both shapes; the column began on rectangular templates,
+ * hence its name) and the two discounts.
+ */
+function templateSharedData(shared: Record<string, string | null>) {
+  return {
+    rectMinPricingHeightFeet:
+      shared.minPricingHeightFeet != null
+        ? decimal(shared.minPricingHeightFeet)
+        : null,
+    ...templateDiscountData(shared),
+  };
+}
+
 /** The template columns for the two discounts a row was saved with. */
 function templateDiscountData(shared: Record<string, string | null>) {
   return {
@@ -96,6 +120,7 @@ async function loadRoundTemplateRows(
       id: true,
       name: true,
       agencyStandard: true,
+      rectMinPricingHeightFeet: true,
       deliveredDiscountPercent: true,
       pickupDiscountPercent: true,
       diameters: {
@@ -134,6 +159,7 @@ async function loadRoundTemplateRows(
       values: {
         wallPricePerFoot: ownEntry ? money(ownEntry.wallPricePerFoot) : null,
         basePrice: ownEntry ? money(ownEntry.basePrice) : null,
+        minPricingHeightFeet: templateMinPricingHeightValue(template),
         ...templateDiscountValues(template),
       },
       inherited: fallbackEntry
@@ -188,10 +214,7 @@ async function loadRectTemplateRows(
         wallPricePerFoot: ownEntry ? money(ownEntry.wallPricePerFoot) : null,
         topSlabPrice: ownEntry ? money(ownEntry.topSlabPrice) : null,
         baseSlabPrice: ownEntry ? money(ownEntry.baseSlabPrice) : null,
-        minPricingHeightFeet:
-          template.rectMinPricingHeightFeet != null
-            ? money(template.rectMinPricingHeightFeet)
-            : null,
+        minPricingHeightFeet: templateMinPricingHeightValue(template),
         ...templateDiscountValues(template),
       },
       inherited: fallbackEntry
@@ -329,7 +352,7 @@ async function writeRow(
     case "roundTemplates": {
       await tx.structureTemplate.update({
         where: { id: rowId },
-        data: templateDiscountData(shared),
+        data: templateSharedData(shared),
       });
       if (!prices) {
         await tx.circularTemplatePriceListEntry.deleteMany({
@@ -351,13 +374,7 @@ async function writeRow(
     case "rectTemplates": {
       await tx.structureTemplate.update({
         where: { id: rowId },
-        data: {
-          rectMinPricingHeightFeet:
-            shared.minPricingHeightFeet != null
-              ? decimal(shared.minPricingHeightFeet)
-              : null,
-          ...templateDiscountData(shared),
-        },
+        data: templateSharedData(shared),
       });
       if (!prices) {
         await tx.rectTemplatePriceListEntry.deleteMany({

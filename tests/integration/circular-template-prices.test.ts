@@ -210,6 +210,49 @@ describe("the prices a round template's sheets work from", () => {
     });
     expect(Number(onList.pricing.wallPrice)).toBeCloseTo(580 + wallFeet * 150, 2);
   });
+
+  it("bills a short wall as the template's minimum billed height", async () => {
+    const before = await loadAndComputeDrillSheet(payloadFor(stormId, stormDiameterId));
+    const wallFeet = before.result.wallHeightFeet;
+    expect(before.result.minPricingApplied).toBeUndefined();
+    const minimum = wallFeet + 3;
+    await prisma.structureTemplate.update({
+      where: { id: stormId },
+      data: { rectMinPricingHeightFeet: minimum },
+    });
+    try {
+      // The forms and Quick Build work from the template's option.
+      const options = await loadDrillSheetFormOptions(null);
+      expect(options.templateOptions.find((entry) => entry.id === stormId)).toMatchObject({
+        minPricingHeightFeet: minimum,
+      });
+      expect(options.templateOptions.find((entry) => entry.id === sewerId)).toMatchObject({
+        minPricingHeightFeet: 0,
+      });
+
+      const storm = await loadAndComputeDrillSheet(payloadFor(stormId, stormDiameterId));
+      // The wall itself is no taller; only what is billed changes.
+      expect(storm.result.wallHeightFeet).toBe(wallFeet);
+      expect(storm.result.minPricingApplied).toBe(true);
+      expect(storm.result.wallPrice).toBeCloseTo(530 + minimum * 135, 2);
+      expect(Number(storm.pricing.wallPrice)).toBeCloseTo(530 + minimum * 135, 2);
+      expect(Number(storm.pricing.totalPrice)).toBeCloseTo(storm.result.totalPrice, 2);
+
+      // A minimum the wall already clears changes nothing.
+      await prisma.structureTemplate.update({
+        where: { id: stormId },
+        data: { rectMinPricingHeightFeet: 1 },
+      });
+      const tall = await loadAndComputeDrillSheet(payloadFor(stormId, stormDiameterId));
+      expect(tall.result.minPricingApplied).toBeUndefined();
+      expect(Number(tall.pricing.wallPrice)).toBeCloseTo(530 + wallFeet * 135, 2);
+    } finally {
+      await prisma.structureTemplate.update({
+        where: { id: stormId },
+        data: { rectMinPricingHeightFeet: null },
+      });
+    }
+  });
 });
 
 describe("price lists and round template prices", () => {

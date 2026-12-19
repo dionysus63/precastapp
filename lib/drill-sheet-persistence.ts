@@ -1,6 +1,7 @@
 import { Prisma } from "@/app/generated/prisma/client";
 import { localTodayInput, parseLocalDay } from "@/lib/date-only";
 import {
+  billedWallHeightFeet,
   computeDrillSheet,
   normalizeWallHeightAdjustInches,
   type DrillSheetInput,
@@ -219,6 +220,10 @@ export async function loadAndComputeDrillSheet(
   const templatePricing = pricing.circularTemplates.get(template.id);
   const wallPricePerFoot = templatePricing?.wallPricePerFoot ?? 0;
   const basePrice = templatePricing?.basePrice ?? 0;
+  const minPricingHeightFeet =
+    template.rectMinPricingHeightFeet != null
+      ? Number(template.rectMinPricingHeightFeet)
+      : 0;
 
   const input: DrillSheetInput = {
     rimElevation: parseNum(payload.rimElevation),
@@ -253,6 +258,7 @@ export async function loadAndComputeDrillSheet(
       ),
       wallPricePerFoot,
       basePrice,
+      minPricingHeightFeet,
     },
     pipeOpeningSizes: pipeOpeningSizes.map((entry) => ({
       pipeMaterial: entry.pipeMaterial,
@@ -276,11 +282,18 @@ export async function loadAndComputeDrillSheet(
 
   const result = computeDrillSheet(input);
 
-  const wallHeight = new Prisma.Decimal(
-    Number.isFinite(result.wallHeightFeet) ? String(result.wallHeightFeet) : "0",
+  // A wall shorter than the template's minimum billed height is billed as
+  // that many feet, the same as the live calculation.
+  const billedHeight = new Prisma.Decimal(
+    String(
+      billedWallHeightFeet(
+        Number.isFinite(result.wallHeightFeet) ? result.wallHeightFeet : 0,
+        minPricingHeightFeet,
+      ).billedHeightFeet,
+    ),
   );
   const wallPrice = new Prisma.Decimal(String(basePrice))
-    .add(wallHeight.mul(new Prisma.Decimal(String(wallPricePerFoot))))
+    .add(billedHeight.mul(new Prisma.Decimal(String(wallPricePerFoot))))
     .toDecimalPlaces(2);
   let bootsPrice = new Prisma.Decimal(0);
   for (const opening of result.openings) {

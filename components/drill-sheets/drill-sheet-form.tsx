@@ -73,6 +73,8 @@ export type DrillSheetTemplateOption = {
   /** The template's own prices on the price list in use (0 when it has none). */
   wallPricePerFoot: number;
   basePrice: number;
+  /** Minimum billed wall height in feet, the same on every price list. Missing or 0 = none. */
+  minPricingHeightFeet?: number;
   /** No price entry on any list — priced at 0 until the template is priced. */
   priceMissing?: boolean;
   /** Prices came from the default list, not the requested one. */
@@ -424,6 +426,7 @@ export function DrillSheetForm({
           selectedTemplate.openingToJointMinBottomInches,
         wallPricePerFoot: selectedTemplate.wallPricePerFoot,
         basePrice: selectedTemplate.basePrice,
+        minPricingHeightFeet: selectedTemplate.minPricingHeightFeet,
       },
       pipeOpeningSizes,
       openings: openings.map((o) => {

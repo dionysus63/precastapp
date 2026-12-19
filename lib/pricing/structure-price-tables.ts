@@ -75,6 +75,7 @@ export const STRUCTURE_PRICE_TABLES: Record<
     rowLabel: "Template",
     columns: [
       { key: "wallPricePerFoot", label: "Wall per Foot", kind: "price" },
+      { key: "minPricingHeightFeet", label: "Minimum Feet Billed", kind: "feet" },
       { key: "basePrice", label: "Base Price", kind: "price" },
       ...TEMPLATE_DISCOUNT_COLUMNS,
     ],
@@ -204,6 +205,12 @@ export function resolveStructurePriceRow(
   for (const column of columns) {
     const raw = String(typed[column.key] ?? "");
     if (column.kind === "feet") {
+      // A save that does not carry the box at all (a page loaded before the
+      // column existed) leaves the number as it is.
+      if (typed[column.key] === undefined) {
+        shared[column.key] = row.values[column.key] ?? null;
+        continue;
+      }
       const parsed = parseFeetInput(raw);
       if (!parsed.ok) {
         return { ok: false, error: `${column.label}: ${parsed.error}` };

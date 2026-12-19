@@ -425,7 +425,7 @@ function StructurePriceSheet({
             : ""}
         </p>
       ) : null}
-      {table === "rectTemplates" ? (
+      {table === "rectTemplates" || table === "roundTemplates" ? (
         <p className="max-w-md text-2xs text-slate-500">
           Minimum Feet Billed belongs to the template and is the same on every price list.
         </p>
