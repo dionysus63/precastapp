@@ -75,6 +75,12 @@ type OneOffSheetPreviewProps = {
    * then carries a chip that drags that saved sheet's PDF out.
    */
   savedSheetId?: string | null;
+  /**
+   * Said beside that chip when the saved sheet is not what the preview
+   * shows (a change not saved yet, or a sheet saved before a setting
+   * changed), so nobody drags out the file expecting the preview.
+   */
+  savedFileNote?: string | null;
 };
 
 function safeFilePart(value: string): string {
@@ -111,6 +117,7 @@ export function OneOffSheetPreview({
   project,
   jobId = null,
   savedSheetId = null,
+  savedFileNote = null,
 }: OneOffSheetPreviewProps) {
   const label = shape === "CIRCULAR" ? "Drill sheet" : "Rect sheet";
   const sheetComputed =
@@ -410,6 +417,14 @@ export function OneOffSheetPreview({
               title="Drag onto an email, a folder, or your desktop to copy this saved drill sheet, or click to download it. Changes you haven't saved yet are not in the file."
               className="rounded btn-plain px-2 py-0.5 text-2xs font-semibold"
             />
+          ) : null}
+          {row && savedSheetId && savedFileNote ? (
+            <span
+              data-saved-file-note
+              className="rounded border border-amber-300 bg-amber-50 px-2 py-0.5 text-2xs font-semibold text-amber-900"
+            >
+              {savedFileNote}
+            </span>
           ) : null}
           {row ? (
             <span className="text-2xs text-slate-500">

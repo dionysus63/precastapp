@@ -83,8 +83,6 @@ export async function renderOneOffSheetPreview(input: OneOffSheetPreviewInput) {
     }
     const contractor = String(input.contractor ?? "");
     const project = String(input.project ?? "");
-    // Same format the saved sheet prints (mm-dd-yyyy).
-    const today = formatSheetDate(new Date());
     const jobId = typeof input.jobId === "string" ? input.jobId.trim() : "";
     const job = jobId
       ? await withDatabaseRetry((client) =>
@@ -101,11 +99,15 @@ export async function renderOneOffSheetPreview(input: OneOffSheetPreviewInput) {
       ? await withDatabaseRetry((client) =>
           client.jobStructure.findUnique({
             where: { id: savedSheetId },
-            select: { id: true },
+            select: { id: true, calc: { select: { sheetDate: true } } },
           }),
         )
       : null;
     const scanCode = sheetScanCodePrint(savedSheet?.id);
+    // A saved sheet keeps the date it has, also when it is saved again, so
+    // its preview prints that date and not today's: the preview is the sheet
+    // as its PDF will be. Same format the saved sheet prints (mm-dd-yyyy).
+    const sheetDate = formatSheetDate(savedSheet?.calc?.sheetDate ?? new Date());
 
     const template = await withDatabaseRetry((client) =>
       client.structureTemplate.findUnique({
@@ -149,7 +151,7 @@ export async function renderOneOffSheetPreview(input: OneOffSheetPreviewInput) {
         manholeNumber: row.structureNumber,
         contractor,
         project,
-        date: today,
+        date: sheetDate,
         castingName: castingNameForSheet(
           casting?.name,
           row.castingByOthers,
@@ -210,7 +212,7 @@ export async function renderOneOffSheetPreview(input: OneOffSheetPreviewInput) {
       meta,
       computed.rectSheet,
       template.sheetPdf ?? null,
-      { date: today, scanCode },
+      { date: sheetDate, scanCode },
     );
     if (!built.ok) {
       throw new Error(built.error);

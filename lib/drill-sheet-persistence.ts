@@ -159,24 +159,61 @@ export function parseDrillSheetPayloadData(parsed: unknown): DrillSheetPayload {
   };
 }
 
+/**
+ * The catalog rows several sheets share (templates, molds, opening sizes,
+ * prices, castings), kept while many sheets are calculated in a row so each
+ * is read once. Make one with `new Map()` and pass it to every call.
+ */
+export type DrillSheetSharedLoads = Map<string, Promise<unknown>>;
+
+function loadOnce<T>(
+  shared: DrillSheetSharedLoads | undefined,
+  key: string,
+  load: () => Promise<T>,
+): Promise<T> {
+  if (!shared) {
+    return load();
+  }
+  let pending = shared.get(key) as Promise<T> | undefined;
+  if (!pending) {
+    pending = load();
+    shared.set(key, pending);
+  }
+  return pending;
+}
+
 export async function loadAndComputeDrillSheet(
   payload: DrillSheetPayload,
   options: {
     /** Price from this list (default-list fallback); null = default list. */
     priceListId?: string | null;
+    /** Set when many sheets are calculated in a row (see the type). */
+    shared?: DrillSheetSharedLoads;
   } = {},
 ): Promise<LoadedDrillSheet> {
+  const shared = options.shared;
   const [template, pipeOpeningSizes, diameterConfigs, pricing] =
     await Promise.all([
-      prisma.structureTemplate.findUnique({
-        where: { id: payload.templateId },
-        include: {
-          diameters: { where: { id: payload.diameterId } },
-        },
-      }),
-      prisma.pipeOpeningSize.findMany(),
-      prisma.structureDiameterConfig.findMany(),
-      loadStructurePricing(options.priceListId ?? null),
+      loadOnce(
+        shared,
+        `template:${payload.templateId}:${payload.diameterId}`,
+        () =>
+          prisma.structureTemplate.findUnique({
+            where: { id: payload.templateId },
+            include: {
+              diameters: { where: { id: payload.diameterId } },
+            },
+          }),
+      ),
+      loadOnce(shared, "pipeOpeningSizes", () =>
+        prisma.pipeOpeningSize.findMany(),
+      ),
+      loadOnce(shared, "diameterConfigs", () =>
+        prisma.structureDiameterConfig.findMany(),
+      ),
+      loadOnce(shared, `pricing:${options.priceListId ?? ""}`, () =>
+        loadStructurePricing(options.priceListId ?? null),
+      ),
     ]);
 
   if (!template) {
@@ -203,10 +240,12 @@ export async function loadAndComputeDrillSheet(
   const castingId =
     payload.castingProductId ?? template.castingProductId ?? null;
   if (castingId) {
-    const product = await prisma.product.findUnique({
-      where: { id: castingId },
-      select: { id: true, name: true, heightFeet: true },
-    });
+    const product = await loadOnce(shared, `casting:${castingId}`, () =>
+      prisma.product.findUnique({
+        where: { id: castingId },
+        select: { id: true, name: true, heightFeet: true },
+      }),
+    );
     if (product) {
       casting = {
         id: product.id,
