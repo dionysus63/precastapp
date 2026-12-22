@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { nextFileDragStamp, stampedFileDragUrl } from "@/lib/file-drag-url";
 // Registers the window.precastOpsDesktop type declaration.
 import "@/lib/open-on-client";
 
@@ -14,6 +15,11 @@ import "@/lib/open-on-client";
  * DownloadURL drag type, which Explorer and the desktop accept (the file
  * downloads at the drop target); Outlook may not take that one — drop on the
  * desktop first.
+ *
+ * The shell keeps the file it pulled for an address for a minute. Every
+ * hover asks under a new address (see lib/file-drag-url.ts), so the file is
+ * pulled again and holds what was saved a moment ago, also on a page that
+ * saves without reloading.
  *
  * `href` must serve the PDF as a download (attachment).
  *
@@ -47,8 +53,19 @@ export function PdfDragChip({
     };
   }, []);
 
+  /** The newest hover's stamp: its drag asks for the file the hover pulled. */
+  const dragStamp = useRef<string | null>(null);
+
   function absoluteUrl() {
     return new URL(href, window.location.origin).toString();
+  }
+
+  /** The address the shell pulls the file from. `fresh` starts a new copy. */
+  function shellUrl(fresh: boolean) {
+    if (fresh || !dragStamp.current) {
+      dragStamp.current = nextFileDragStamp();
+    }
+    return stampedFileDragUrl(href, window.location.origin, dragStamp.current);
   }
 
   function handlePointerEnter() {
@@ -57,7 +74,7 @@ export function PdfDragChip({
     if (!prepare) {
       return;
     }
-    const pending = prepare(absoluteUrl(), fileName);
+    const pending = prepare(shellUrl(true), fileName);
     if (!preparingLabel) {
       void pending;
       return;
@@ -87,7 +104,7 @@ export function PdfDragChip({
     const desktop = window.precastOpsDesktop;
     if (desktop?.startFileDrag) {
       event.preventDefault();
-      desktop.startFileDrag(absoluteUrl(), fileName);
+      desktop.startFileDrag(shellUrl(false), fileName);
       return;
     }
     event.dataTransfer.effectAllowed = "copy";
