@@ -10,6 +10,7 @@ import {
   type OneOffCreateInput,
 } from "@/app/quotes/one-off-actions";
 import { OneOffGrid, OneOffGridHint } from "@/components/quotes/one-off/one-off-grid";
+import { BehindSheetsNotice } from "@/components/quotes/one-off/behind-sheets-notice";
 import { OneOffJobSaveBar } from "@/components/quotes/one-off/one-off-job-save-bar";
 import { OneOffLeaveDialog } from "@/components/quotes/one-off/one-off-leave-dialog";
 import { OneOffSetupPanel } from "@/components/quotes/one-off/one-off-setup-panel";
@@ -515,6 +516,31 @@ export function OneOffDrillSheets({
     }
     return ids;
   }, [circularBaseline, circularSheetRows, rectBaseline, rectSheetRows]);
+  /**
+   * The drill sheets saved before a mold, template or opening size changed:
+   * the grid calculates them with today's settings, the saved sheet still
+   * holds the old numbers (lib/drill-sheet-saved-check.ts). Save passes them
+   * over while their row is untouched, so they get a button of their own.
+   */
+  const behindSheets = useMemo(
+    () =>
+      circularSheetRows.flatMap((row) => {
+        const differences = circularBaseline.get(row.id)?.behind;
+        return differences?.length
+          ? [{ id: row.id, structureNumber: row.structureNumber, differences }]
+          : [];
+      }),
+    [circularBaseline, circularSheetRows],
+  );
+  const behindSheetIds = useMemo(
+    () => new Set(behindSheets.map((sheet) => sheet.id)),
+    [behindSheets],
+  );
+  /** The sheets the grid marks: their saved file is not what the grid shows. */
+  const markedSheetIds = useMemo(
+    () => new Set([...changedSheetIds, ...behindSheetIds]),
+    [behindSheetIds, changedSheetIds],
+  );
 
   /**
    * Numbers used twice in the grids, or already on the existing job. A
@@ -806,7 +832,12 @@ export function OneOffDrillSheets({
    * the job and says why in its Status; the others are saved.
    */
   async function saveSheetChanges(): Promise<SheetSaveReport> {
-    const changed = changedSheetIds.size;
+    return saveSheets(changedSheetIds);
+  }
+
+  /** Saves the drill sheets in `ids` as the grids show them. */
+  async function saveSheets(ids: Set<string>): Promise<SheetSaveReport> {
+    const changed = ids.size;
     if (changed === 0) {
       return { saved: 0, notSaved: 0, error: null };
     }
@@ -816,7 +847,7 @@ export function OneOffDrillSheets({
     ): OneOffRow[] =>
       rows.filter(
         (row, index) =>
-          changedSheetIds.has(row.id) &&
+          ids.has(row.id) &&
           rowMakesSheet(results[index]) &&
           !duplicateNumbers.has(numberKey(row.structureNumber)),
       );
@@ -890,6 +921,37 @@ export function OneOffDrillSheets({
           describeActionFailure(error, "Could not save the Quick Build."),
         );
         setLeaveHref(null);
+      }
+    });
+  }
+
+  /**
+   * Saves the drill sheets that are out of date again, so the saved sheets
+   * (and their PDFs) hold what the grid calculates today. A change typed on
+   * one of them is saved with it.
+   */
+  function handleUpdateBehind() {
+    setSaveError(null);
+    setSheetNote(null);
+    startSaving(async () => {
+      try {
+        const report = await saveSheets(behindSheetIds);
+        if (report.saved > 0) {
+          setSheetNote(
+            `Updated ${report.saved === 1 ? "1 saved drill sheet" : `${report.saved} saved drill sheets`}.`,
+          );
+        }
+        if (report.error) {
+          setSaveError(`The drill sheets were not updated: ${report.error}`);
+        } else if (report.notSaved > 0) {
+          setSaveError(
+            `${report.notSaved === 1 ? "1 drill sheet was" : `${report.notSaved} drill sheets were`} not updated (see Status in the grid).`,
+          );
+        }
+      } catch (error) {
+        setSaveError(
+          describeActionFailure(error, "Could not update the drill sheets."),
+        );
       }
     });
   }
@@ -1175,6 +1237,10 @@ export function OneOffDrillSheets({
     const changedHere = sheetsHere.filter((row) =>
       changedSheetIds.has(row.id),
     ).length;
+    // A sheet with a change typed on it counts as changed, not as behind.
+    const behindHere = sheetsHere.filter(
+      (row) => behindSheetIds.has(row.id) && !changedSheetIds.has(row.id),
+    ).length;
     const showGrid = section.rows != null || sheetsHere.length > 0;
 
     // The preview follows the row last clicked, else the first row.
@@ -1287,6 +1353,14 @@ export function OneOffDrillSheets({
                           : `${changedHere} drill sheets changed, not saved`}
                       </span>
                     ) : null}
+                    {behindHere > 0 ? (
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="h-3 w-3 rounded-sm border border-amber-400 bg-amber-100" />
+                        {behindHere === 1
+                          ? "1 saved sheet out of date"
+                          : `${behindHere} saved sheets out of date`}
+                      </span>
+                    ) : null}
                   </div>
                 ) : (
                   <span className="text-2xs text-slate-500">
@@ -1315,7 +1389,7 @@ export function OneOffDrillSheets({
                       sheetsHere.length > 0 ? sheetIds[shape] : undefined
                     }
                     changedRowIds={
-                      sheetsHere.length > 0 ? changedSheetIds : undefined
+                      sheetsHere.length > 0 ? markedSheetIds : undefined
                     }
                     activeRowId={activeRow?.id ?? null}
                     onActiveRowChange={(rowId) =>
@@ -1343,6 +1417,15 @@ export function OneOffDrillSheets({
                       activeRow && sheetIds[shape].has(activeRow.id)
                         ? activeRow.id
                         : null
+                    }
+                    savedFileNote={
+                      !activeRow || !sheetIds[shape].has(activeRow.id)
+                        ? null
+                        : changedSheetIds.has(activeRow.id)
+                          ? "Not saved yet: the PDF file is the sheet as last saved."
+                          : behindSheetIds.has(activeRow.id)
+                            ? "The saved sheet is out of date: the PDF file still has the old numbers."
+                            : null
                     }
                   />
                 </div>
@@ -1491,6 +1574,12 @@ export function OneOffDrillSheets({
           onSave={() => handleSave()}
         />
       ) : null}
+
+      <BehindSheetsNotice
+        sheets={behindSheets}
+        updating={saving}
+        onUpdate={handleUpdateBehind}
+      />
 
       {leaveHref ? (
         <OneOffLeaveDialog

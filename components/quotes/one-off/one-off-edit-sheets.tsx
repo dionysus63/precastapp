@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import type { OneOffCreateResult } from "@/app/quotes/one-off-actions";
 import { OneOffGrid, OneOffGridHint } from "@/components/quotes/one-off/one-off-grid";
 import { OneOffLeaveDialog } from "@/components/quotes/one-off/one-off-leave-dialog";
+import { BehindSheetsNotice } from "@/components/quotes/one-off/behind-sheets-notice";
 import { OneOffResults } from "@/components/quotes/one-off/one-off-results";
 import {
   mergeChangedSheets,
@@ -153,6 +154,31 @@ export function OneOffEditSheets({
     return ids;
   }, [circular.rows, circularBaseline, rect.rows, rectBaseline]);
 
+  /**
+   * The sheets saved before a mold, template or opening size changed: the
+   * grid calculates them with today's settings, the saved sheet still holds
+   * the old numbers (lib/drill-sheet-saved-check.ts).
+   */
+  const behindSheets = useMemo(
+    () =>
+      circular.rows.flatMap((row) => {
+        const differences = circularBaseline.get(row.id)?.behind;
+        return differences?.length
+          ? [{ id: row.id, structureNumber: row.structureNumber, differences }]
+          : [];
+      }),
+    [circular.rows, circularBaseline],
+  );
+  const behindIds = useMemo(
+    () => new Set(behindSheets.map((sheet) => sheet.id)),
+    [behindSheets],
+  );
+  /** The sheets the grid marks: their saved file is not what the grid shows. */
+  const markedIds = useMemo(
+    () => new Set([...changedIds, ...behindIds]),
+    [behindIds, changedIds],
+  );
+
   /** Numbers used twice in the grids, or by another structure on the job. */
   const duplicateNumbers = useMemo(() => {
     const gridNumbers = [...circular.rows, ...rect.rows].map(
@@ -199,15 +225,34 @@ export function OneOffEditSheets({
 
   /**
    * Saves the changed rows. With `afterHref` (the leave dialog), a fully
-   * successful save then goes there instead of showing the results.
+   * successful save then goes there instead of showing the results. With
+   * `ids`, saves those sheets instead (the ones that are out of date), as
+   * the grid shows them.
    */
-  function handleSave(afterHref?: string) {
-    if (!canSave) {
-      return;
+  function handleSave(afterHref?: string, ids: Set<string> = changedIds) {
+    if (ids === changedIds) {
+      if (!canSave) {
+        return;
+      }
+    } else {
+      const notReady =
+        circular.rows.some(
+          (row, index) =>
+            ids.has(row.id) && !rowMakesSheet(circularResults[index]),
+        ) ||
+        rect.rows.some(
+          (row, index) => ids.has(row.id) && !rectResults[index].ready,
+        );
+      if (ids.size === 0 || notReady || duplicateNumbers.size > 0) {
+        setSaveError(
+          "These sheets can't be updated until the rows marked in Status are fixed.",
+        );
+        return;
+      }
     }
     const merged = mergeChangedSheets({
-      circularRows: circular.rows.filter((row) => changedIds.has(row.id)),
-      rectRows: rect.rows.filter((row) => changedIds.has(row.id)),
+      circularRows: circular.rows.filter((row) => ids.has(row.id)),
+      rectRows: rect.rows.filter((row) => ids.has(row.id)),
       circularBaseline,
       rectBaseline,
       circularTemplates: circularOptions.templates,
@@ -378,7 +423,7 @@ export function OneOffEditSheets({
               rectOptions={rectOptions}
               editMode
               prices={prices}
-              changedRowIds={changedIds}
+              changedRowIds={markedIds}
               activeRowId={activeRow?.id ?? null}
               onActiveRowChange={(rowId) =>
                 setActiveRowIds((current) =>
@@ -404,6 +449,15 @@ export function OneOffEditSheets({
               jobId={data.job.id}
               openingCount={section.openingCount}
               savedSheetId={activeRow?.id ?? null}
+              savedFileNote={
+                !activeRow
+                  ? null
+                  : changedIds.has(activeRow.id)
+                    ? "Not saved yet: the PDF file is the sheet as last saved."
+                    : behindIds.has(activeRow.id)
+                      ? "The saved sheet is out of date: the PDF file still has the old numbers."
+                      : null
+              }
             />
           </div>
         </div>
@@ -450,6 +504,12 @@ export function OneOffEditSheets({
           There are no drill sheets on this job that can be edited here.
         </p>
       ) : null}
+
+      <BehindSheetsNotice
+        sheets={behindSheets}
+        updating={saving}
+        onUpdate={() => handleSave(undefined, behindIds)}
+      />
 
       {renderGrid("CIRCULAR")}
       {renderGrid("RECTANGULAR")}

@@ -2,6 +2,7 @@ import "server-only";
 
 import type { RectSheetFormValues } from "@/components/drill-sheets/rect-sheet-form";
 import type { DrillSheetFormValues } from "@/lib/drill-sheet-detail";
+import { findSavedSheetsBehind } from "@/lib/drill-sheet-saved-check";
 import { loadJobStructuresForBulkEdit } from "@/lib/job-structures-bulk-edit";
 import { withDatabaseRetry } from "@/lib/prisma";
 import {
@@ -19,6 +20,13 @@ export type OneOffEditSheet<Values> = {
   updatedAt: string;
   values: Values;
   row: OneOffRow;
+  /**
+   * Set when the saved sheet no longer matches what its numbers calculate to
+   * today (a mold, template or opening size changed after it was saved):
+   * what differs, in plain words. Saving the sheet again clears it. Only
+   * circular sheets can fall behind (lib/drill-sheet-saved-check.ts).
+   */
+  behind?: string[];
 };
 
 export type OneOffEditData = {
@@ -102,16 +110,17 @@ export async function loadOneOffEditData(
     return true;
   }
 
-  const circular = data.circular
-    .filter((sheet) =>
-      keep(sheet, sheet.values.manholeNumber, sheet.values.openings.length, false),
-    )
-    .map((sheet) => ({
-      structureId: sheet.structureId,
-      updatedAt: sheet.updatedAt,
-      values: sheet.values,
-      row: circularRowFromSheet(sheet.structureId, sheet.values, circularTemplates),
-    }));
+  const circularKept = data.circular.filter((sheet) =>
+    keep(sheet, sheet.values.manholeNumber, sheet.values.openings.length, false),
+  );
+  const behind = await findSavedSheetsBehind(circularKept);
+  const circular = circularKept.map((sheet) => ({
+    structureId: sheet.structureId,
+    updatedAt: sheet.updatedAt,
+    values: sheet.values,
+    row: circularRowFromSheet(sheet.structureId, sheet.values, circularTemplates),
+    behind: behind.get(sheet.structureId),
+  }));
 
   const rect = data.rect
     .filter((sheet) =>
