@@ -9,41 +9,94 @@ import {
   useState,
   type CSSProperties,
 } from "react";
-import { loadQuoteTextMeasure } from "@/lib/quote-text-measure";
+import { loadQuoteTextMeasures } from "@/lib/quote-text-measure";
 import {
   carrySoftBreaks,
   displayIndexToTyped,
   layoutWrappedText,
   typedIndexToDisplay,
   typedTextFromDisplay,
+  type MarkedTextMeasure,
   type TextMeasure,
 } from "@/lib/quote-text-wrap";
+import {
+  MARK_BOLD,
+  MARK_UNDERLINE,
+  marksAfterEdit,
+  marksFor,
+  marksOfRange,
+  sameMarks,
+  toggleMarkInRange,
+  typingMarksAt,
+  type TextMarks,
+} from "@/lib/text-marks";
 
 /**
- * The quote PDF's font measure, once its tables have loaded (null until
- * then, and for good if they cannot be loaded).
+ * The quote PDF's font measures, regular and bold, once their tables have
+ * loaded (null until then, and for good if they cannot be loaded).
  */
-export function useQuoteTextMeasure(): TextMeasure | null {
-  const [measure, setMeasure] = useState<TextMeasure | null>(null);
+export function useQuoteTextMeasures(): MarkedTextMeasure | null {
+  const [measures, setMeasures] = useState<MarkedTextMeasure | null>(null);
   useEffect(() => {
     let live = true;
-    loadQuoteTextMeasure()
+    loadQuoteTextMeasures()
       .then((loaded) => {
         if (live) {
-          setMeasure(() => loaded);
+          setMeasures(loaded);
         }
       })
       .catch(() => {
-        // Without the measure the box wraps as any text box does.
+        // Without the measures the box wraps as any text box does.
       });
     return () => {
       live = false;
     };
   }, []);
-  return measure;
+  return measures;
 }
 
-type Snapshot = { value: string; caret: number };
+/** What a B or U button calls on the box that has the caret. */
+export type TextMarkHandle = { toggle: (mark: number) => void };
+
+/**
+ * Bold and underline for a box. A text box cannot show them itself, so the
+ * box draws its text a second time, with the marks, on top of its own
+ * (which goes see-through). Bold is drawn as a thickened letter, not in the
+ * bold font: the letters must stay as wide as the ones the caret moves
+ * through. The line ends still allow for the PDF's wider bold letters.
+ */
+export type TextMarkFormatting = {
+  /** One mark per character of `value`; none when left out. */
+  marks: TextMarks | undefined;
+  boldMeasure: TextMeasure | null;
+  /**
+   * Called while the box has the caret, with the marks in effect there (of
+   * the picked text, or of what would be typed next), and with null when it
+   * loses the caret.
+   */
+  onActive: (handle: TextMarkHandle | null, marks: number) => void;
+};
+
+type Snapshot = { value: string; marks: number[]; caret: number };
+
+/** The on-screen look of a marked stretch. */
+function markStyle(marks: number): CSSProperties | undefined {
+  if (!marks) {
+    return undefined;
+  }
+  return {
+    ...(marks & MARK_BOLD
+      ? { WebkitTextStroke: "0.04em currentColor" }
+      : null),
+    ...(marks & MARK_UNDERLINE
+      ? {
+          textDecorationLine: "underline",
+          textDecorationThickness: "0.08em",
+          textUnderlineOffset: "0.14em",
+        }
+      : null),
+  };
+}
 
 /** Typing within this long of the last keystroke is one step of Ctrl+Z. */
 const UNDO_GROUP_MS = 700;
@@ -64,7 +117,8 @@ function caretAfterChange(from: string, to: string): number {
 type PdfWrappedTextareaProps = {
   /** The text as typed: only the line breaks the user put in. */
   value: string;
-  onChange: (value: string) => void;
+  /** `marks` are the text's marks after the change (see `formatting`). */
+  onChange: (value: string, marks: number[]) => void;
   measure: TextMeasure | null;
   /** Room for a line in the PDF cell, in points. */
   maxWidth: number;
@@ -75,6 +129,8 @@ type PdfWrappedTextareaProps = {
   ariaLabel: string;
   className?: string;
   style?: CSSProperties;
+  /** Given when parts of the text can be made bold or underlined. */
+  formatting?: TextMarkFormatting;
 };
 
 /**
@@ -84,6 +140,10 @@ type PdfWrappedTextareaProps = {
  * break wherever the PDF's wrap routine starts a new line (the same routine
  * and font measurements the PDF fill uses), and takes those breaks out again
  * before handing the text back, so what is stored is only what was typed.
+ *
+ * With `formatting`, Ctrl+B and Ctrl+U (or a button, through the handle)
+ * make the picked text bold or underlined; with nothing picked they switch
+ * the mark on or off for what is typed next.
  */
 export function PdfWrappedTextarea({
   value,
@@ -96,12 +156,25 @@ export function PdfWrappedTextarea({
   ariaLabel,
   className,
   style,
+  formatting,
 }: PdfWrappedTextareaProps) {
   const ref = useRef<HTMLTextAreaElement>(null);
+  const typedMarks = formatting?.marks;
+  const boldMeasure = formatting?.boldMeasure ?? null;
+  const marks = useMemo(() => marksFor(value, typedMarks), [value, typedMarks]);
   const layout = useMemo(
-    () => layoutWrappedText(value, measure, maxWidth),
-    [value, measure, maxWidth],
+    () =>
+      layoutWrappedText(
+        value,
+        measure,
+        maxWidth,
+        boldMeasure ? { marks, boldMeasure } : null,
+      ),
+    [value, measure, maxWidth, marks, boldMeasure],
   );
+  // Bold or underline switched on or off with nothing picked: the marks of
+  // what is typed next, for as long as the caret stays where it is.
+  const typingMarks = useRef<{ at: number; marks: number } | null>(null);
   // The caret to put back (as typed-text positions) after the next render.
   const pendingCaret = useRef<{ start: number; end: number } | null>(null);
   const [caretTick, restoreCaretSoon] = useReducer(
@@ -133,28 +206,104 @@ export function PdfWrappedTextarea({
     }
   }, [layout, caretTick]);
 
+  // The buttons keep one handle; it always reaches the latest render.
+  const latest = useRef<{
+    toggleMark: (mark: number) => void;
+    reportActive: () => void;
+  } | null>(null);
+  const handle = useMemo<TextMarkHandle>(
+    () => ({ toggle: (mark) => latest.current?.toggleMark(mark) }),
+    [],
+  );
+
+  function selectedTypedRange(element: HTMLTextAreaElement) {
+    return {
+      start: displayIndexToTyped(layout.soft, element.selectionStart),
+      end: displayIndexToTyped(layout.soft, element.selectionEnd),
+    };
+  }
+
+  /** Tells the buttons which marks are in effect where the caret is. */
+  function reportActive() {
+    const element = ref.current;
+    if (!formatting || !element || document.activeElement !== element) {
+      return;
+    }
+    const { start, end } = selectedTypedRange(element);
+    const waiting = typingMarks.current;
+    formatting.onActive(
+      handle,
+      start !== end
+        ? marksOfRange(value, marks, start, end)
+        : waiting && waiting.at === start
+          ? waiting.marks
+          : typingMarksAt(marks, start),
+    );
+  }
+
+  function toggleMark(mark: number) {
+    const element = ref.current;
+    if (!formatting || !element) {
+      return;
+    }
+    const { start, end } = selectedTypedRange(element);
+    if (start === end) {
+      const waiting = typingMarks.current;
+      const current =
+        waiting && waiting.at === start
+          ? waiting.marks
+          : typingMarksAt(marks, start);
+      typingMarks.current = { at: start, marks: current ^ mark };
+      reportActive();
+      return;
+    }
+    commit(value, toggleMarkInRange(value, marks, start, end, mark), {
+      start,
+      end,
+    });
+  }
+
+  useLayoutEffect(() => {
+    latest.current = { toggleMark, reportActive };
+  });
+  // After a change: the marks at the caret may be other ones now.
+  useLayoutEffect(() => {
+    latest.current?.reportActive();
+  }, [layout, marks, caretTick]);
+
   function commit(
     next: string,
+    nextMarks: number[],
     caret: { start: number; end: number },
     typing = false,
   ) {
     const now = Date.now();
     const log = history.current;
+    const textChanged = next !== value;
+    const changed = textChanged || !sameMarks(nextMarks, marks);
     const grouped = typing && now - log.lastTypedAt < UNDO_GROUP_MS;
-    if (!grouped && next !== value) {
-      log.undo.push({ value, caret: caretAfterChange(next, value) });
+    if (!grouped && changed) {
+      log.undo.push({
+        value,
+        marks,
+        // A change of marks alone leaves the caret where it is.
+        caret: textChanged ? caretAfterChange(next, value) : caret.end,
+      });
       if (log.undo.length > UNDO_LIMIT) {
         log.undo.shift();
       }
     }
-    if (next !== value) {
+    if (changed) {
       log.redo = [];
     }
     log.lastTypedAt = typing ? now : 0;
+    if (textChanged) {
+      typingMarks.current = null;
+    }
     pendingCaret.current = caret;
     restoreCaretSoon();
-    if (next !== value) {
-      onChange(next);
+    if (changed) {
+      onChange(next, nextMarks);
     }
   }
 
@@ -166,11 +315,19 @@ export function PdfWrappedTextarea({
     if (!snapshot) {
       return;
     }
-    to.push({ value, caret: caretAfterChange(snapshot.value, value) });
+    to.push({
+      value,
+      marks,
+      caret:
+        snapshot.value === value
+          ? snapshot.caret
+          : caretAfterChange(snapshot.value, value),
+    });
     log.lastTypedAt = 0;
+    typingMarks.current = null;
     pendingCaret.current = { start: snapshot.caret, end: snapshot.caret };
     restoreCaretSoon();
-    onChange(snapshot.value);
+    onChange(snapshot.value, snapshot.marks);
   }
 
   function handleChange(event: React.ChangeEvent<HTMLTextAreaElement>) {
@@ -208,14 +365,20 @@ export function PdfWrappedTextarea({
     if (singleParagraph) {
       typed = typed.replace(/\n/g, " ");
     }
-    commit(typed, { start, end }, inputType === "insertText");
-  }
-
-  function selectedTypedRange(element: HTMLTextAreaElement) {
-    return {
-      start: displayIndexToTyped(layout.soft, element.selectionStart),
-      end: displayIndexToTyped(layout.soft, element.selectionEnd),
-    };
+    // What was typed takes the marks switched on for it, if the caret is
+    // still where they were switched.
+    const waiting = typingMarks.current;
+    const typedLength = typed.length - value.length;
+    const nextMarks = marksAfterEdit(
+      value,
+      marks,
+      typed,
+      end,
+      waiting && typedLength > 0 && waiting.at === end - typedLength
+        ? waiting.marks
+        : undefined,
+    );
+    commit(typed, nextMarks, { start, end }, inputType === "insertText");
   }
 
   // Copy and cut hand over the text as typed, without the wrap's line breaks.
@@ -235,7 +398,27 @@ export function PdfWrappedTextarea({
     }
     event.clipboardData.setData("text/plain", value.slice(start, end));
     event.preventDefault();
-    commit(value.slice(0, start) + value.slice(end), { start, end: start });
+    const next = value.slice(0, start) + value.slice(end);
+    commit(next, marksAfterEdit(value, marks, next, start), {
+      start,
+      end: start,
+    });
+  }
+
+  function handleSelect(event: React.SyntheticEvent<HTMLTextAreaElement>) {
+    const waiting = typingMarks.current;
+    if (waiting) {
+      const { start, end } = selectedTypedRange(event.currentTarget);
+      if (start !== end || start !== waiting.at) {
+        typingMarks.current = null;
+      }
+    }
+    reportActive();
+  }
+
+  function handleBlur() {
+    typingMarks.current = null;
+    formatting?.onActive(null, 0);
   }
 
   function handleKeyDown(event: React.KeyboardEvent<HTMLTextAreaElement>) {
@@ -253,10 +436,15 @@ export function PdfWrappedTextarea({
     } else if (key === "y") {
       event.preventDefault();
       stepHistory("redo");
+    } else if (formatting && !event.shiftKey && (key === "b" || key === "u")) {
+      event.preventDefault();
+      toggleMark(key === "b" ? MARK_BOLD : MARK_UNDERLINE);
     }
   }
 
-  return (
+  // Until the measure loads the box wraps as any text box does.
+  const whiteSpace = measure ? "pre" : "pre-wrap";
+  const textarea = (
     <textarea
       ref={ref}
       value={layout.display}
@@ -264,20 +452,72 @@ export function PdfWrappedTextarea({
       onCopy={handleCopy}
       onCut={handleCut}
       onKeyDown={handleKeyDown}
+      onSelect={formatting ? handleSelect : undefined}
+      onFocus={formatting ? reportActive : undefined}
+      onBlur={formatting ? handleBlur : undefined}
       rows={Math.max(minRows, layout.lineCount)}
       wrap={measure ? "off" : "soft"}
       spellCheck={false}
       placeholder={placeholder}
       aria-label={ariaLabel}
       data-pdf-lines={layout.lineCount}
-      className={className}
+      className={formatting ? `${className ?? ""} marked-text-box block w-full` : className}
       style={{
-        // Until the measure loads the box wraps as any text box does.
-        whiteSpace: measure ? "pre" : "pre-wrap",
+        whiteSpace,
         overflow: "hidden",
         resize: "none",
         ...style,
+        ...(formatting ? { color: "transparent", caretColor: "black" } : null),
       }}
     />
+  );
+  if (!formatting) {
+    return textarea;
+  }
+
+  // The same text once more, with its marks, exactly over the box's own.
+  const shown: Array<{ text: string; marks: number }> = [];
+  let typedIndex = 0;
+  for (let index = 0; index < layout.display.length; index += 1) {
+    const char = layout.display[index]!;
+    // A break the wrap added between two characters stands for none.
+    const added = layout.soft[index] === "";
+    const entry = added || char === "\n" ? 0 : (marks[typedIndex] ?? 0);
+    if (!added) {
+      typedIndex += 1;
+    }
+    const last = shown[shown.length - 1];
+    if (last && last.marks === entry) {
+      last.text += char;
+    } else {
+      shown.push({ text: char, marks: entry });
+    }
+  }
+
+  return (
+    <span className="relative block min-w-0 flex-1 self-start">
+      {textarea}
+      <span
+        aria-hidden="true"
+        data-marked-text
+        className="pointer-events-none absolute inset-0 block text-black"
+        style={{
+          whiteSpace,
+          overflowWrap: measure ? undefined : "break-word",
+          overflow: "hidden",
+          ...style,
+        }}
+      >
+        {shown.map((piece, index) => (
+          <span
+            key={index}
+            data-marks={piece.marks || undefined}
+            style={markStyle(piece.marks)}
+          >
+            {piece.text}
+          </span>
+        ))}
+      </span>
+    </span>
   );
 }

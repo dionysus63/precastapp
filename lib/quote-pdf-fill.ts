@@ -245,7 +245,15 @@ export async function generateQuotePdfBytes(
 
   const measureDoc = await PDFDocument.load(mainTemplateBytes);
   const measureFont = await measureDoc.embedFont(StandardFonts.Helvetica);
-  const slices = paginateQuoteLineItems(lineItems, measureFont, columns);
+  const measureBoldFont = await measureDoc.embedFont(
+    StandardFonts.HelveticaBold,
+  );
+  const slices = paginateQuoteLineItems(
+    lineItems,
+    measureFont,
+    columns,
+    measureBoldFont,
+  );
   const pageCount = slices.length;
 
   const merged = await PDFDocument.create();

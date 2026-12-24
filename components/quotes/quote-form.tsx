@@ -619,6 +619,7 @@ export function QuoteForm({
   const {
     editingCustomStructureDraft,
     updateEditingCustomStructureDraft,
+    updateEditingCustomStructureDescription,
     updateEditingCustomStructureCostItems,
     openEditCustomStructureLine,
     closeEditCustomStructureLine,
@@ -1343,6 +1344,7 @@ export function QuoteForm({
     customPasteError,
     setCustomPasteError,
     updateCustomStructureRow,
+    updateCustomStructureRowDescription,
     updateCustomStructureRowCostItems,
     duplicateCustomStructureRow,
     customStructureNumbersInUse,
@@ -1892,6 +1894,9 @@ export function QuoteForm({
                 setCustomPasteError={setCustomPasteError}
                 onPaste={handleCustomStructurePaste}
                 updateCustomStructureRow={updateCustomStructureRow}
+                updateCustomStructureRowDescription={
+                  updateCustomStructureRowDescription
+                }
                 updateCustomStructureRowCostItems={
                   updateCustomStructureRowCostItems
                 }
@@ -1958,6 +1963,7 @@ export function QuoteForm({
           draft={editingCustomStructureDraft}
           printsDiscounts={showDiscount && hasDiscountedLine}
           onFieldChange={updateEditingCustomStructureDraft}
+          onDescriptionChange={updateEditingCustomStructureDescription}
           onCostItemsChange={updateEditingCustomStructureCostItems}
           onCancel={closeEditCustomStructureLine}
           onSave={handleSaveEditedCustomStructure}

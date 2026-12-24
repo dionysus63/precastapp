@@ -8,7 +8,10 @@ import {
   STANDARD_TABLE_COLUMNS,
 } from "@/lib/quote-pdf-layout";
 import { wrapText } from "@/lib/quote-pdf-line-items";
-import { loadQuoteTextMeasure } from "@/lib/quote-text-measure";
+import {
+  loadQuoteTextMeasure,
+  loadQuoteTextMeasures,
+} from "@/lib/quote-text-measure";
 import {
   carrySoftBreaks,
   displayIndexToTyped,
@@ -16,17 +19,24 @@ import {
   normalizeTextForWrap,
   typedIndexToDisplay,
   typedTextFromDisplay,
+  wrapMarkedText,
+  type MarkedTextMeasure,
   type TextMeasure,
 } from "@/lib/quote-text-wrap";
+import { MARK_BOLD, MARK_UNDERLINE, markRuns } from "@/lib/text-marks";
 import { toWinAnsiText } from "@/lib/win-ansi-text";
 
 let font: PDFFont;
+let boldFont: PDFFont;
 let measure: TextMeasure;
+let measures: MarkedTextMeasure;
 
 beforeAll(async () => {
   const doc = await PDFDocument.create();
   font = await doc.embedFont(StandardFonts.Helvetica);
+  boldFont = await doc.embedFont(StandardFonts.HelveticaBold);
   measure = await loadQuoteTextMeasure();
+  measures = await loadQuoteTextMeasures();
 });
 
 /**
@@ -126,6 +136,10 @@ describe("the browser's font measure", () => {
       "•€™ “quoted” – dash",
     ]) {
       expect(measure(text)).toBe(font.widthOfTextAtSize(text, FONT_SIZE));
+      expect(measures.regular(text)).toBe(measure(text));
+      expect(measures.bold(text)).toBe(
+        boldFont.widthOfTextAtSize(text, FONT_SIZE),
+      );
     }
   });
 });
@@ -231,5 +245,164 @@ describe("editing a wrapped display", () => {
     // At the break itself the caret starts the new line.
     expect(typedIndexToDisplay(layout.display, layout.soft, 7)).toBe(8);
     expect(typedIndexToDisplay(layout.display, layout.soft, 11)).toBe(12);
+  });
+});
+
+/** Marks for random stretches of `text`: none, bold, underline or both. */
+function randomMarks(text: string, random: () => number): number[] {
+  const marks: number[] = [];
+  while (marks.length < text.length) {
+    const mark = Math.floor(random() * 4);
+    const length = 1 + Math.floor(random() * 25);
+    for (let index = 0; index < length && marks.length < text.length; index += 1) {
+      marks.push(mark);
+    }
+  }
+  return marks;
+}
+
+/** Width of a printed line whose bold stretches are in the bold font. */
+function markedLineWidth(text: string, marks: number[] | undefined): number {
+  let width = 0;
+  let start = 0;
+  while (start < text.length) {
+    const bold = ((marks?.[start] ?? 0) & MARK_BOLD) !== 0;
+    let end = start + 1;
+    while (end < text.length && (((marks?.[end] ?? 0) & MARK_BOLD) !== 0) === bold) {
+      end += 1;
+    }
+    width += (bold ? boldFont : font).widthOfTextAtSize(
+      text.slice(start, end),
+      FONT_SIZE,
+    );
+    start = end;
+  }
+  return width;
+}
+
+describe("wrapMarkedText", () => {
+  it("wraps text with no marks exactly as the PDF wraps plain text", () => {
+    const random = randomSource(91);
+    for (let round = 0; round < 300; round += 1) {
+      const typed = randomText(random);
+      for (const maxWidth of WIDTHS) {
+        const lines = wrapMarkedText(
+          typed,
+          new Array(typed.length).fill(0),
+          measures,
+          maxWidth,
+        );
+        expect(lines.map((line) => line.text)).toEqual(pdfLines(typed, maxWidth));
+        expect(lines.every((line) => line.marks === undefined)).toBe(true);
+      }
+    }
+  });
+
+  it("does not let underline move a line end", () => {
+    const random = randomSource(92);
+    for (let round = 0; round < 100; round += 1) {
+      const typed = randomText(random);
+      const maxWidth = WIDTHS[round % WIDTHS.length]!;
+      const lines = wrapMarkedText(
+        typed,
+        new Array(typed.length).fill(MARK_UNDERLINE),
+        measures,
+        maxWidth,
+      );
+      expect(lines.map((line) => line.text)).toEqual(pdfLines(typed, maxWidth));
+    }
+  });
+
+  it("wraps text that is bold all through by the bold font", () => {
+    const maxWidth = quoteDescriptionTextWidth(STANDARD_TABLE_COLUMNS);
+    // One line in the regular font, too wide for one in the bold font.
+    let typed = "Custom 8' x 12' Valve Vault";
+    while (measures.bold(`${typed} x`) <= maxWidth) {
+      typed += " x";
+    }
+    typed += " x";
+    expect(pdfLines(typed, maxWidth)).toHaveLength(1);
+    const lines = wrapMarkedText(
+      typed,
+      new Array(typed.length).fill(MARK_BOLD),
+      measures,
+      maxWidth,
+    );
+    expect(lines.map((line) => line.text)).toEqual(
+      wrapText(typed, boldFont, FONT_SIZE, maxWidth),
+    );
+    // Bold letters are wider: the bold text needs a line more.
+    expect(lines).toHaveLength(2);
+  });
+
+  it("keeps every line inside the cell, bold stretches in the bold font", () => {
+    const random = randomSource(93);
+    for (let round = 0; round < 300; round += 1) {
+      const typed = randomText(random);
+      const marks = randomMarks(typed, random);
+      for (const maxWidth of WIDTHS) {
+        const lines = wrapMarkedText(typed, marks, measures, maxWidth);
+        for (const line of lines) {
+          // One character wider than the cell still gets a line of its own.
+          if (line.text.length > 1) {
+            expect(markedLineWidth(line.text, line.marks)).toBeLessThanOrEqual(
+              maxWidth,
+            );
+          }
+          expect(line.marks?.length ?? line.text.length).toBe(line.text.length);
+        }
+        // Nothing is lost or reordered: the lines hold the printed words.
+        expect(lines.map((line) => line.text).join(" ").replace(/\s+/g, "")).toBe(
+          typed
+            .split("\n")
+            .map((paragraph) => normalizeTextForWrap(paragraph))
+            .join(" ")
+            .replace(/\s+/g, ""),
+        );
+      }
+    }
+  });
+
+  it("carries each character's marks onto its printed line", () => {
+    const typed = "plain  BOLD ⅝\" under\n\nlast";
+    const marks = new Array(typed.length).fill(0);
+    for (let index = typed.indexOf("BOLD"); index < typed.indexOf("BOLD") + 4; index += 1) {
+      marks[index] = MARK_BOLD;
+    }
+    for (let index = typed.indexOf("⅝"); index < typed.indexOf("\n"); index += 1) {
+      marks[index] = MARK_UNDERLINE;
+    }
+    const lines = wrapMarkedText(typed, marks, measures, 500);
+    expect(lines.map((line) => line.text)).toEqual(['plain BOLD 5/8" under', "", "last"]);
+    expect(markRuns(lines[0]!.text, lines[0]!.marks)).toEqual([
+      { text: "plain ", marks: 0 },
+      { text: "BOLD", marks: MARK_BOLD },
+      { text: " ", marks: 0 },
+      // "⅝" prints as three characters, all underlined.
+      { text: '5/8" under', marks: MARK_UNDERLINE },
+    ]);
+    expect(lines[2]!.marks).toBeUndefined();
+  });
+});
+
+describe("layoutWrappedText with bold stretches", () => {
+  it("breaks where the PDF breaks the marked text", () => {
+    const random = randomSource(94);
+    for (let round = 0; round < 300; round += 1) {
+      const typed = randomText(random);
+      const marks = randomMarks(typed, random);
+      for (const maxWidth of WIDTHS) {
+        const layout = layoutWrappedText(typed, measure, maxWidth, {
+          marks,
+          boldMeasure: measures.bold,
+        });
+        expect(typedTextFromDisplay(layout.display, layout.soft)).toBe(typed);
+        expect(
+          layout.display.split("\n").map((line) => normalizeTextForWrap(line)),
+        ).toEqual(
+          wrapMarkedText(typed, marks, measures, maxWidth).map((line) => line.text),
+        );
+      }
+    }
   });
 });

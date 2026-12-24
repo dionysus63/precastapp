@@ -252,7 +252,16 @@ export async function generateInvoicePdfBytes(
   const columns = invoicePrintsDiscounts(invoice)
     ? DISCOUNT_TABLE_COLUMNS
     : STANDARD_TABLE_COLUMNS;
-  const slices = paginateInvoiceLineItems(lineItems, measureFont, columns);
+  // Rows are drawn with this bold font where a description is bold.
+  const measureBoldFont = await measureDoc.embedFont(
+    StandardFonts.HelveticaBold,
+  );
+  const slices = paginateInvoiceLineItems(
+    lineItems,
+    measureFont,
+    columns,
+    measureBoldFont,
+  );
   const showPriceNeeded = invoiceNeedsPrice(invoice);
 
   const merged = await PDFDocument.create();
