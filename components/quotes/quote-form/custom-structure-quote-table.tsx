@@ -1,10 +1,18 @@
 "use client";
 
-import { useState, type CSSProperties, type ReactNode } from "react";
+import {
+  useCallback,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import { CustomStructureCostBreakdown } from "@/components/quotes/custom-structure-cost-breakdown";
 import {
   PdfWrappedTextarea,
-  useQuoteTextMeasure,
+  useQuoteTextMeasures,
+  type TextMarkFormatting,
+  type TextMarkHandle,
 } from "@/components/quotes/quote-form/pdf-wrapped-textarea";
 import {
   customStructureRowPrices,
@@ -36,7 +44,9 @@ import {
 } from "@/lib/quote-pdf-layout";
 import { createDefaultCostItem } from "@/lib/quotes/custom-structure";
 import type { CustomStructureCostItem } from "@/lib/quotes/types";
-import type { TextMeasure } from "@/lib/quote-text-wrap";
+import type { MarkedTextMeasure } from "@/lib/quote-text-wrap";
+import { selectedClassName } from "@/lib/selected-styles";
+import { MARK_BOLD, MARK_UNDERLINE, type TextMarks } from "@/lib/text-marks";
 
 /**
  * One point of the quote PDF on screen. The table below is the PDF's own item
@@ -81,6 +91,10 @@ const stripInputClassName =
   "rounded border border-slate-300 bg-white px-1.5 py-0.5 text-xs text-slate-900";
 
 const stripButtonClassName = "rounded btn-plain px-2 py-0.5 text-2xs font-semibold";
+
+/** The B and U buttons over the table. */
+const markButtonClassName =
+  "h-6 w-7 rounded border text-xs disabled:cursor-not-allowed disabled:opacity-40";
 
 function columnList(columns: QuoteTableColumns) {
   return [
@@ -162,16 +176,20 @@ function FigureCell({
 function CustomStructureQuoteRow({
   row,
   columns,
-  measure,
+  measures,
+  onMarksActive,
   onFieldChange,
+  onDescriptionChange,
   onCostItemsChange,
   onDuplicate,
   onRemove,
 }: {
   row: CustomStructureRow;
   columns: QuoteTableColumns;
-  measure: TextMeasure | null;
+  measures: MarkedTextMeasure | null;
+  onMarksActive: TextMarkFormatting["onActive"];
   onFieldChange: (field: CustomStructureRowField, value: string) => void;
+  onDescriptionChange: (description: string, marks: TextMarks) => void;
   onCostItemsChange: (costItems: CustomStructureCostItem[]) => void;
   onDuplicate?: () => void;
   onRemove?: () => void;
@@ -228,7 +246,7 @@ function CustomStructureQuoteRow({
           <PdfWrappedTextarea
             value={row.structureNumber}
             onChange={(value) => onFieldChange("structureNumber", value)}
-            measure={measure}
+            measure={measures?.regular ?? null}
             maxWidth={quoteItemTextWidth(columns)}
             singleParagraph
             ariaLabel="Structure number"
@@ -249,9 +267,14 @@ function CustomStructureQuoteRow({
         <label className={fieldCellClassName}>
           <PdfWrappedTextarea
             value={row.description}
-            onChange={(value) => onFieldChange("description", value)}
-            measure={measure}
+            onChange={onDescriptionChange}
+            measure={measures?.regular ?? null}
             maxWidth={quoteDescriptionTextWidth(columns)}
+            formatting={{
+              marks: row.descriptionMarks,
+              boldMeasure: measures?.bold ?? null,
+              onActive: onMarksActive,
+            }}
             placeholder="Description"
             ariaLabel={`Description of ${label}`}
             className={fieldClassName}
@@ -386,11 +409,15 @@ function CustomStructureQuoteRow({
  * `printsDiscounts` picks the table the quote prints: the standard one, or
  * the one with List Price, Disc % and Net Price, whose description column is
  * narrower.
+ *
+ * The B and U buttons over the table make the words picked in a description
+ * bold or underlined, as the quote then prints them.
  */
 export function CustomStructureQuoteTable({
   rows,
   printsDiscounts,
   onFieldChange,
+  onDescriptionChange,
   onCostItemsChange,
   onDuplicate,
   onRemove,
@@ -402,19 +429,70 @@ export function CustomStructureQuoteTable({
     field: CustomStructureRowField,
     value: string,
   ) => void;
+  /** A description as typed, with which of its characters are bold or underlined. */
+  onDescriptionChange: (
+    id: string,
+    description: string,
+    marks: TextMarks,
+  ) => void;
   onCostItemsChange: (id: string, costItems: CustomStructureCostItem[]) => void;
   onDuplicate?: (id: string) => void;
   /** Left out when a structure cannot be taken away (the last one, an edit). */
   onRemove?: (id: string) => void;
 }) {
-  const measure = useQuoteTextMeasure();
+  const measures = useQuoteTextMeasures();
   const columns = printsDiscounts
     ? DISCOUNT_TABLE_COLUMNS
     : STANDARD_TABLE_COLUMNS;
   const headed = columnList(columns);
 
+  // The description box that has the caret, and the marks in effect there
+  // (null while no description has it: the buttons then have nothing to do).
+  const activeBox = useRef<TextMarkHandle | null>(null);
+  const [activeMarks, setActiveMarks] = useState<number | null>(null);
+  const handleMarksActive = useCallback(
+    (handle: TextMarkHandle | null, marks: number) => {
+      activeBox.current = handle;
+      setActiveMarks(handle ? marks : null);
+    },
+    [],
+  );
+  const markButtons = [
+    { mark: MARK_BOLD, label: "Bold", letter: "B", look: "font-bold" },
+    { mark: MARK_UNDERLINE, label: "Underline", letter: "U", look: "underline" },
+  ];
+
   return (
     <div className="overflow-x-auto">
+      <div
+        className="mb-1.5 flex flex-wrap items-center gap-1.5"
+        data-mark-buttons
+      >
+        {markButtons.map((button) => {
+          const on = activeMarks !== null && (activeMarks & button.mark) !== 0;
+          return (
+            <button
+              key={button.label}
+              type="button"
+              aria-label={button.label}
+              aria-pressed={on}
+              title={`${button.label} (Ctrl+${button.letter})`}
+              disabled={activeMarks === null}
+              // Keeps the caret, and what is picked, in the description.
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => activeBox.current?.toggle(button.mark)}
+              className={`${markButtonClassName} ${button.look} ${
+                on ? selectedClassName : "btn-plain"
+              }`}
+            >
+              {button.letter}
+            </button>
+          );
+        })}
+        <span className="text-2xs text-slate-600">
+          Pick words in a description, then B for bold or U for underline.
+        </span>
+      </div>
       <div
         className="box-content border border-black bg-white"
         style={
@@ -448,8 +526,12 @@ export function CustomStructureQuoteTable({
             key={row.id}
             row={row}
             columns={columns}
-            measure={measure}
+            measures={measures}
+            onMarksActive={handleMarksActive}
             onFieldChange={(field, value) => onFieldChange(row.id, field, value)}
+            onDescriptionChange={(description, marks) =>
+              onDescriptionChange(row.id, description, marks)
+            }
             onCostItemsChange={(costItems) =>
               onCostItemsChange(row.id, costItems)
             }

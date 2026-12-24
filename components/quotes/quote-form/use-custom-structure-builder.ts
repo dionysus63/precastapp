@@ -15,7 +15,8 @@ import {
   resolveCustomStructureUnitPrice,
 } from "@/lib/quotes/custom-structure";
 import type { CustomStructureCostItem } from "@/lib/quotes/types";
-import { plainTextToRichText, sanitizeRichText } from "@/lib/rich-text";
+import { markedTextToRichText } from "@/lib/rich-text";
+import type { TextMarks } from "@/lib/text-marks";
 import {
   createDefaultCustomStructureRow,
   createLineId,
@@ -25,6 +26,8 @@ import {
   formatStructureNumberList,
   isBlankCustomStructureRow,
   isCustomStructureRowUserContent,
+  withCustomStructureDescription,
+  withCustomStructureField,
   type CustomStructureImportState,
   type CustomStructureRow,
   type CustomStructureRowField,
@@ -67,7 +70,22 @@ export function useCustomStructureBuilder({
   ) {
     setCustomStructureRows((current) =>
       current.map((row) =>
-        row.id === id ? { ...row, [field]: value } : row,
+        row.id === id ? withCustomStructureField(row, field, value) : row,
+      ),
+    );
+  }
+
+  /** The description as typed in the table, with its bold and underline. */
+  function updateCustomStructureRowDescription(
+    id: string,
+    description: string,
+    marks: TextMarks,
+  ) {
+    setCustomStructureRows((current) =>
+      current.map((row) =>
+        row.id === id
+          ? withCustomStructureDescription(row, description, marks)
+          : row,
       ),
     );
   }
@@ -291,8 +309,11 @@ export function useCustomStructureBuilder({
         type: "CUSTOM_STRUCTURE",
         typeLabel: quoteLineItemTypeLabels.CUSTOM_STRUCTURE,
         item: row.structureNumber.trim() || "Custom Structure",
-        // Typed as plain text, the way the quote PDF prints it.
-        description: sanitizeRichText(plainTextToRichText(row.description)),
+        // Typed as the quote PDF prints it; bold and underline go along.
+        description: markedTextToRichText(
+          row.description,
+          row.descriptionMarks,
+        ),
         qty: row.qty || "1",
         unit: "EA",
         unitPrice: resolveCustomStructureUnitPrice(row.unitPrice, row.costItems),
@@ -327,6 +348,7 @@ export function useCustomStructureBuilder({
     customPasteError,
     setCustomPasteError,
     updateCustomStructureRow,
+    updateCustomStructureRowDescription,
     updateCustomStructureRowCostItems,
     duplicateCustomStructureRow,
     customStructureNumbersInUse,

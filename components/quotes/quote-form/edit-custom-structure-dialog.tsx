@@ -2,6 +2,7 @@
 
 import { CustomStructureQuoteTable } from "@/components/quotes/quote-form/custom-structure-quote-table";
 import type { CustomStructureCostItem } from "@/lib/quotes/types";
+import type { TextMarks } from "@/lib/text-marks";
 import type {
   CustomStructureRow,
   CustomStructureRowField,
@@ -15,6 +16,7 @@ export function EditCustomStructureDialog({
   draft,
   printsDiscounts,
   onFieldChange,
+  onDescriptionChange,
   onCostItemsChange,
   onCancel,
   onSave,
@@ -23,6 +25,7 @@ export function EditCustomStructureDialog({
   /** The quote prints its List Price / Disc % / Net Price table. */
   printsDiscounts: boolean;
   onFieldChange: (field: CustomStructureRowField, value: string) => void;
+  onDescriptionChange: (description: string, marks: TextMarks) => void;
   onCostItemsChange: (costItems: CustomStructureCostItem[]) => void;
   onCancel: () => void;
   onSave: () => void;
@@ -43,6 +46,9 @@ export function EditCustomStructureDialog({
             rows={[draft]}
             printsDiscounts={printsDiscounts}
             onFieldChange={(_id, field, value) => onFieldChange(field, value)}
+            onDescriptionChange={(_id, description, marks) =>
+              onDescriptionChange(description, marks)
+            }
             onCostItemsChange={(_id, costItems) => onCostItemsChange(costItems)}
           />
         </div>

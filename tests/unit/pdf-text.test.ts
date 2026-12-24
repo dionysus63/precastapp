@@ -117,7 +117,9 @@ describe("rows taller than a page", () => {
     const drawnLines = pages
       .flatMap((page) => page.items)
       .flatMap((item) => item.descriptionLines ?? []);
-    expect(drawnLines.filter((line) => line.startsWith("Exclusion"))).toHaveLength(120);
+    expect(
+      drawnLines.filter((line) => line.text.startsWith("Exclusion")),
+    ).toHaveLength(120);
   });
 
   it("splits a ticket row the same way", async () => {

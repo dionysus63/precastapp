@@ -9,13 +9,12 @@ import {
 import type { EditableQuoteLineItem } from "@/components/quotes/quote-utils";
 import { resolveCustomStructureUnitPrice } from "@/lib/quotes/custom-structure";
 import type { CustomStructureCostItem } from "@/lib/quotes/types";
-import {
-  plainTextToRichText,
-  richTextToPlainText,
-  sanitizeRichText,
-} from "@/lib/rich-text";
+import { markedTextToRichText, richTextToMarkedText } from "@/lib/rich-text";
+import { hasMarks, sameMarks, type TextMarks } from "@/lib/text-marks";
 import {
   customStructureRowDiscount,
+  withCustomStructureDescription,
+  withCustomStructureField,
   type CustomStructureRow,
   type CustomStructureRowField,
 } from "@/components/quotes/quote-form/quote-form-utils";
@@ -40,7 +39,19 @@ export function useCustomStructureLineEditor({
     value: string,
   ) {
     setEditingCustomStructureDraft((current) =>
-      current ? { ...current, [field]: value } : current,
+      current ? withCustomStructureField(current, field, value) : current,
+    );
+  }
+
+  /** The description as typed in the table, with its bold and underline. */
+  function updateEditingCustomStructureDescription(
+    description: string,
+    marks: TextMarks,
+  ) {
+    setEditingCustomStructureDraft((current) =>
+      current
+        ? withCustomStructureDescription(current, description, marks)
+        : current,
     );
   }
 
@@ -54,12 +65,15 @@ export function useCustomStructureLineEditor({
 
   const openEditCustomStructureLine = useCallback(
     (line: EditableQuoteLineItem) => {
+      // The popup shows the text as the quote PDF prints it, with the bold
+      // and underline the line carries.
+      const stored = richTextToMarkedText(line.description);
       setEditingCustomStructureLineId(line.id);
       setEditingCustomStructureDraft({
         id: line.id,
         structureNumber: line.item,
-        // The popup shows plain text, as the quote PDF prints it.
-        description: richTextToPlainText(line.description),
+        description: stored.text,
+        descriptionMarks: hasMarks(stored.marks) ? stored.marks : undefined,
         qty: line.qty,
         unitPrice: line.unitPrice,
         discountPercent: line.discountPercent ?? "",
@@ -94,9 +108,11 @@ export function useCustomStructureLineEditor({
           return line;
         }
         // A description left as it was keeps its stored form (older lines
-        // may carry bold or italics, which only the screen shows).
+        // may carry italics, which only the screen shows).
+        const stored = richTextToMarkedText(line.description);
         const descriptionEdited =
-          draft.description !== richTextToPlainText(line.description);
+          draft.description !== stored.text ||
+          !sameMarks(draft.descriptionMarks, stored.marks);
         const discountEdited =
           (draft.discountPercent ?? "").trim() !==
           (line.discountPercent ?? "").trim();
@@ -104,7 +120,7 @@ export function useCustomStructureLineEditor({
           ...line,
           item: draft.structureNumber.trim() || line.item,
           description: descriptionEdited
-            ? sanitizeRichText(plainTextToRichText(draft.description))
+            ? markedTextToRichText(draft.description, draft.descriptionMarks)
             : line.description,
           qty: draft.qty || "1",
           unitPrice: resolvedUnitPrice,
@@ -121,6 +137,7 @@ export function useCustomStructureLineEditor({
   return {
     editingCustomStructureDraft,
     updateEditingCustomStructureDraft,
+    updateEditingCustomStructureDescription,
     updateEditingCustomStructureCostItems,
     openEditCustomStructureLine,
     closeEditCustomStructureLine,

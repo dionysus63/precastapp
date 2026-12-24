@@ -6,6 +6,7 @@
  * font measurements, so a box in the form breaks its lines exactly where the
  * printed quote does. No pdf-lib import here: this runs in the browser too.
  */
+import { hasMarks, MARK_BOLD, type TextMarks } from "@/lib/text-marks";
 import { toWinAnsiText } from "@/lib/win-ansi-text";
 
 /** Width of a piece of text, in the units `maxWidth` is given in. */
@@ -29,19 +30,34 @@ export function wrapNormalizedRanges(
   measure: TextMeasure,
   maxWidth: number,
 ): TextRange[] {
+  return wrapRanges(
+    normalized,
+    (start, end) => measure(normalized.slice(start, end)),
+    maxWidth,
+  );
+}
+
+/** Width of the characters from `start` up to `end` of the text being wrapped. */
+type RangeMeasure = (start: number, end: number) => number;
+
+function wrapRanges(
+  normalized: string,
+  measureRange: RangeMeasure,
+  maxWidth: number,
+): TextRange[] {
   const ranges: TextRange[] = [];
   let offset = 0;
 
   while (offset < normalized.length) {
     const remaining = normalized.slice(offset);
-    if (measure(remaining) <= maxWidth) {
+    if (measureRange(offset, normalized.length) <= maxWidth) {
       ranges.push({ start: offset, end: normalized.length });
       break;
     }
 
     let fitEnd = 0;
     for (let end = 1; end <= remaining.length; end += 1) {
-      if (measure(remaining.slice(0, end)) > maxWidth) {
+      if (measureRange(offset, offset + end) > maxWidth) {
         break;
       }
       fitEnd = end;
@@ -92,6 +108,81 @@ export function wrapTextLines(
   return wrapNormalizedRanges(normalized, measure, maxWidth).map((range) =>
     normalized.slice(range.start, range.end),
   );
+}
+
+/** The quote table's two fonts: bold letters are wider. */
+export type MarkedTextMeasure = { regular: TextMeasure; bold: TextMeasure };
+
+/**
+ * Width of a stretch whose bold parts are measured in the bold font. A
+ * stretch with no bold in it is measured in one piece, as plain text is.
+ */
+function markedRangeMeasure(
+  normalized: string,
+  marks: TextMarks,
+  measure: MarkedTextMeasure,
+): RangeMeasure {
+  const isBold = (index: number) => ((marks[index] ?? 0) & MARK_BOLD) !== 0;
+  return (start, end) => {
+    let width = 0;
+    let runStart = start;
+    while (runStart < end) {
+      const bold = isBold(runStart);
+      let runEnd = runStart + 1;
+      while (runEnd < end && isBold(runEnd) === bold) {
+        runEnd += 1;
+      }
+      width += (bold ? measure.bold : measure.regular)(
+        normalized.slice(runStart, runEnd),
+      );
+      runStart = runEnd;
+    }
+    return width;
+  };
+}
+
+/** A printed line; `marks` (one per character) only when it carries any. */
+export type MarkedLine = { text: string; marks?: number[] };
+
+/**
+ * The printed lines of text that carries bold or underline (`marks`, one
+ * per character of `text`): one wrap per paragraph, an empty line for an
+ * empty paragraph. Text with no marks wraps exactly as wrapTextLines wraps
+ * each of its paragraphs.
+ */
+export function wrapMarkedText(
+  text: string,
+  marks: TextMarks,
+  measure: MarkedTextMeasure,
+  maxWidth: number,
+): MarkedLine[] {
+  const lines: MarkedLine[] = [];
+  let offset = 0;
+  for (const paragraph of text.split("\n")) {
+    const source = normalizeWithSource(paragraph);
+    const printedMarks = source.rawStart.map(
+      (rawIndex) => marks[offset + rawIndex] ?? 0,
+    );
+    offset += paragraph.length + 1;
+    if (!source.text) {
+      lines.push({ text: "" });
+      continue;
+    }
+    const ranges = wrapRanges(
+      source.text,
+      markedRangeMeasure(source.text, printedMarks, measure),
+      maxWidth,
+    );
+    for (const range of ranges) {
+      const lineMarks = printedMarks.slice(range.start, range.end);
+      lines.push(
+        hasMarks(lineMarks)
+          ? { text: source.text.slice(range.start, range.end), marks: lineMarks }
+          : { text: source.text.slice(range.start, range.end) },
+      );
+    }
+  }
+  return lines;
 }
 
 /**
@@ -161,12 +252,17 @@ export function layoutWrappedText(
   typed: string,
   measure: TextMeasure | null,
   maxWidth: number,
+  /** Bold stretches of `typed` (one mark per character) and their font. */
+  marked?: { marks: TextMarks; boldMeasure: TextMeasure } | null,
 ): WrappedTextLayout {
   let display = "";
   const soft: Array<string | undefined> = [];
   const paragraphs = typed.split("\n");
+  let paragraphStart = 0;
 
   paragraphs.forEach((paragraph, paragraphIndex) => {
+    const offset = paragraphStart;
+    paragraphStart += paragraph.length + 1;
     if (paragraphIndex > 0) {
       display += "\n";
     }
@@ -175,7 +271,20 @@ export function layoutWrappedText(
       return;
     }
     const source = normalizeWithSource(paragraph);
-    const ranges = wrapNormalizedRanges(source.text, measure, maxWidth);
+    const printedMarks = marked
+      ? source.rawStart.map((rawIndex) => marked.marks[offset + rawIndex] ?? 0)
+      : null;
+    const ranges =
+      marked && printedMarks && hasMarks(printedMarks)
+        ? wrapRanges(
+            source.text,
+            markedRangeMeasure(source.text, printedMarks, {
+              regular: measure,
+              bold: marked.boldMeasure,
+            }),
+            maxWidth,
+          )
+        : wrapNormalizedRanges(source.text, measure, maxWidth);
     if (ranges.length <= 1) {
       display += paragraph;
       return;

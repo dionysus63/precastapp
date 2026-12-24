@@ -147,6 +147,16 @@ body {
   text-decoration: underline;
 }
 
+/* A text box whose letters are drawn by a layer on top of it
+   (components/quotes/quote-form/pdf-wrapped-textarea.tsx): picked text
+   stays see-through too, so the layer's letters are the only ones. */
+.marked-text-box::selection {
+  color: transparent;
+  /* Naming one colour here switches the browser's own highlight off, so
+     the highlight is named too. */
+  background-color: #b3d7ff;
+}
+
 .rich-text-editor:empty::before {
   content: attr(data-placeholder);
   color: var(--color-slate-400);

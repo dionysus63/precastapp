@@ -5,6 +5,7 @@ import { CustomStructureQuoteTable } from "@/components/quotes/quote-form/custom
 import { formatQuoteCurrency } from "@/components/quotes/quote-utils";
 import { normalizeDiscountPercent } from "@/lib/pricing/line-discount";
 import type { CustomStructureCostItem } from "@/lib/quotes/types";
+import type { TextMarks } from "@/lib/text-marks";
 import {
   createDefaultCustomStructureRow,
   customStructureRowPrices,
@@ -30,6 +31,7 @@ export function AddCustomStructurePanel({
   setCustomPasteError,
   onPaste,
   updateCustomStructureRow,
+  updateCustomStructureRowDescription,
   updateCustomStructureRowCostItems,
   duplicateCustomStructureRow,
   onCancel,
@@ -52,6 +54,11 @@ export function AddCustomStructurePanel({
     id: string,
     field: CustomStructureRowField,
     value: string,
+  ) => void;
+  updateCustomStructureRowDescription: (
+    id: string,
+    description: string,
+    marks: TextMarks,
   ) => void;
   updateCustomStructureRowCostItems: (
     id: string,
@@ -150,6 +157,7 @@ export function AddCustomStructurePanel({
           rows={customStructureRows}
           printsDiscounts={printsDiscounts}
           onFieldChange={updateCustomStructureRow}
+          onDescriptionChange={updateCustomStructureRowDescription}
           onCostItemsChange={updateCustomStructureRowCostItems}
           onDuplicate={duplicateCustomStructureRow}
           onRemove={

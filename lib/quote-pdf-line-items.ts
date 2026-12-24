@@ -1,8 +1,18 @@
 import type { PDFPage, PDFFont } from "pdf-lib";
 import { rgb } from "pdf-lib";
 import { toWinAnsiText } from "@/lib/pdf-text";
-import { wrapTextLines } from "@/lib/quote-text-wrap";
-import { richTextToPlainText } from "@/lib/rich-text";
+import {
+  wrapMarkedText,
+  wrapTextLines,
+  type MarkedLine,
+} from "@/lib/quote-text-wrap";
+import { richTextToMarkedText, richTextToPlainText } from "@/lib/rich-text";
+import {
+  hasMarks,
+  MARK_BOLD,
+  MARK_UNDERLINE,
+  markRuns,
+} from "@/lib/text-marks";
 import {
   CONT_TABLE_LAYOUT,
   MAIN_TABLE_LAYOUT,
@@ -51,11 +61,17 @@ export type QuoteDrawLineItem = {
   /** Zero-height marker: pagination starts a new page here. */
   isPageBreak?: boolean;
   /**
-   * Already-wrapped plain description lines, used instead of
-   * description — set on the pieces of a row too tall for one page.
+   * Already-wrapped description lines, used instead of description — set
+   * on the pieces of a row too tall for one page.
    */
-  descriptionLines?: string[];
+  descriptionLines?: QuoteDescriptionLine[];
 };
+
+/**
+ * One printed line of a description. `marks` (one per character) is there
+ * only when part of the line is bold or underlined.
+ */
+export type QuoteDescriptionLine = MarkedLine;
 
 export type QuoteLineItemPageSlice = {
   items: QuoteDrawLineItem[];
@@ -77,12 +93,33 @@ export function wrapText(
   );
 }
 
+/** A description may only carry bold or underline if it has such a tag. */
+const MARK_TAG = /<(b|strong|u)\b/i;
+
 function measureDescriptionLines(
   description: string,
   font: PDFFont,
+  boldFont: PDFFont,
   fontSize: number,
   maxWidth: number,
-): string[] {
+): QuoteDescriptionLine[] {
+  if (MARK_TAG.test(description)) {
+    const marked = richTextToMarkedText(description);
+    if (hasMarks(marked.marks)) {
+      // Bold letters are wider, so they are measured in the bold font.
+      const lines = wrapMarkedText(
+        marked.text,
+        marked.marks,
+        {
+          regular: (piece) => font.widthOfTextAtSize(piece, fontSize),
+          bold: (piece) => boldFont.widthOfTextAtSize(piece, fontSize),
+        },
+        maxWidth,
+      );
+      return lines.some((line) => line.text) ? lines : [];
+    }
+  }
+
   // After decoding: entities like &#8243; only become ″ here.
   const plainText = toWinAnsiText(richTextToPlainText(description));
   if (!plainText.trim()) {
@@ -90,15 +127,17 @@ function measureDescriptionLines(
   }
 
   const paragraphs = plainText.split("\n");
-  const lines: string[] = [];
+  const lines: QuoteDescriptionLine[] = [];
 
   for (const paragraph of paragraphs) {
     if (!paragraph.trim()) {
-      lines.push("");
+      lines.push({ text: "" });
       continue;
     }
 
-    lines.push(...wrapText(paragraph, font, fontSize, maxWidth));
+    for (const text of wrapText(paragraph, font, fontSize, maxWidth)) {
+      lines.push({ text });
+    }
   }
 
   return lines;
@@ -108,14 +147,16 @@ function measureDescriptionLines(
 function descriptionLinesFor(
   item: QuoteDrawLineItem,
   font: PDFFont,
+  boldFont: PDFFont,
   fontSize: number,
   columns: QuoteTableColumns,
-): string[] {
+): QuoteDescriptionLine[] {
   return (
     item.descriptionLines ??
     measureDescriptionLines(
       item.description,
       font,
+      boldFont,
       fontSize,
       descriptionTextWidth(columns),
     )
@@ -136,6 +177,7 @@ function measureSeparatorHeight(): number {
 function splitOversizedRows(
   items: QuoteDrawLineItem[],
   font: PDFFont,
+  boldFont: PDFFont,
   columns: QuoteTableColumns,
 ): QuoteDrawLineItem[] {
   const layout = MAIN_TABLE_LAYOUT;
@@ -150,11 +192,18 @@ function splitOversizedRows(
   return items.flatMap((item) => {
     if (
       item.isPageBreak ||
-      measureRowHeight(item, font, layout, columns) <= availableHeight(layout)
+      measureRowHeight(item, font, layout, columns, boldFont) <=
+        availableHeight(layout)
     ) {
       return [item];
     }
-    const lines = descriptionLinesFor(item, font, layout.fontSize, columns);
+    const lines = descriptionLinesFor(
+      item,
+      font,
+      boldFont,
+      layout.fontSize,
+      columns,
+    );
     if (lines.length <= maxLines) {
       return [item];
     }
@@ -184,6 +233,8 @@ export function measureRowHeight(
   font: PDFFont,
   layout: QuoteTableLayout,
   columns: QuoteTableColumns = STANDARD_TABLE_COLUMNS,
+  /** The font bold stretches of a description are measured in. */
+  boldFont: PDFFont = font,
 ): number {
   if (item.isPageBreak) {
     return 0;
@@ -192,6 +243,7 @@ export function measureRowHeight(
     const descLines = descriptionLinesFor(
       item,
       font,
+      boldFont,
       layout.fontSize,
       columns,
     );
@@ -203,7 +255,13 @@ export function measureRowHeight(
     );
   }
 
-  const descLines = descriptionLinesFor(item, font, layout.fontSize, columns);
+  const descLines = descriptionLinesFor(
+    item,
+    font,
+    boldFont,
+    layout.fontSize,
+    columns,
+  );
   const itemLines = wrapText(
     item.item,
     font,
@@ -226,12 +284,13 @@ function suffixFitsMain(
   items: QuoteDrawLineItem[],
   startIndex: number,
   font: PDFFont,
+  boldFont: PDFFont,
   columns: QuoteTableColumns,
 ): boolean {
   const slice = items.slice(startIndex);
   const height = slice.reduce(
     (sum, item) =>
-      sum + measureRowHeight(item, font, MAIN_TABLE_LAYOUT, columns),
+      sum + measureRowHeight(item, font, MAIN_TABLE_LAYOUT, columns, boldFont),
     0,
   );
   return height <= availableHeight(MAIN_TABLE_LAYOUT);
@@ -252,11 +311,17 @@ export function paginateQuoteLineItems(
   items: QuoteDrawLineItem[],
   font: PDFFont,
   columns: QuoteTableColumns = STANDARD_TABLE_COLUMNS,
+  /**
+   * The font the rows are drawn with where a description is bold. Pass it
+   * whenever the rows are drawn with one: bold letters are wider, so a bold
+   * description can take more lines than the same words in `font`.
+   */
+  boldFont: PDFFont = font,
 ): QuoteLineItemPageSlice[] {
   // Split at forced breaks (markers consumed; empty segments from leading
   // or doubled breaks produce no blank pages).
   const segments: QuoteDrawLineItem[][] = [[]];
-  for (const item of splitOversizedRows(items, font, columns)) {
+  for (const item of splitOversizedRows(items, font, boldFont, columns)) {
     if (item.isPageBreak) {
       segments.push([]);
     } else {
@@ -285,6 +350,7 @@ export function paginateQuoteLineItems(
         font,
         CONT_TABLE_LAYOUT,
         columns,
+        boldFont,
       );
       if (group.length > 0 && usedHeight + rowHeight > maxHeight) {
         break;
@@ -315,7 +381,7 @@ export function paginateQuoteLineItems(
 
   let index = 0;
   for (;;) {
-    if (suffixFitsMain(items2, index, font, columns)) {
+    if (suffixFitsMain(items2, index, font, boldFont, columns)) {
       pages.push({ items: items2.slice(index), isLastPage: true });
       return pages;
     }
@@ -421,6 +487,47 @@ function drawTextUnderline(
   });
 }
 
+/**
+ * How far a piece of text moves the pen. pdf-lib draws the letters one
+ * after the other with no kerning, so this is the sum of their own widths
+ * (widthOfTextAtSize takes kerning off, which would let the next piece of a
+ * line overlap this one by a hair).
+ */
+function advanceWidth(font: PDFFont, text: string, fontSize: number): number {
+  let width = 0;
+  for (const char of text) {
+    width += font.widthOfTextAtSize(char, fontSize);
+  }
+  return width;
+}
+
+/** One description line, its bold and underlined stretches included. */
+function drawDescriptionLine(
+  page: PDFPage,
+  font: PDFFont,
+  boldFont: PDFFont,
+  line: QuoteDescriptionLine,
+  x: number,
+  y: number,
+  fontSize: number,
+): void {
+  if (!line.marks) {
+    drawTextAt(page, font, line.text, x, y, fontSize);
+    return;
+  }
+
+  let cursorX = x;
+  for (const run of markRuns(line.text, line.marks)) {
+    const runFont = run.marks & MARK_BOLD ? boldFont : font;
+    const width = advanceWidth(runFont, run.text, fontSize);
+    drawTextAt(page, runFont, run.text, cursorX, y, fontSize);
+    if (run.marks & MARK_UNDERLINE) {
+      drawTextUnderline(page, cursorX, y, width);
+    }
+    cursorX += width;
+  }
+}
+
 export function drawLineItemRow(
   page: PDFPage,
   font: PDFFont,
@@ -443,6 +550,7 @@ export function drawLineItemRow(
     const descLines = descriptionLinesFor(
       item,
       font,
+      boldFont,
       layout.fontSize,
       columns,
     );
@@ -458,20 +566,27 @@ export function drawLineItemRow(
     }
 
     for (let index = 0; index < descLines.length; index += 1) {
-      const lineText = descLines[index]!;
+      const line = descLines[index]!;
+      const lineText = line.text;
       const lineY = firstLineY - index * layout.lineHeight;
       const isTitleLine = emphasizeTitle && index === 0;
 
-      drawTextAt(
-        page,
-        isTitleLine ? boldFont : font,
-        lineText,
-        descX,
-        lineY,
-        layout.fontSize,
-      );
+      if (!isTitleLine) {
+        drawDescriptionLine(
+          page,
+          font,
+          boldFont,
+          line,
+          descX,
+          lineY,
+          layout.fontSize,
+        );
+        continue;
+      }
 
-      if (isTitleLine && lineText.trim()) {
+      // A category's first line is bold and underlined as a whole.
+      drawTextAt(page, boldFont, lineText, descX, lineY, layout.fontSize);
+      if (lineText.trim()) {
         const textWidth = boldFont.widthOfTextAtSize(lineText, layout.fontSize);
         drawTextUnderline(page, descX, lineY, textWidth);
       }
@@ -482,7 +597,13 @@ export function drawLineItemRow(
     return topY - rowHeight;
   }
 
-  const descLines = descriptionLinesFor(item, font, layout.fontSize, columns);
+  const descLines = descriptionLinesFor(
+    item,
+    font,
+    boldFont,
+    layout.fontSize,
+    columns,
+  );
   const itemLines = wrapText(
     item.item,
     font,
@@ -562,9 +683,10 @@ export function drawLineItemRow(
   }
 
   for (let index = 0; index < descLines.length; index += 1) {
-    drawTextAt(
+    drawDescriptionLine(
       page,
       font,
+      boldFont,
       descLines[index]!,
       descX,
       firstLineY - index * layout.lineHeight,

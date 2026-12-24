@@ -19,6 +19,7 @@ import {
 import { computeLineItemTotal } from "@/lib/quotes/money-rules";
 import { bootLineConfigJson } from "@/lib/quotes/structure-boots";
 import type { CustomStructureCostItem } from "@/lib/quotes/types";
+import { hasMarks, type TextMarks } from "@/lib/text-marks";
 
 export type AddLineModalType = Exclude<QuoteLineItemType, "MISC" | "CATEGORY">;
 
@@ -27,9 +28,14 @@ export type CustomStructureRow = {
   structureNumber: string;
   /**
    * Plain text, as typed in the popup. It becomes the line's rich text when
-   * the structure goes onto the quote (the quote PDF prints plain text).
+   * the structure goes onto the quote.
    */
   description: string;
+  /**
+   * Which characters of `description` are bold or underlined (one mark per
+   * character, see lib/text-marks.ts). Left out when none are.
+   */
+  descriptionMarks?: number[];
   qty: string;
   /** The list price: what the structure bills at before any discount. */
   unitPrice: string;
@@ -49,7 +55,7 @@ export type CustomStructureRow = {
 /** Editable text fields of a custom-structure row (everything but id/cost items). */
 export type CustomStructureRowField = keyof Omit<
   CustomStructureRow,
-  "id" | "costItems" | "defaultStructureNumber"
+  "id" | "costItems" | "defaultStructureNumber" | "descriptionMarks"
 >;
 
 export type FlashMessage = {
@@ -93,6 +99,31 @@ export function createDefaultCustomStructureRow(
     yards: "",
     costItems: [],
     defaultStructureNumber: structureNumber,
+  };
+}
+
+/** A row with one of its text fields typed over. */
+export function withCustomStructureField(
+  row: CustomStructureRow,
+  field: CustomStructureRowField,
+  value: string,
+): CustomStructureRow {
+  // A description put in whole (a paste, an import) starts with no marks.
+  return field === "description"
+    ? withCustomStructureDescription(row, value, undefined)
+    : { ...row, [field]: value };
+}
+
+/** A row with its description and the description's bold and underline. */
+export function withCustomStructureDescription(
+  row: CustomStructureRow,
+  description: string,
+  marks: TextMarks | undefined,
+): CustomStructureRow {
+  return {
+    ...row,
+    description,
+    descriptionMarks: hasMarks(marks) ? [...marks!] : undefined,
   };
 }
 
